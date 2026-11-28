@@ -13,9 +13,11 @@ jobs:
     timeout-minutes: 90
     env:
       ORG_GRADLE_PROJECT_foundationAudioDir: ${{ github.workspace }}/vendor/foundation-audio
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: true
           submodules: recursive
       - uses: ./.github/actions/setup
