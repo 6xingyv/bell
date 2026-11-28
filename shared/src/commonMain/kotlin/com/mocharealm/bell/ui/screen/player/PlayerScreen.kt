@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
@@ -77,6 +76,7 @@ import com.mocharealm.bell.ui.screen.player.composables.lyricExcerptAt
 import com.mocharealm.bell.ui.screen.player.composables.queueCurrentIndex
 import com.mocharealm.bell.ui.screen.player.composables.queueHistoryHeaderOffset
 import com.mocharealm.bell.ui.screen.player.composables.rememberMusicLyricsTypography
+import com.mocharealm.bell.ui.screen.settings.systemLanguageTag
 import com.mocharealm.bell.ui.utils.LocalMusicPlayerPlus
 import com.mocharealm.bell.ui.utils.formatBellString
 import com.mocharealm.bell.ui.utils.isMusicPhoneticCaption
@@ -86,6 +86,7 @@ import com.mocharealm.bell.ui.utils.musicPlus
 import com.mocharealm.bell.ui.utils.needsMusicPhonetics
 import com.mocharealm.bell.ui.utils.rememberMenuStrings
 import com.mocharealm.bell.ui.utils.rememberMusicPhoneticProvider
+import com.mocharealm.bell.ui.utils.shouldShowAutomaticMusicPhonetics
 import com.mocharealm.bell.ui.utils.rememberPlaybackPosition
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -101,6 +102,13 @@ internal fun PlayerScreen(
     dragModifier: Modifier = Modifier,
 ) {
     val menuStrings = rememberMenuStrings()
+    val clientPreferences by model.clientPreferences.collectAsState()
+    val plusEffectEnabled = true
+    val showTranslation = clientPreferences["lyrics.showTranslation"] != "false"
+    val showPronunciationPreference =
+        clientPreferences["lyrics.showPronunciation"] != "false"
+    val dynamicBackgroundEnabled = clientPreferences["player.dynamicBackground"] != "false"
+    val audioReactiveBackground = clientPreferences["player.audioReactiveBackground"] == "true"
 
     val text_favorite_songs = stringResource(Res.string.favorite_songs)
     val text_lyrics = stringResource(Res.string.lyrics)
@@ -201,9 +209,40 @@ internal fun PlayerScreen(
             label = "lyrics controls",
         )
     var language by remember(item.id) { mutableStateOf<String?>(null) }
-    var showTranslation by rememberSaveable(item.id) { mutableStateOf(true) }
-    var showPronunciation by rememberSaveable(item.id) { mutableStateOf(true) }
-    val phoneticProvider = rememberMusicPhoneticProvider()
+    val systemLanguage = systemLanguageTag()
+    val configuredLanguage = clientPreferences["general.language"] ?: "system"
+    val deviceRegion =
+        systemLanguage
+            .replace('_', '-')
+            .split('-')
+            .firstOrNull { it.length == 2 && it.all(Char::isLetter) }
+            ?.uppercase()
+    val appLanguageTag =
+        when (configuredLanguage) {
+            "system" -> systemLanguage
+            "zh" ->
+                if (deviceRegion in setOf("HK", "MO", "TW")) "zh-$deviceRegion" else "zh-CN"
+            else -> configuredLanguage
+        }
+    val phoneticsPreference = clientPreferences["lyrics.phonetics"] ?: "automatic"
+    val mainLyricsTrack =
+        screenState.lyrics.tracks.firstOrNull { it.type.equals("Main", ignoreCase = true) }
+    val lyricsLanguageTag = mainLyricsTrack?.language
+    val lyricsSourceText =
+        mainLyricsTrack?.lines?.joinToString(" ") { it.text }
+            ?: screenState.lyrics.legacy.joinToString(" ") { it.text }
+    val phoneticsAllowed =
+        when (phoneticsPreference) {
+            "off" -> false
+            "always" -> lyricsSourceText.needsMusicPhonetics()
+            else ->
+                shouldShowAutomaticMusicPhonetics(
+                    appLanguageTag,
+                    lyricsLanguageTag,
+                    lyricsSourceText,
+                )
+        }
+    val phoneticProvider = rememberMusicPhoneticProvider(appLanguageTag)
     // Decode/enrich once off the UI thread. Visibility is owned by Lyrics UI, not the document.
     val lyric by
         produceState<DisplayLyrics?>(
@@ -211,6 +250,8 @@ internal fun PlayerScreen(
             screenState.lyrics,
             item.id,
             language,
+            appLanguageTag,
+            lyricsLanguageTag,
             phoneticProvider,
         ) {
             value = null
@@ -227,7 +268,9 @@ internal fun PlayerScreen(
                                     it.isMusicPhoneticCaption()
                                 }
                                     ?: if (display.kind == LyricKind.Unsynced)
-                                        phoneticProvider.getPhonetic(row.first).takeIf {
+                                        phoneticProvider
+                                            .getPhonetic(row.first, lyricsLanguageTag)
+                                            .takeIf {
                                             it.isMusicPhoneticCaption()
                                         }
                                     else null
@@ -235,7 +278,7 @@ internal fun PlayerScreen(
                     display.copy(timed = timed, phonetics = phonetics)
                 }
         }
-    val lyricsTypography = rememberMusicLyricsTypography()
+    val lyricsTypography = rememberMusicLyricsTypography(clientPreferences)
     val position = rememberPlaybackPosition(model.playback)
     val deviceVolume = rememberDeviceVolume()
     var volume by remember { mutableFloatStateOf(deviceVolume.current) }
@@ -309,18 +352,23 @@ internal fun PlayerScreen(
                         }
                     }
             } == true
-        }
+        } && phoneticsAllowed
+    val showPronunciation = showPronunciationPreference && hasPronunciation
     val languageMenu = buildList {
-        add(
-            MusicMenuAction(
-                if (showPronunciation && hasPronunciation) text_hide_pronunciation
-                else text_show_pronunciation,
-                "pronunciation",
-                enabled = hasPronunciation,
-            ) {
-                showPronunciation = !showPronunciation
-            }
-        )
+        if (phoneticsAllowed)
+            add(
+                MusicMenuAction(
+                    if (showPronunciation) text_hide_pronunciation
+                    else text_show_pronunciation,
+                    "pronunciation",
+                    enabled = hasPronunciation,
+                ) {
+                    model.setClientPreference(
+                        "lyrics.showPronunciation",
+                        (!showPronunciationPreference).toString(),
+                    )
+                }
+            )
         add(
             MusicMenuAction(
                 if (showTranslation && translationTracks.isNotEmpty()) text_hide_translation
@@ -328,7 +376,10 @@ internal fun PlayerScreen(
                 "translation",
                 enabled = translationTracks.isNotEmpty(),
             ) {
-                showTranslation = !showTranslation
+                model.setClientPreference(
+                    "lyrics.showTranslation",
+                    (!showTranslation).toString(),
+                )
             }
         )
         if (translationTracks.size > 1)
@@ -342,12 +393,15 @@ internal fun PlayerScreen(
                         separatorBefore = index == 0,
                     ) {
                         language = track.language ?: ""
-                        showTranslation = true
+                        model.setClientPreference("lyrics.showTranslation", "true")
                     }
                 )
             }
     }
-    CompositionLocalProvider(LocalMusicDark provides true, LocalMusicPlayerPlus provides true) {
+    CompositionLocalProvider(
+        LocalMusicDark provides true,
+        LocalMusicPlayerPlus provides plusEffectEnabled,
+    ) {
         MusicMenuSource {
             ListeningGroupsSheet(model, state, visible = listeningSheet) { listeningSheet = false }
             lyricsExcerpt?.let { excerpt ->
@@ -466,7 +520,8 @@ internal fun PlayerScreen(
                                 model,
                                 state,
                                 item,
-                                player = true,
+                                player = dynamicBackgroundEnabled,
+                                audioReactive = audioReactiveBackground,
                                 modifier =
                                     Modifier.graphicsLayer { alpha = motion?.progress ?: 1f }
                                         .then(

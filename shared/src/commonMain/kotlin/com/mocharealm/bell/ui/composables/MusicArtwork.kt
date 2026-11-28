@@ -307,10 +307,11 @@ fun AmbientArtwork(
     state: BellState,
     item: Item,
     player: Boolean = false,
+    audioReactive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (player) {
-        MusicMeshBackground(model, state, item, modifier)
+        MusicMeshBackground(model, state, item, audioReactive, modifier)
         return
     }
     val base by rememberMusicArtworkColor(model, state, item)
@@ -381,5 +382,6 @@ internal expect fun MusicMeshBackground(
     model: BellStore,
     state: BellState,
     item: Item,
+    audioReactive: Boolean,
     modifier: Modifier,
 )

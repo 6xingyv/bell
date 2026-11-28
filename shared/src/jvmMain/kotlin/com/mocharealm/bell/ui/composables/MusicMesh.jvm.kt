@@ -30,6 +30,7 @@ internal actual fun MusicMeshBackground(
     model: BellStore,
     state: BellState,
     item: Item,
+    audioReactive: Boolean,
     modifier: Modifier,
 ) {
     val source = model.artwork(item, 600)
@@ -90,7 +91,11 @@ internal actual fun MusicMeshBackground(
                 }
         }
     val spectrum =
-        rememberMusicSpectrum(model.player, !state.audio.paused, item.id to state.audio.revision)
+        rememberMusicSpectrum(
+            model.player,
+            audioReactive && !state.audio.paused,
+            item.id to state.audio.revision,
+        )
     var elapsed by remember { mutableLongStateOf(0L) }
     LaunchedEffect(state.audio.paused) {
         var previous = 0L
@@ -119,7 +124,9 @@ internal actual fun MusicMeshBackground(
                     }
                 }
                 current.builder.uniform("time", elapsed / 1e9f * .25f)
-                val feedback = spectrum.value
+                val feedback =
+                    if (audioReactive) spectrum.value
+                    else com.mocharealm.bell.domain.playback.MusicSpectrum.Zero
                 val band = feedback.low * .9f + feedback.mid * .1f
                 current.builder.uniform(
                     "audioResponse",

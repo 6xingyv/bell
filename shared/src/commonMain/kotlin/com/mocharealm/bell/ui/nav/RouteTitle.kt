@@ -3,10 +3,11 @@ package com.mocharealm.bell.ui.nav
 
 import androidx.compose.runtime.Composable
 import com.mocharealm.bell.resources.*
+import com.mocharealm.bell.ui.screen.settings.settingsRouteTitle
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun routeTitle(route: String): String =
+fun routeTitle(route: String, displayLocaleTag: String = "system"): String =
     when (route) {
         Routes.DownloadedFavoriteSongs -> stringResource(Res.string.favorite_songs)
         Routes.Downloaded -> stringResource(Res.string.downloaded)
@@ -23,7 +24,16 @@ fun routeTitle(route: String): String =
         Routes.Songs -> stringResource(Res.string.songs)
         Routes.Favorites -> stringResource(Res.string.favorites)
         Routes.FavoriteSongs -> stringResource(Res.string.favorite_songs)
-        Routes.Settings -> stringResource(Res.string.account)
+        Routes.Settings -> stringResource(Res.string.settings)
+        Routes.SettingsAccount -> stringResource(Res.string.account)
+        Routes.SettingsPersonalInformation ->
+            stringResource(Res.string.settings_personal_information)
+        Routes.SettingsAudio -> stringResource(Res.string.settings_audio)
+        Routes.SettingsData -> stringResource(Res.string.settings_data)
+        Routes.SettingsGeneral -> stringResource(Res.string.settings_general)
+        Routes.SettingsNowPlaying -> stringResource(Res.string.settings_now_playing)
+        Routes.SettingsSoundCheck -> stringResource(Res.string.sound_check)
+        Routes.SettingsAbout -> stringResource(Res.string.about_bell)
         Routes.Recent -> stringResource(Res.string.recent)
-        else -> route
+        else -> settingsRouteTitle(route, displayLocaleTag) ?: route
     }

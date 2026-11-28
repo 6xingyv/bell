@@ -22,7 +22,7 @@ actual fun MusicListSheet(
     dismiss: () -> Unit,
     content: LazyListScope.() -> Unit,
 ) {
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val dark = LocalMusicDark.current
     val colors = defaultGlassColors(dark, MusicAccent)
     val sheet = rememberGlasmioSheetState(skipPartiallyExpanded = false)
     val list = rememberLazyListState()

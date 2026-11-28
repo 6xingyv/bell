@@ -137,6 +137,51 @@ class BellStore(
     private val loadMusicLibrary = LoadMusicLibrary(repository, media)
     private val mutable = MutableStateFlow(BellState(session = store.load()))
     val state = mutable.asStateFlow()
+    private val clientPreferencesMutable = MutableStateFlow(store.loadClientPreferences())
+    val clientPreferences = clientPreferencesMutable.asStateFlow()
+
+    init {
+        clientPreferencesMutable.value["audio.soundCheck"]?.let {
+            player.setSoundCheck(it == "true")
+        }
+        clientPreferencesMutable.value["audio.transitions"]?.let { transition ->
+            val enabled = transition != "off"
+            mutable.update { it.copy(autoMix = enabled) }
+            player.setAutoMix(enabled)
+        }
+    }
+
+    fun setClientPreference(key: String, value: String) {
+        store.saveClientPreference(key, value)
+        clientPreferencesMutable.update { it + (key to value) }
+        when (key) {
+            "audio.soundCheck" -> player.setSoundCheck(value == "true")
+            "audio.transitions" -> {
+                val enabled = value != "off"
+                if (state.value.autoMix != enabled) {
+                    mutable.update { it.copy(autoMix = enabled) }
+                    player.setAutoMix(enabled)
+                    invalidatePlan()
+                    persistPlaybackNow()
+                }
+            }
+        }
+    }
+
+    fun resetLyricsStyle() {
+        val keys =
+            setOf(
+                "lyrics.content.size",
+                "lyrics.content.weight",
+                "lyrics.translation.size",
+                "lyrics.translation.weight",
+                "lyrics.pronunciation.size",
+                "lyrics.pronunciation.weight",
+            )
+        keys.forEach(store::removeClientPreference)
+        clientPreferencesMutable.update { it - keys }
+    }
+
     private val audioMutable = MutableStateFlow(AudioSnapshot())
     val playback = audioMutable.asStateFlow()
     private val listening =
@@ -397,6 +442,32 @@ class BellStore(
     private var searchJob: Job? = null
     private val actions = mutableListOf<Job>()
     private val preferencesMutex = Mutex()
+    private var serverNameJob: Job? = null
+
+    fun refreshServerName() {
+        val session = state.value.session ?: return
+        if (session.serverName.isNotBlank() || serverNameJob?.isActive == true) return
+        serverNameJob = scope.launch {
+            try {
+                val name = repository.serverName(session).trim()
+                if (name.isBlank()) return@launch
+                val current = state.value.session ?: return@launch
+                if (current.server != session.server || current.token != session.token)
+                    return@launch
+                val updated = current.copy(serverName = name)
+                store.save(updated)
+                mutable.update {
+                    if (it.session == current) it.copy(session = updated) else it
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The settings page can still show the server address if the public info
+                // endpoint is unavailable; a later visit can retry the lookup.
+            }
+        }
+    }
+
     private var searchTerm = ""
     private var restoredPending = false
     private var restoringFor: Session? = state.value.session
@@ -894,7 +965,10 @@ class BellStore(
                         history.maxOfOrNull { it.key } ?: 0,
                     )
                 unshuffledKeys = saved.unshuffledKeys
-                player.setAutoMix(saved.autoMix)
+                val restoredAutoMix =
+                    clientPreferencesMutable.value["audio.transitions"]?.let { it != "off" }
+                        ?: saved.autoMix
+                player.setAutoMix(restoredAutoMix)
                 mutable.update {
                     it.copy(
                         queue = saved.queue,
@@ -904,7 +978,7 @@ class BellStore(
                             saved.manualQueueCount.coerceIn(0, saved.queue.size - saved.index - 1),
                         queueContext = saved.context,
                         autoPlay = saved.autoPlay,
-                        autoMix = saved.autoMix,
+                        autoMix = restoredAutoMix,
                         queueIndex = saved.index,
                         audio = sample,
                         shuffle = saved.shuffle,

@@ -27,6 +27,7 @@ internal actual fun MusicMeshBackground(
     model: BellStore,
     state: BellState,
     item: Item,
+    audioReactive: Boolean,
     modifier: Modifier,
 ) {
     val renderer = remember { MeshGradientRenderer().apply { audioStrength = 1f } }
@@ -49,7 +50,7 @@ internal actual fun MusicMeshBackground(
     val spectrum =
         rememberMusicSpectrum(
             model.player,
-            !state.audio.paused && visible,
+            audioReactive && !state.audio.paused && visible,
             item.id to state.audio.revision,
         )
     LaunchedEffect(source) {
@@ -80,13 +81,15 @@ internal actual fun MusicMeshBackground(
             frame++
         }
     }
-    LaunchedEffect(album, state.audio.paused, visible) {
+    LaunchedEffect(album, state.audio.paused, visible, audioReactive) {
         renderer.isPlaying = !state.audio.paused && visible
+        renderer.audioStrength = if (audioReactive) 1f else 0f
         if (!renderer.isPlaying) renderer.spectrum = MusicSpectrum.Zero
         renderer.resetFrameClock()
         if (visible)
             runMeshFrames(33_333_333L, { renderer.needsAnimation }) { time ->
-                renderer.spectrum = if (renderer.isPlaying) spectrum.value else MusicSpectrum.Zero
+                renderer.spectrum =
+                    if (renderer.isPlaying && audioReactive) spectrum.value else MusicSpectrum.Zero
                 renderer.advanceFrame(time)
                 frame++
             }

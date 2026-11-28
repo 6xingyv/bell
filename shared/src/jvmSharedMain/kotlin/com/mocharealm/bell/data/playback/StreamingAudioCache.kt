@@ -104,6 +104,8 @@ class StreamingAudioCache(
         scope.cancel()
     }
 
+    fun storageBytes(): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+
     inner class Entry
     internal constructor(private val key: String, @Volatile internal var url: String) {
         private val complete = File(root, "$key.audio")

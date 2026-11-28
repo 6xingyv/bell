@@ -9,6 +9,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
@@ -18,11 +23,12 @@ import androidx.compose.ui.unit.*
 import com.mocharealm.bell.resources.*
 import com.mocharealm.bell.ui.utils.musicTypography
 import org.jetbrains.compose.resources.stringResource
+import java.util.Locale
 
 // Desktop host follows the sample's shared/desktop split. Android uses upstream Glasmio itself.
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 @Composable
-actual fun BellTheme(content: @Composable () -> Unit) {
+actual fun BellTheme(dark: Boolean, content: @Composable () -> Unit) {
     val family =
         androidx.compose.runtime.remember {
             val file =
@@ -44,13 +50,33 @@ actual fun BellTheme(content: @Composable () -> Unit) {
             )
         }
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme(),
+        colorScheme = if (dark) darkColorScheme() else lightColorScheme(),
         typography = Typography().musicTypography(family),
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalMusicDark provides dark, content = content)
+    }
+}
+
+private val systemLocaleAtStartup = Locale.getDefault()
+
+@Composable
+actual fun BellAppLocale(languageTag: String, content: @Composable () -> Unit) {
+    val localeRevision = remember { mutableIntStateOf(0) }
+    LaunchedEffect(languageTag) {
+        val requestedLocale =
+            if (languageTag == "system") systemLocaleAtStartup
+            else Locale.forLanguageTag(languageTag)
+        if (Locale.getDefault() != requestedLocale) {
+            Locale.setDefault(requestedLocale)
+            localeRevision.intValue++
+        }
+    }
+    key(localeRevision.intValue) { content() }
 }
 
 actual fun artworkShape(): androidx.compose.ui.graphics.Shape = RoundedCornerShape(16.dp)
+
+actual fun isVibrantPlusSupported(): Boolean = false
 
 @Composable actual fun BellBackHandler(enabled: Boolean, back: () -> Unit) {}
 

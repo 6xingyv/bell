@@ -6,11 +6,14 @@ import com.mocharealm.accompanist.lyrics.core.utils.PhoneticProvider
 import com.mocharealm.accompanist.lyrics.phonetics.*
 
 @Composable
-internal actual fun rememberMusicPhoneticProvider(): PhoneticProvider {
+internal actual fun rememberMusicPhoneticProvider(languageTag: String): PhoneticProvider {
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    return remember(context) {
+    return remember(context, languageTag) {
         val korean = android.icu.text.Transliterator.getInstance("Hangul-Latin; Latin-ASCII")
-        createMusicPhonetics(SharedPackLoader(AndroidPackLoader(context))) { text ->
+        createMusicPhonetics(
+            SharedPackLoader(AndroidPackLoader(context)),
+            defaultMusicReadingLocale(languageTag),
+        ) { text ->
             synchronized(korean) { korean.transliterate(text).lowercase(java.util.Locale.ROOT) }
         }
     }

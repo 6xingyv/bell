@@ -65,7 +65,7 @@ internal actual fun AlbumOverviewSheet(
     visible: Boolean,
     dismiss: () -> Unit,
 ) {
-    val dark = isSystemInDarkTheme()
+    val dark = LocalMusicDark.current
     val palette = defaultGlassColors(dark, MusicAccent)
     val colors = palette.copy(groupedBackground = palette.elevatedBackground)
     val list = rememberLazyListState()

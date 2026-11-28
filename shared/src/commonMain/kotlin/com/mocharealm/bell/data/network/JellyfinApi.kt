@@ -65,6 +65,14 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
     override suspend fun serverTime(s: Session): JsonObject =
         client.get("${s.server}/GetUtcTime") { authenticate(s) }.body()
 
+    override suspend fun serverName(s: Session): String =
+        client
+            .get("${s.server}/System/Info/Public") { authenticate(s) }
+            .body<JsonObject>()["ServerName"]
+            ?.jsonPrimitive
+            ?.contentOrNull
+            .orEmpty()
+
     override suspend fun listeningRequest(
         s: Session,
         operation: String,

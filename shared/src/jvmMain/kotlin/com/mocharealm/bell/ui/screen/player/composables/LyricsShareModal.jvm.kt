@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.player.composables
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,8 +30,9 @@ internal actual fun LyricsShareModal(
 ) {
     if (!visible) return
     Dialog(onDismissRequest = dismiss) {
+        val dark = LocalMusicDark.current
         CompositionLocalProvider(
-            LocalMusicDark provides isSystemInDarkTheme(),
+            LocalMusicDark provides dark,
             LocalMusicPlayerPlus provides false,
         ) {
             Surface(shape = musicShape(24.dp), color = MaterialTheme.colorScheme.surface) {

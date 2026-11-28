@@ -16,7 +16,13 @@ data class Authentication(
 )
 
 @Serializable
-data class Session(val server: String, val token: String, val user: User, val deviceId: String)
+data class Session(
+    val server: String,
+    val token: String,
+    val user: User,
+    val deviceId: String,
+    val serverName: String = "",
+)
 
 @Serializable
 data class Item(
@@ -195,6 +201,8 @@ interface AudioPlayer {
 
     fun setAutoMix(enabled: Boolean) {}
 
+    fun setSoundCheck(enabled: Boolean) {}
+
     suspend fun prepareTransition(source: PlaybackSource, key: Long, durationMs: Long) {}
 
     fun cancelTransition() {}
@@ -219,6 +227,12 @@ interface SessionStore {
     fun load(): Session?
 
     fun save(session: Session?)
+
+    fun loadClientPreferences(): Map<String, String> = emptyMap()
+
+    fun saveClientPreference(key: String, value: String) {}
+
+    fun removeClientPreference(key: String) {}
 
     val deviceId: String
 }

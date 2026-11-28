@@ -39,6 +39,13 @@ data class SavedLibrary(
 
 data class PlaybackSource(val url: String, val cacheKey: String)
 
+data class LocalStorageUsage(
+    val downloadedBytes: Long = 0,
+    val streamingCacheBytes: Long = 0,
+    val artworkCacheBytes: Long = 0,
+    val otherBytes: Long = 0,
+)
+
 interface LocalMediaLibrary {
     val downloadProgress: StateFlow<Map<String, Float>>
         get() = NoDownloadProgress
@@ -73,6 +80,8 @@ interface LocalMediaLibrary {
     fun image(session: Session, item: Item): String? = null
 
     fun downloaded(session: Session): Set<String> = emptySet()
+
+    suspend fun storageUsage(session: Session): LocalStorageUsage = LocalStorageUsage()
 
     suspend fun loadPlayback(session: Session): SavedPlayback? = null
 
