@@ -12,7 +12,12 @@ import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.resources.*
 import org.jetbrains.compose.resources.stringResource
 
-@Composable expect fun BellTheme(content: @Composable () -> Unit)
+@Composable expect fun BellTheme(dark: Boolean, content: @Composable () -> Unit)
+
+expect fun isVibrantPlusSupported(): Boolean
+
+@Composable
+expect fun BellAppLocale(languageTag: String, content: @Composable () -> Unit)
 
 @Composable
 expect fun BellPage(title: String, back: (() -> Unit)? = null, content: LazyListScope.() -> Unit)
@@ -63,6 +68,7 @@ expect fun artworkShape(): Shape
 val LocalBellFullscreen = staticCompositionLocalOf { false }
 val MusicAccent = Color(0xFFFF2D55)
 val LocalMusicDark = staticCompositionLocalOf { false }
+val LocalMusicPlusEffect = staticCompositionLocalOf { "plus" }
 
 data class MusicMenuAction(
     val title: String,

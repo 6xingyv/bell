@@ -11,8 +11,9 @@ sealed interface NavigationIntent {
     data class SelectTab(val route: String) : NavigationIntent
 }
 
-class NavigationViewModel {
-    private val mutable = MutableStateFlow(NavigationState())
+class NavigationViewModel(initialRoute: String = Routes.Library) {
+    private val mutable =
+        MutableStateFlow(NavigationState(tab = initialRoute, route = initialRoute))
     val state = mutable.asStateFlow()
 
     fun accept(intent: NavigationIntent) {

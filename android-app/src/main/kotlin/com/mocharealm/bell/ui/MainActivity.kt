@@ -11,12 +11,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.R
+import com.mocharealm.bell.ui.composables.BellAppLocale
 import com.mocharealm.bell.ui.composables.BellButton
 import com.mocharealm.bell.ui.composables.BellPage
 import com.mocharealm.bell.ui.composables.BellTheme
@@ -55,9 +57,18 @@ class MainActivity : ComponentActivity() {
         }
         if (requested.isNotEmpty()) permissions.launch(requested.toTypedArray())
         setContent {
-            if (localNetworkGranted) BellApp(GlobalContext.get().get())
+            val model = remember { GlobalContext.get().get<BellStore>() }
+            val preferences by model.clientPreferences.collectAsState()
+            val darkTheme =
+                when (preferences["general.theme"]) {
+                    "dark" -> true
+                    "light" -> false
+                    else -> isSystemInDarkTheme()
+                }
+            if (localNetworkGranted) BellApp(model)
             else
-                BellTheme {
+                BellAppLocale(preferences["general.language"] ?: "system") {
+                    BellTheme(darkTheme) {
                     BellPage(getString(R.string.network_permission_title)) {
                         item {
                             Text(
@@ -76,6 +87,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                }
                 }
         }
     }

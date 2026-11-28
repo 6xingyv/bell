@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: LicenseRef-Mocha-1.0
+package com.mocharealm.bell.ui.screen.settings
+
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+
+enum class SettingsAlertActionRole {
+    Default,
+    Cancel,
+    Destructive,
+}
+
+data class SettingsAlertAction(
+    val label: String,
+    val onClick: () -> Unit,
+    val role: SettingsAlertActionRole = SettingsAlertActionRole.Default,
+)
+
+data class SettingsNavigationContext(
+    val route: String,
+    val navigate: (String) -> Unit,
+)
+
+val LocalSettingsNavigation = staticCompositionLocalOf { SettingsNavigationContext("", {}) }
+
+@Composable
+expect fun SettingsAppearance(
+    dark: Boolean,
+    content: @Composable () -> Unit,
+)
+
+@Composable
+expect fun SettingsGroupedList(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+)
+
+@Composable
+expect fun SettingsListRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    detail: String? = null,
+    systemName: String? = null,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    showTopSeparator: Boolean = true,
+    enabled: Boolean = true,
+    showDisclosure: Boolean = onClick != null && trailing == null,
+    titleColor: Color = Color.Unspecified,
+    titleAlignment: TextAlign = TextAlign.Start,
+)
+
+@Composable expect fun SettingsSectionTitle(title: String, modifier: Modifier = Modifier)
+
+@Composable expect fun SettingsTableFooter(text: String, modifier: Modifier = Modifier)
+
+@Composable
+expect fun SettingsNativeSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+)
+
+@Composable
+expect fun SettingsAlertDialog(
+    onDismissRequest: () -> Unit,
+    title: String,
+    message: String? = null,
+    visible: Boolean = true,
+    buttons: List<SettingsAlertAction> = emptyList(),
+    content: @Composable ColumnScope.() -> Unit = {},
+)

@@ -29,6 +29,8 @@ interface MusicRepository {
 
     suspend fun serverTime(s: Session): JsonObject = JsonObject(emptyMap())
 
+    suspend fun serverName(s: Session): String = s.serverName
+
     suspend fun login(server: String, username: String, password: String, deviceId: String): Session
 
     suspend fun items(

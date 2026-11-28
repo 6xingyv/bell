@@ -52,6 +52,22 @@ class DesktopSessionStore : SessionStore {
             )
         // Other desktop systems keep the token in memory until their keychain backend is added.
     }
+
+    override fun loadClientPreferences(): Map<String, String> =
+        prefs
+            .keys()
+            .filter { it.startsWith("client.") }
+            .associate {
+                it.removePrefix("client.") to prefs.get(it, "")
+            }
+
+    override fun saveClientPreference(key: String, value: String) {
+        prefs.put("client.$key", value)
+    }
+
+    override fun removeClientPreference(key: String) {
+        prefs.remove("client.$key")
+    }
 }
 
 private interface FoundationAudio : Library {
@@ -70,6 +86,8 @@ private interface FoundationAudio : Library {
     fun fa_engine_queue_index(engine: Pointer): Int
 
     fun fa_engine_crossfade(engine: Pointer, ms: Int, soundstage: Byte): Byte
+
+    fun fa_engine_replay_gain(engine: Pointer, enabled: Byte): Byte
 
     fun fa_engine_pause(engine: Pointer, paused: Byte)
 
@@ -99,6 +117,7 @@ class DesktopAudio(
     private var engine: Pointer? = null
     private var current: File? = null
     private var autoMixEnabled = false
+    private var soundCheckEnabled = false
     private var pendingKey: Long? = null
     private var pendingDuration = 0L
     private var pendingSource: PlaybackSource? = null
@@ -124,6 +143,7 @@ class DesktopAudio(
                     engine
                         ?: (native.fa_engine_create(0) ?: error("Audio device unavailable")).also {
                             engine = it
+                            native.fa_engine_replay_gain(it, if (soundCheckEnabled) 1 else 0)
                         }
                 check(native.fa_engine_play(handle, file.absolutePath).toInt() != 0) {
                     "Audio decode failed"
@@ -193,6 +213,13 @@ class DesktopAudio(
             engine?.let {
                 native.fa_engine_crossfade(it, if (enabled) 4000 else 0, if (enabled) 1 else 0)
             }
+            Unit
+        }
+
+    override fun setSoundCheck(enabled: Boolean) =
+        synchronized(nativeLock) {
+            soundCheckEnabled = enabled
+            engine?.let { native.fa_engine_replay_gain(it, if (soundCheckEnabled) 1 else 0) }
             Unit
         }
 

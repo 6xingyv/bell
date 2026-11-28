@@ -22,9 +22,11 @@ import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.*
 import com.mocharealm.bell.ui.composables.AmbientArtwork
 import com.mocharealm.bell.ui.composables.BellBackHandler
+import com.mocharealm.bell.ui.composables.BellAppLocale
 import com.mocharealm.bell.ui.composables.BellTheme
 import com.mocharealm.bell.ui.composables.LocalMusicArtworkColors
 import com.mocharealm.bell.ui.composables.LocalMusicDark
+import com.mocharealm.bell.ui.composables.LocalMusicPlusEffect
 import com.mocharealm.bell.ui.composables.LocalMusicDownloadProgress
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicHeader
@@ -34,6 +36,7 @@ import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.composables.MusicMenuSource
 import com.mocharealm.bell.ui.composables.MusicQueueNotice
 import com.mocharealm.bell.ui.composables.MusicSystemBars
+import com.mocharealm.bell.ui.composables.isVibrantPlusSupported
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.collectionMenu
 import com.mocharealm.bell.ui.composables.musicShape
@@ -81,6 +84,7 @@ import com.mocharealm.bell.ui.screen.player.composables.recordPlayerSurface
 import com.mocharealm.bell.ui.screen.playlists.PlaylistsScreen
 import com.mocharealm.bell.ui.screen.search.SearchScreen
 import com.mocharealm.bell.ui.screen.settings.SettingsScreen
+import com.mocharealm.bell.ui.screen.settings.settingsLocalePickerTitle
 import com.mocharealm.bell.ui.screen.songs.SongsScreen
 import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import com.mocharealm.bell.ui.utils.displayText
@@ -91,11 +95,44 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun BellApp(model: BellStore) {
+    val preferences by model.clientPreferences.collectAsState()
+    val appLanguage = preferences["general.language"] ?: "system"
+    val darkTheme =
+        when (preferences["general.theme"]) {
+            "dark" -> true
+            "light" -> false
+            else -> isSystemInDarkTheme()
+        }
+    val initialRoute =
+        if (preferences["general.firstScreen"] == "home") Routes.Home else Routes.Library
+    val plusEffect =
+        if (isVibrantPlusSupported() && preferences["player.plusEffect"] == "vibrant")
+            "vibrant"
+        else "plus"
+
+    BellAppLocale(appLanguage) {
+        BellTheme(darkTheme) {
+            CompositionLocalProvider(LocalMusicPlusEffect provides plusEffect) {
+                BellAppContent(model, preferences, darkTheme, initialRoute)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BellAppContent(
+    model: BellStore,
+    preferences: Map<String, String>,
+    darkTheme: Boolean,
+    initialRoute: String,
+) {
     val downloadProgress = model.downloadProgress.collectAsState()
     val mixTitle = stringResource(Res.string.mix_title)
+    val displayLocaleTag = preferences["general.language"] ?: "system"
 
     val routeTitles =
-        listOf(
+        (
+            listOf(
                 Routes.Home,
                 Routes.Library,
                 Routes.Search,
@@ -106,6 +143,14 @@ fun BellApp(model: BellStore) {
                 Routes.Favorites,
                 Routes.FavoriteSongs,
                 Routes.Settings,
+                Routes.SettingsAccount,
+                Routes.SettingsPersonalInformation,
+                Routes.SettingsAudio,
+                Routes.SettingsData,
+                Routes.SettingsGeneral,
+                Routes.SettingsNowPlaying,
+                Routes.SettingsSoundCheck,
+                Routes.SettingsAbout,
                 Routes.Recent,
                 Routes.Downloaded,
                 Routes.DownloadedAlbums,
@@ -113,8 +158,34 @@ fun BellApp(model: BellStore) {
                 Routes.DownloadedPlaylists,
                 Routes.DownloadedSongs,
                 Routes.DownloadedFavoriteSongs,
-            )
-            .associateWith { routeTitle(it) }
+            ) +
+                listOf(
+                    Routes.settingsPreference(Routes.SettingsAudio, "audio.transitions"),
+                    Routes.settingsPreference(Routes.SettingsData, "data.cellularQuality"),
+                    Routes.settingsPreference(Routes.SettingsData, "data.wifiQuality"),
+                    Routes.settingsPreference(Routes.SettingsData, "data.downloadQuality"),
+                    Routes.settingsPreference(Routes.SettingsData, "data.artworkCache"),
+                    Routes.settingsPreference(Routes.SettingsData, "data.streamingCache"),
+                    Routes.settingsPreference(Routes.SettingsGeneral, "general.firstScreen"),
+                    Routes.settingsPreference(Routes.SettingsGeneral, "general.theme"),
+                    Routes.settingsPreference(Routes.SettingsGeneral, "general.language"),
+                    Routes.settingsPreference(Routes.SettingsGeneral, "general.animatedArtWifi"),
+                    Routes.settingsPreference(Routes.SettingsNowPlaying, "player.plusEffect"),
+                    Routes.settingsPreference(Routes.SettingsNowPlaying, "lyrics.style"),
+                    Routes.settingsPreference(Routes.SettingsNowPlaying, "lyrics.translationLanguage"),
+                    Routes.settingsPreference(Routes.SettingsNowPlaying, "lyrics.phonetics"),
+                    Routes.settingsInfo(Routes.SettingsAccount, "quick-connect"),
+                    Routes.settingsInfo(Routes.SettingsAccount, "devices"),
+                    Routes.settingsInfo(Routes.SettingsAccount, "server-name"),
+                    Routes.settingsInfo(Routes.SettingsAccount, "server-address"),
+                    Routes.settingsInfo(Routes.SettingsPersonalInformation, "change-avatar"),
+                    Routes.settingsInfo(Routes.SettingsPersonalInformation, "change-password"),
+                    Routes.settingsInfo(Routes.SettingsAudio, "equalizer"),
+                    Routes.settingsInfo(Routes.SettingsAudio, "decoder"),
+                    Routes.settingsInfo(Routes.SettingsAudio, "spatial-audio"),
+                    Routes.settingsInfo(Routes.SettingsAudio, "output"),
+                )
+        ).associateWith { routeTitle(it, displayLocaleTag) }
 
     val menuStrings = rememberMenuStrings()
 
@@ -130,6 +201,7 @@ fun BellApp(model: BellStore) {
     val text_name_descending = stringResource(Res.string.name_descending)
     val text_play_all = stringResource(Res.string.play_all)
     val text_refresh_library = stringResource(Res.string.refresh_library)
+    val text_reset = stringResource(Res.string.settings_reset)
     val text_settings = stringResource(Res.string.settings)
     val text_share = stringResource(Res.string.share)
     val text_share_artist = stringResource(Res.string.share_artist)
@@ -162,7 +234,7 @@ fun BellApp(model: BellStore) {
             )
         }
     val collectionMenus = collections.mapValues { (_, collection) -> collection.menu() }
-    val navigator = remember { NavigationViewModel() }
+    val navigator = remember { NavigationViewModel(initialRoute) }
     val navigation by navigator.state.collectAsState()
     val tab = navigation.tab
     val route = navigation.route
@@ -178,7 +250,7 @@ fun BellApp(model: BellStore) {
     val artworkColors = remember { mutableStateMapOf<String, Color>() }
     val playerBackdrop = remember { MusicPlayerBackdropHost() }
     val pageSnapshots = remember { mutableMapOf<String, BellState>() }
-    val creditsDark = isSystemInDarkTheme()
+    val creditsDark = darkTheme
     val pageKey =
         state.creditsItem?.let { "credits:${it.id}" }
             ?: state.album?.let { "album:${it.id}${if(state.albumOffline)":offline"else""}" }
@@ -213,8 +285,7 @@ fun BellApp(model: BellStore) {
         model.accept(BellIntent.CloseAlbum)
     }
     val share = rememberMusicSharer()
-    BellTheme {
-        MusicSystemBars(
+    MusicSystemBars(
             playerMotion.pastMidpoint ||
                 creditsDark ||
                 Routes.isFavoriteSongs(pageKey) ||
@@ -371,12 +442,23 @@ fun BellApp(model: BellStore) {
                                                                 formatBellString(mixTitle, it.name)
                                                             else it.name
                                                         }
-                                                        ?: key.removePrefix(Routes.ArtistPrefix)
-                                                            .let {
-                                                                if (it == Routes.Settings)
-                                                                    text_account
-                                                                else routeTitles[it] ?: it
-                                                            },
+                                                        ?: if (
+                                                            key.removePrefix(Routes.ArtistPrefix) ==
+                                                                Routes.Settings
+                                                        ) {
+                                                            text_settings
+                                                        } else {
+                                                            val route =
+                                                                key.removePrefix(
+                                                                    Routes.ArtistPrefix
+                                                                )
+                                                            routeTitles[route]
+                                                                ?: settingsLocalePickerTitle(
+                                                                    route,
+                                                                    displayLocaleTag,
+                                                                )
+                                                                ?: route
+                                                        },
                                                 root =
                                                     key in
                                                         listOf(
@@ -555,6 +637,23 @@ fun BellApp(model: BellStore) {
                                                                 },
                                                             )
                                                         )
+                                                    else if (
+                                                        Routes.settingsPreferenceKey(key) ==
+                                                            "lyrics.style"
+                                                    )
+                                                        listOf(
+                                                            MusicHeaderAction(
+                                                                "reset-lyrics-style",
+                                                                "arrow.counterclockwise",
+                                                                text_reset,
+                                                                { model.resetLyricsStyle() },
+                                                            )
+                                                        )
+                                                    else if (
+                                                        key == Routes.Settings ||
+                                                            key.startsWith("route:settings/")
+                                                    )
+                                                        emptyList()
                                                     else
                                                         listOfNotNull(
                                                             if (key == Routes.Playlists)
@@ -835,11 +934,13 @@ fun BellApp(model: BellStore) {
                                                         ArtistsScreen(model, pageState)
                                                     pageRoute == Routes.Search ->
                                                         SearchScreen(model, pageState)
-                                                    pageRoute == Routes.Settings ->
+                                                    pageRoute == Routes.Settings ||
+                                                        pageRoute.startsWith("route:settings/") ->
                                                         SettingsScreen(
                                                             model,
                                                             pageState,
-                                                            { navigate(Routes.Library) },
+                                                            pageRoute,
+                                                            ::navigate,
                                                         )
                                                     pageRoute == Routes.Home ||
                                                         pageRoute == Routes.Recent ->
@@ -847,7 +948,7 @@ fun BellApp(model: BellStore) {
                                                             model,
                                                             pageState,
                                                             albums,
-                                                            routeTitle(pageRoute),
+                                                            routeTitle(pageRoute, displayLocaleTag),
                                                             ::navigate,
                                                         )
                                                     else -> {
@@ -871,7 +972,8 @@ fun BellApp(model: BellStore) {
                                                             routeTitle(
                                                                 pageRoute.removePrefix(
                                                                     Routes.ArtistPrefix
-                                                                )
+                                                                ),
+                                                                displayLocaleTag,
                                                             ),
                                                             null,
                                                         )
@@ -962,5 +1064,4 @@ fun BellApp(model: BellStore) {
                     }
                 }
         }
-    }
 }

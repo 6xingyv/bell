@@ -87,6 +87,20 @@ class AndroidSessionStore(context: Context) : SessionStore {
             .putString("session", Base64.encodeToString(cipher.iv + data, Base64.NO_WRAP))
             .apply()
     }
+
+    override fun loadClientPreferences(): Map<String, String> =
+        prefs.all
+            .filterKeys { it.startsWith("client.") }
+            .mapKeys { it.key.removePrefix("client.") }
+            .mapValues { it.value?.toString().orEmpty() }
+
+    override fun saveClientPreference(key: String, value: String) {
+        prefs.edit().putString("client.$key", value).apply()
+    }
+
+    override fun removeClientPreference(key: String) {
+        prefs.edit().remove("client.$key").apply()
+    }
 }
 
 /**
@@ -186,6 +200,7 @@ class AndroidAudio(
     @Volatile private var activeRange: RangeFile? = null
     private var pendingRange: RangeFile? = null
     @Volatile private var desiredAutoMix = false
+    @Volatile private var desiredSoundCheck = false
     private val transitionLock = Any()
     @Volatile private var generation = 0L
     private var pendingKey: Long? = null
@@ -389,6 +404,13 @@ class AndroidAudio(
                 AudioEngine.setCrossfadeDuration(if (desiredAutoMix) 4000 else 0)
                 AudioEngine.setSoundstageCrossfade(desiredAutoMix)
             }
+        }
+    }
+
+    override fun setSoundCheck(enabled: Boolean) {
+        desiredSoundCheck = enabled
+        controlScope.launch {
+            lock.withLock { AudioEngine.setEbuR128Enabled(desiredSoundCheck) }
         }
     }
 

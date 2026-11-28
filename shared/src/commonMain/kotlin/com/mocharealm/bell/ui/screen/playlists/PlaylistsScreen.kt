@@ -22,6 +22,7 @@ import com.mocharealm.bell.ui.composables.AlbumTile
 import com.mocharealm.bell.ui.composables.CoverListRow
 import com.mocharealm.bell.ui.composables.DetailList
 import com.mocharealm.bell.ui.composables.LocalMusicGridColumns
+import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicIcon
@@ -126,7 +127,7 @@ internal fun FavoriteSongsCover(
     sharedKey: String? = null,
     shadow: Dp = 0.dp,
 ) {
-    val background = if (isSystemInDarkTheme()) Color(0xFF29292B) else Color(0xFFEEEEEF)
+    val background = if (LocalMusicDark.current) Color(0xFF29292B) else Color(0xFFEEEEEF)
     val shape = musicShape(radius)
     BoxWithConstraints(
         modifier

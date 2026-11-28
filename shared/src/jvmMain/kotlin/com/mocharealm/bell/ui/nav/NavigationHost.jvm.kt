@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.*
 import com.mocharealm.bell.resources.*
 import com.mocharealm.bell.ui.BellStore
 import com.mocharealm.bell.ui.composables.LocalMusicDark
+import com.mocharealm.bell.ui.composables.LocalMusicGroupedPage
 import com.mocharealm.bell.ui.composables.MusicHeader
 import com.mocharealm.bell.ui.composables.MusicText
 import kotlinx.coroutines.*
@@ -68,6 +69,7 @@ actual fun MusicPage(
     refreshing: Boolean,
     onRefresh: (() -> Unit)?,
     scrollToTopKey: Any?,
+    @Suppress("UNUSED_PARAMETER") alwaysShowTopBarTitle: Boolean,
     content: LazyListScope.() -> Unit,
 ) {
     val list = rememberLazyListState()
@@ -80,7 +82,14 @@ actual fun MusicPage(
     }
     val pageList: @Composable () -> Unit = {
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize()
+                .background(
+                    if (LocalMusicGroupedPage.current) {
+                        if (LocalMusicDark.current) Color.Black else Color(0xFFF2F2F7)
+                    } else {
+                        Color.Transparent
+                    }
+                ),
             state = list,
             contentPadding =
                 PaddingValues(

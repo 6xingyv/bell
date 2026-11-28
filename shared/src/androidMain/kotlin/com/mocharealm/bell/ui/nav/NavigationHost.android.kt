@@ -285,6 +285,34 @@ actual fun MusicNavigationHost(
                 }
             }
         },
+        overlay = {
+            if (topTabs) {
+                val dark = header(active).dark
+                CompositionLocalProvider(
+                    LocalGlassColors provides defaultGlassColors(dark, MusicAccent),
+                    LocalMusicDark provides dark,
+                ) {
+                    GlasmioBackdropProvider(bottomBackdrop) {
+                        val dockModifier =
+                            Modifier.align(Alignment.BottomCenter)
+                                .then(
+                                    if (tabletMode) Modifier.glasmioAdaptiveContent()
+                                    else Modifier
+                                )
+                                .then(
+                                    if (tabletMode)
+                                        Modifier.fillMaxWidth(.8f).widthIn(max = 560.dp)
+                                    else Modifier.fillMaxWidth()
+                                )
+                                .padding(horizontal = 20.dp)
+                                .padding(bottom = 8.dp)
+                                .glasmioNavigationScrollHint(navScroll.scrollHintProgress)
+                                .navigationBarsPadding()
+                        Box(dockModifier) { miniPlayer() }
+                    }
+                }
+            }
+        },
     ) {
         Box(Modifier.fillMaxSize()) {
             GlasmioFloatingSearch(
@@ -618,29 +646,19 @@ actual fun MusicNavigationHost(
                             }
                         }
                     }
-                    val dark = header(active).dark
-                    CompositionLocalProvider(
-                        LocalGlassColors provides defaultGlassColors(dark, MusicAccent),
-                        LocalMusicDark provides dark,
-                    ) {
-                        GlasmioBackdropProvider(bottomBackdrop) {
-                            val dockModifier =
-                                Modifier.align(Alignment.BottomCenter)
-                                    .then(
-                                        if (tabletMode) Modifier.glasmioAdaptiveContent()
-                                        else Modifier
-                                    )
-                                    .then(
-                                        if (tabletMode)
-                                            Modifier.fillMaxWidth(.8f).widthIn(max = 560.dp)
-                                        else Modifier.fillMaxWidth()
-                                    )
-                                    .padding(horizontal = 20.dp)
-                                    .padding(bottom = 8.dp)
-                                    .glasmioNavigationScrollHint(navScroll.scrollHintProgress)
-                                    .navigationBarsPadding()
-                            if (topTabs) Box(dockModifier) { miniPlayer() }
-                            else
+                    if (!topTabs) {
+                        val dark = header(active).dark
+                        CompositionLocalProvider(
+                            LocalGlassColors provides defaultGlassColors(dark, MusicAccent),
+                            LocalMusicDark provides dark,
+                        ) {
+                            GlasmioBackdropProvider(bottomBackdrop) {
+                                val dockModifier =
+                                    Modifier.align(Alignment.BottomCenter)
+                                        .padding(horizontal = 20.dp)
+                                        .padding(bottom = 8.dp)
+                                        .glasmioNavigationScrollHint(navScroll.scrollHintProgress)
+                                        .navigationBarsPadding()
                                 MusicBottomDock(
                                     tabs,
                                     selectedTab,
@@ -682,6 +700,7 @@ actual fun MusicNavigationHost(
                                     },
                                     miniPlayer = miniPlayer,
                                 )
+                            }
                         }
                     }
                     entries.values
@@ -835,6 +854,7 @@ actual fun MusicPage(
     refreshing: Boolean,
     onRefresh: (() -> Unit)?,
     scrollToTopKey: Any?,
+    alwaysShowTopBarTitle: Boolean,
     content: LazyListScope.() -> Unit,
 ) {
     val page = LocalNativeMusicEntry.current
@@ -848,14 +868,18 @@ actual fun MusicPage(
     }
     val collapse = rememberGlasmioHeaderCollapse(list)
     val edge = rememberGlasmioHeaderScrollEdge(list)
-    val currentCollapse = rememberUpdatedState(collapse)
+    val currentCollapse = rememberUpdatedState(if (alwaysShowTopBarTitle) 1f else collapse)
     val currentEdge = rememberUpdatedState(edge)
-    val scroll = remember {
-        GlasmioHeaderScrollState({ currentCollapse.value }, { currentEdge.value })
-    }
+    val scroll =
+        remember(alwaysShowTopBarTitle) {
+            GlasmioHeaderScrollState({ currentCollapse.value }, { currentEdge.value })
+        }
     SideEffect { page?.scroll = scroll }
     val host = LocalNativeMusicPadding.current
+    val groupedPage = LocalMusicGroupedPage.current
     val background = LocalNativeMusicBackground.current
+    val pageBackground: (@Composable BoxScope.() -> Unit)? =
+        if (groupedPage) null else ({ background() })
     val pageBackdrop = rememberLayerBackdrop()
     val searchLanding = title == Routes.Search && !LocalMusicSearchFocused.current
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -874,11 +898,11 @@ actual fun MusicPage(
             contentPadding = padding,
             backdrop = pageBackdrop,
             backgroundColor =
-                if (LocalMusicGroupedPage.current)
+                if (groupedPage)
                     defaultGlassColors(LocalMusicDark.current, MusicAccent).groupedBackground
                 else if (LocalMusicDark.current) Color.Transparent else Color.White,
             topBarBlurProgress = edge,
-            background = { background() },
+            background = pageBackground,
         ) { bodyPadding ->
             val pageList: @Composable () -> Unit = {
                 LazyColumn(

@@ -34,7 +34,7 @@ internal actual fun PlaylistEditorSheet(
     content: @Composable (Boolean) -> Unit,
 ) {
     RequireMusicMenuRecording()
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val dark = LocalMusicDark.current
     val colors = defaultGlassColors(dark, MusicAccent)
     val sheet = rememberGlasmioSheetState()
     val close = stringResource(Res.string.close)

@@ -38,7 +38,7 @@ internal actual fun LyricsShareModal(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (visible) RequireMusicMenuRecording()
-    val dark = isSystemInDarkTheme()
+    val dark = LocalMusicDark.current
     val colors = defaultGlassColors(dark, MusicAccent)
     val close = stringResource(Res.string.close)
     CompositionLocalProvider(

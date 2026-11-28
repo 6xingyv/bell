@@ -11,13 +11,18 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativePaint
+import com.mocharealm.bell.ui.composables.LocalMusicPlusEffect
 
 @Composable
 internal actual fun rememberMusicPlusPaint(): Paint {
-    return remember {
+    val effect = LocalMusicPlusEffect.current
+    return remember(effect) {
         Paint().apply {
             blendMode = BlendMode.Plus
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA)
+            if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+                    effect == "vibrant"
+            )
                 applyPerceptualPlusXfermode(nativePaint)
         }
     }

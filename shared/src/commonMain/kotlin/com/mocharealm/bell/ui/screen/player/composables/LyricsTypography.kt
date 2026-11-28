@@ -11,6 +11,11 @@ import androidx.compose.ui.unit.*
 import com.mocharealm.bell.ui.utils.MusicLineHeightStyle
 import com.mocharealm.bell.ui.utils.musicPlatformTextStyle
 import com.mocharealm.bell.ui.utils.musicPlus
+import kotlin.math.roundToInt
+
+internal const val DefaultLyricsContentSize = 34
+internal const val DefaultLyricsTranslationSize = 18
+internal const val DefaultLyricsPronunciationSize = 18
 
 internal data class MusicLyricsTypography(
     val normal: TextStyle,
@@ -20,10 +25,38 @@ internal data class MusicLyricsTypography(
 )
 
 @Composable
-internal fun rememberMusicLyricsTypography(): MusicLyricsTypography {
+internal fun rememberMusicLyricsTypography(preferences: Map<String, String>): MusicLyricsTypography {
     val base = LocalTextStyle.current
     val family = MaterialTheme.typography.bodyLarge.fontFamily
-    return remember(base, family) {
+    val contentSize =
+        preferences["lyrics.content.size"]
+            ?.toIntOrNull()
+            ?.coerceIn(12, 48)
+            ?: DefaultLyricsContentSize
+    val translationSize =
+        preferences["lyrics.translation.size"]
+            ?.toIntOrNull()
+            ?.coerceIn(12, 48)
+            ?: DefaultLyricsTranslationSize
+    val pronunciationSize =
+        preferences["lyrics.pronunciation.size"]
+            ?.toIntOrNull()
+            ?.coerceIn(12, 48)
+            ?: DefaultLyricsPronunciationSize
+    val contentWeight = lyricWeight(preferences["lyrics.content.weight"])
+    val translationWeight = lyricWeight(preferences["lyrics.translation.weight"])
+    val pronunciationWeight =
+        preferences["lyrics.pronunciation.weight"]?.let(::lyricWeight) ?: FontWeight.SemiBold
+    return remember(
+        base,
+        family,
+        contentSize,
+        translationSize,
+        pronunciationSize,
+        contentWeight,
+        translationWeight,
+        pronunciationWeight,
+    ) {
         fun style(size: Int, weight: FontWeight, motion: TextMotion = TextMotion.Animated) =
             base.copy(
                 fontFamily = family,
@@ -35,13 +68,22 @@ internal fun rememberMusicLyricsTypography(): MusicLyricsTypography {
                 lineHeightStyle = MusicLineHeightStyle,
             )
         MusicLyricsTypography(
-            style(34, FontWeight.Bold),
-            style(20, FontWeight.Bold),
-            style(18, FontWeight.Bold),
-            style(18, FontWeight.SemiBold, TextMotion.Static),
+            style(contentSize, contentWeight),
+            style(((contentSize * (22f / 34f)).roundToInt()).coerceAtLeast(12), contentWeight),
+            style(translationSize, translationWeight),
+            style(pronunciationSize, pronunciationWeight, TextMotion.Static),
         )
     }
 }
+
+private fun lyricWeight(value: String?): FontWeight =
+    when (value) {
+        "regular" -> FontWeight.Normal
+        "medium" -> FontWeight.Medium
+        "semibold" -> FontWeight.SemiBold
+        "heavy" -> FontWeight.ExtraBold
+        else -> FontWeight.Bold
+    }
 
 @Composable
 internal fun MusicStaticLyricText(text: String, style: TextStyle, alpha: Float = 1f) {

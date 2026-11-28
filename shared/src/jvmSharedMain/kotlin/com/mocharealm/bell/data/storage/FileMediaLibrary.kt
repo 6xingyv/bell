@@ -10,6 +10,7 @@ import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
+import com.mocharealm.bell.domain.repository.LocalStorageUsage
 import com.mocharealm.bell.domain.repository.MusicRepository
 import com.mocharealm.bell.domain.repository.PlaybackSource
 import com.mocharealm.bell.domain.repository.SavedLibrary
@@ -162,6 +163,28 @@ class FileMediaLibrary(
             ?.map { it.item.id }
             ?.toSet()
             .orEmpty()
+
+    override suspend fun storageUsage(session: Session): LocalStorageUsage =
+        withContext(Dispatchers.IO) {
+            val folder = File(root, mediaScope(session))
+            val files = folder.walkTopDown().filter { it.isFile }.toList()
+            val artFolder = File(folder, "art").toPath()
+            val downloadedBytes = files.filter { it.name == "audio.media" }.sumOf { it.length() }
+            val artworkBytes =
+                files.filter { it.toPath().startsWith(artFolder) }.sumOf { it.length() }
+            val otherBytes =
+                files
+                    .filter {
+                        it.name != "audio.media" && !it.toPath().startsWith(artFolder)
+                    }
+                    .sumOf { it.length() }
+            LocalStorageUsage(
+                downloadedBytes = downloadedBytes,
+                streamingCacheBytes = audioCache.storageBytes(),
+                artworkCacheBytes = artworkBytes,
+                otherBytes = otherBytes,
+            )
+        }
 
     override fun downloadedCollections(session: Session): Set<String> {
         val a = accounts[mediaScope(session)] ?: return emptySet()

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.composables
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardActions
@@ -9,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -24,7 +24,7 @@ import io.github.neoruaa.glasmio.ui.*
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
 @Composable
-actual fun BellTheme(content: @Composable () -> Unit) {
+actual fun BellTheme(dark: Boolean, content: @Composable () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val face =
         remember(context) {
@@ -47,7 +47,6 @@ actual fun BellTheme(content: @Composable () -> Unit) {
                 }
             )
         }
-    val dark = isSystemInDarkTheme()
     GlasmioTheme(
         isDark = dark,
         typography = glasmioTypography(family).musicTypography(family),
@@ -67,7 +66,26 @@ actual fun BellTheme(content: @Composable () -> Unit) {
     }
 }
 
+@Composable
+actual fun BellAppLocale(languageTag: String, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(languageTag) {
+        val localeManager =
+            context.applicationContext.getSystemService(android.app.LocaleManager::class.java)
+        val requestedLocales =
+            if (languageTag == "system") android.os.LocaleList.getEmptyLocaleList()
+            else android.os.LocaleList.forLanguageTags(languageTag)
+        if (localeManager.applicationLocales != requestedLocales) {
+            localeManager.applicationLocales = requestedLocales
+        }
+    }
+    content()
+}
+
 actual fun artworkShape(): androidx.compose.ui.graphics.Shape = ContinuousRoundedRectangle(16.dp)
+
+actual fun isVibrantPlusSupported(): Boolean =
+    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.BAKLAVA
 
 @Composable
 actual fun BellBackHandler(enabled: Boolean, back: () -> Unit) {
@@ -163,7 +181,7 @@ actual fun BellRow(
 
 @Composable
 actual fun BellFormSurface(content: @Composable () -> Unit) {
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val dark = LocalMusicDark.current
     val colors = defaultGlassColors(dark, MusicAccent)
     CompositionLocalProvider(
         LocalGlassColors provides colors,

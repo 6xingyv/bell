@@ -16,6 +16,7 @@ class ProfilePhoneticProvider(
     private val engine: PhoneticEngine,
     private val formatter: AsciiFormatter,
     private val readings: (String) -> List<ReadingOverride> = { emptyList() },
+    private val defaultLocale: ReadingLocale = ReadingLocale.MANDARIN_CN,
 ) : PhoneticProvider {
     override val phoneticLevel = PhoneticLevel.LINE
 
@@ -41,9 +42,13 @@ class ProfilePhoneticProvider(
             engine.parse(
                 request.text,
                 ParseOptions(
+                    defaultLocale = defaultLocale,
                     hints =
                         request.hints.map {
-                            LanguageHint(TextRange(it.range.start, it.range.end), it.languageTag)
+                            LanguageHint(
+                                TextRange(it.range.start, it.range.end),
+                                normalizeMusicLanguageHint(it.languageTag, defaultLocale),
+                            )
                         },
                     overrides = readings(request.text),
                 ),
@@ -82,8 +87,26 @@ class ProfilePhoneticProvider(
     fun enrich(lyrics: SyncedLyrics): SyncedLyrics = lyrics.withPhonetics(this)
 }
 
+private fun normalizeMusicLanguageHint(
+    languageTag: String,
+    defaultLocale: ReadingLocale,
+): String {
+    val parts = languageTag.replace('_', '-').lowercase().split('-')
+    if (parts.firstOrNull() != "zh" && parts.firstOrNull() != "cmn") return languageTag
+    if ("hk" in parts || "mo" in parts || "yue" in parts) return "yue-HK"
+    if ("tw" in parts) return "zh-TW"
+    if ("cn" in parts || "sg" in parts || "hans" in parts) return "zh-CN"
+    if ("hant" in parts && defaultLocale == ReadingLocale.CANTONESE_HK) return "yue-HK"
+    return when (defaultLocale) {
+        ReadingLocale.CANTONESE_HK -> "yue-HK"
+        ReadingLocale.MANDARIN_TW -> "zh-TW"
+        else -> "zh-CN"
+    }
+}
+
 fun createMusicPhonetics(
     packs: PackLoader,
+    defaultLocale: ReadingLocale = ReadingLocale.MANDARIN_CN,
     readings: (String) -> List<ReadingOverride> = { emptyList() },
     romanizeHangul: (String) -> String,
 ): ProfilePhoneticProvider {
@@ -95,7 +118,7 @@ fun createMusicPhonetics(
                 CantoneseData.hongKong(packs),
                 JapaneseData.japanese(packs),
             ),
-            defaultLocale = ReadingLocale.MANDARIN_CN,
+            defaultLocale = defaultLocale,
         )
     return ProfilePhoneticProvider(
         PhoneticEngine(profiles = listOf(cjk, MusicHangulProfile)),
@@ -115,7 +138,61 @@ fun createMusicPhonetics(
                 ),
         ),
         readings,
+        defaultLocale,
     )
+}
+
+internal fun defaultMusicReadingLocale(languageTag: String): ReadingLocale {
+    val parts = languageTag.replace('_', '-').lowercase().split('-')
+    return when {
+        parts.firstOrNull() == "ja" -> ReadingLocale.JAPANESE
+        parts.firstOrNull() == "zh" && ("hk" in parts || "mo" in parts) ->
+            ReadingLocale.CANTONESE_HK
+        parts.firstOrNull() == "zh" && ("tw" in parts || "hant" in parts) ->
+            ReadingLocale.MANDARIN_TW
+        else -> ReadingLocale.MANDARIN_CN
+    }
+}
+
+internal fun shouldShowAutomaticMusicPhonetics(
+    appLanguageTag: String,
+    lyricsLanguageTag: String?,
+    text: String,
+): Boolean {
+    if (!text.needsMusicPhonetics()) return false
+    val appParts = appLanguageTag.replace('_', '-').lowercase().split('-')
+    val appLanguage = appParts.firstOrNull().orEmpty()
+    val appRegion = appParts.firstOrNull { it.length == 2 && it.all(Char::isLetter) }
+    val lyricParts = lyricsLanguageTag?.replace('_', '-')?.lowercase()?.split('-').orEmpty()
+    val lyricLanguage = lyricParts.firstOrNull().orEmpty()
+    val songLanguage =
+        when {
+            lyricLanguage == "ja" -> "ja"
+            lyricLanguage == "ko" -> "ko"
+            lyricLanguage == "yue" || "yue" in lyricParts -> "yue"
+            lyricLanguage == "zh" && ("hk" in lyricParts || "mo" in lyricParts) -> "yue"
+            lyricLanguage == "zh" && "hant" in lyricParts &&
+                (appRegion == "hk" || appRegion == "mo") -> "yue"
+            lyricLanguage == "zh" -> "zh"
+            lyricsLanguageTag == null && text.any { it in '\u3040'..'\u30ff' } -> "ja"
+            lyricsLanguageTag == null && text.any { it in '\uac00'..'\ud7af' } -> "ko"
+            lyricsLanguageTag == null && text.any { it in '\u3400'..'\u9fff' } ->
+                if (appRegion == "hk" || appRegion == "mo") "yue" else "zh"
+            else -> "other"
+        }
+
+    return when (appLanguage) {
+        "zh" ->
+            when (songLanguage) {
+                "ja", "ko" -> true
+                "yue" -> appRegion != "hk" && appRegion != "mo"
+                "zh" -> false
+                else -> text.needsMusicPhonetics()
+            }
+        "ja" -> songLanguage != "ja"
+        "ko" -> songLanguage != "ko"
+        else -> songLanguage in setOf("zh", "yue", "ja", "ko")
+    }
 }
 
 /**
@@ -149,7 +226,7 @@ private object MusicHangulProfile : PhoneticProfile {
 }
 
 @androidx.compose.runtime.Composable
-internal expect fun rememberMusicPhoneticProvider(): PhoneticProvider
+internal expect fun rememberMusicPhoneticProvider(languageTag: String): PhoneticProvider
 
 private val MusicLetters = Regex("\\p{L}")
 private val MusicLatin = Regex("\\p{IsLatin}+")
