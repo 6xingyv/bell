@@ -29,8 +29,8 @@ android {
         applicationId = "com.mocharealm.bell"
         minSdk = 33
         targetSdk = 37
-        versionCode = providers.gradleProperty("versionCode").orElse("5").get().toInt()
-        versionName = providers.gradleProperty("releaseVersion").orElse("0.1.0").get()
+        versionCode = providers.gradleProperty("versionCode").orElse("24").get().toInt()
+        versionName = providers.gradleProperty("releaseVersion").orElse("0.2.0").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters +=
@@ -109,18 +109,18 @@ android {
 dependencies {
     implementation(project(":shared"))
     implementation(project(":glasmio-scaffold"))
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.core:core-ktx:1.19.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("io.ktor:ktor-client-okhttp:3.6.1")
-    implementation("io.insert-koin:koin-core:4.2.2")
-    implementation("io.coil-kt.coil3:coil-compose:3.6.3")
-    implementation("io.coil-kt.coil3:coil-network-ktor3:3.6.3")
-    androidTestImplementation("androidx.test:runner:1.7.0")
-    androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    androidTestImplementation("androidx.test:core:1.7.0")
-    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.0")
-    androidTestImplementation("io.ktor:ktor-client-okhttp:3.6.1")
-    androidTestImplementation("io.ktor:ktor-client-mock:3.6.1")
-    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.coroutines.android)
+    implementation(libs.ktor.client.okhttp)
+    implementation(libs.koin.core)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.ktor3)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.uiautomator)
+    androidTestImplementation(libs.ktor.client.okhttp)
+    androidTestImplementation(libs.ktor.client.mock)
+    androidTestImplementation(libs.coroutines.android)
 }

@@ -14,13 +14,14 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.components.resources)
-    implementation("io.insert-koin:koin-core:4.2.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
+    implementation(libs.koin.core)
+    implementation(libs.coroutines.swing)
 }
 
 compose.desktop { application { mainClass = "com.mocharealm.bell.desktop.MainKt" } }
 
 tasks.withType<JavaExec>().configureEach {
+    systemProperty("jellify.version", providers.gradleProperty("releaseVersion").getOrElse("0.1.0"))
     val audioDir =
         rootProject.file(
             providers.gradleProperty("desktopAudioDir").getOrElse("vendor/foundation-audio")

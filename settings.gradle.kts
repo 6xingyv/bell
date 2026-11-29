@@ -22,6 +22,14 @@ dependencyResolutionManagement {
 
 rootProject.name = "Bell"
 
+include(":core:model", ":core:data", ":core:playback")
+
+project(":core:model").projectDir = file("core/model")
+
+project(":core:data").projectDir = file("core/data")
+
+project(":core:playback").projectDir = file("core/playback")
+
 include(":shared", ":android-app", ":desktop-app")
 
 listOf("core", "glass", "icons", "ui", "scaffold").forEach {

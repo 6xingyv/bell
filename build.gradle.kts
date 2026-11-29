@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 plugins {
-    kotlin("multiplatform") version "2.4.21" apply false
-    kotlin("jvm") version "2.4.21" apply false
-    kotlin("plugin.serialization") version "2.4.21" apply false
-    kotlin("plugin.compose") version "2.4.21" apply false
-    id("org.jetbrains.compose") version "1.12.2" apply false
-    id("com.android.application") version "9.4.1" apply false
-    id("com.android.library") version "9.4.1" apply false
-    id("com.android.kotlin.multiplatform.library") version "9.4.1" apply false
-    id("com.diffplug.spotless") version "8.11.0"
+    alias(libs.plugins.kotlin.multiplatform) apply false
+    alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.kotlin.serialization) apply false
+    alias(libs.plugins.kotlin.compose) apply false
+    alias(libs.plugins.compose) apply false
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.android.kmp.library) apply false
+    alias(libs.plugins.spotless)
 }
 
 subprojects {
@@ -49,7 +49,12 @@ subprojects {
 
 spotless {
     kotlin {
-        target("shared/src/**/*.kt", "android-app/src/**/*.kt", "desktop-app/src/**/*.kt")
+        target(
+            "shared/src/**/*.kt",
+            "android-app/src/**/*.kt",
+            "desktop-app/src/**/*.kt",
+            "core/*/src/**/*.kt",
+        )
         licenseHeader("// SPDX-License-Identifier: LicenseRef-Mocha-1.0")
         ktfmt("0.64").kotlinlangStyle()
         trimTrailingWhitespace()
@@ -62,6 +67,7 @@ spotless {
             "android-app/*.gradle.kts",
             "shared/*.gradle.kts",
             "desktop-app/*.gradle.kts",
+            "core/*/build.gradle.kts",
         )
         licenseHeader(
             "// SPDX-License-Identifier: LicenseRef-Mocha-1.0",
@@ -89,29 +95,27 @@ tasks.named("check") {
 }
 
 val bellSourceFiles =
-    fileTree(rootDir) {
-        include(
-            "android-app/src/**/*.kt",
-            "android-app/src/**/*.java",
-            "android-app/src/**/*.xml",
-            "shared/src/**/*.kt",
-            "shared/src/**/*.java",
-            "shared/src/**/*.xml",
-            "desktop-app/src/**/*.kt",
-            "desktop-app/src/**/*.java",
-            "desktop-app/src/**/*.xml",
-            "build.gradle.kts",
-            "settings.gradle.kts",
-            "android-app/*.gradle.kts",
-            "shared/*.gradle.kts",
-            "desktop-app/*.gradle.kts",
-        )
-    }
+    files(
+        fileTree("android-app/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
+        fileTree("shared/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
+        fileTree("desktop-app/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
+        fileTree("core/model/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
+        fileTree("core/data/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
+        fileTree("core/playback/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
+        file("build.gradle.kts"),
+        file("settings.gradle.kts"),
+        file("android-app/build.gradle.kts"),
+        file("shared/build.gradle.kts"),
+        file("desktop-app/build.gradle.kts"),
+        file("core/model/build.gradle.kts"),
+        file("core/data/build.gradle.kts"),
+        file("core/playback/build.gradle.kts"),
+    )
 
 val applyBellSourceHeaders =
     tasks.register("applyBellSourceHeaders") {
         group = "formatting"
-        description = "Adds Bell SPDX headers before compiling Bell-owned source files."
+        description = "Adds Bell SPDX headers to Bell-owned source files."
         inputs.files(bellSourceFiles)
         outputs.upToDateWhen { false }
         doLast {
@@ -177,18 +181,87 @@ val applyBellSourceHeaders =
         }
     }
 
-subprojects {
-    if (name in setOf("shared", "android-app", "desktop-app")) {
-        tasks.configureEach {
-            if (name.startsWith("compile") || name == "preBuild") {
-                dependsOn(rootProject.tasks.named("applyBellSourceHeaders"))
+val checkBellSourceHeaders =
+    tasks.register("checkBellSourceHeaders") {
+        group = "verification"
+        description = "Checks Bell-owned source headers without modifying files."
+        inputs.files(bellSourceFiles)
+        doLast {
+            val missing =
+                bellSourceFiles.files.filter { sourceFile ->
+                    val isXml = sourceFile.extension.equals("xml", ignoreCase = true)
+                    val header =
+                        if (isXml) "<!-- SPDX-License-Identifier: LicenseRef-Mocha-1.0 -->"
+                        else "// SPDX-License-Identifier: LicenseRef-Mocha-1.0"
+                    val body = sourceFile.readText(Charsets.UTF_8).removePrefix("\uFEFF")
+                    val hasHeader =
+                        if (isXml) {
+                            body.startsWith(header) ||
+                                Regex(
+                                        "^<\\?xml\\b[^?]*\\?>\\r?\\n" +
+                                            Regex.escape(header) +
+                                            "(?:\\r?\\n|$)"
+                                    )
+                                    .containsMatchIn(body)
+                        } else {
+                            body.startsWith(header)
+                        }
+                    !hasHeader
+                }
+            if (missing.isNotEmpty()) {
+                throw GradleException(
+                    "Missing Bell SPDX headers:\n" +
+                        missing.joinToString("\n") {
+                            " - ${rootDir.toPath().relativize(it.toPath())}"
+                        }
+                )
             }
         }
     }
-}
+
+val checkBellWildcardImports =
+    tasks.register("checkBellWildcardImports") {
+        group = "verification"
+        description = "Checks Bell-owned Kotlin sources for wildcard imports."
+        inputs.files(bellSourceFiles)
+        doLast {
+            val wildcardImport = Regex("(?m)^\\s*import\\s+[^\\s;]+\\.\\*\\s*$")
+            val violations =
+                bellSourceFiles.files
+                    .filter { it.extension == "kt" }
+                    .flatMap { sourceFile ->
+                        val source = sourceFile.readText(Charsets.UTF_8)
+                        wildcardImport
+                            .findAll(source)
+                            .map { match ->
+                                val line = source.take(match.range.first).count { it == '\n' } + 1
+                                "${rootDir.toPath().relativize(sourceFile.toPath())}:$line"
+                            }
+                            .toList()
+                    }
+            if (violations.isNotEmpty()) {
+                throw GradleException(
+                    "Wildcard imports are not allowed in Bell-owned Kotlin sources:\n" +
+                        violations.joinToString("\n") { " - $it" }
+                )
+            }
+        }
+    }
 
 tasks
     .matching { name.startsWith("spotless") && name.endsWith("Check") }
     .configureEach {
-        dependsOn(applyBellSourceHeaders)
+        dependsOn(checkBellSourceHeaders)
     }
+
+tasks.named("check") { dependsOn(checkBellSourceHeaders) }
+
+tasks
+    .matching { name.startsWith("spotless") && name.endsWith("Check") }
+    .configureEach {
+        dependsOn(checkBellWildcardImports)
+    }
+
+tasks.named("check") {
+    dependsOn(checkBellWildcardImports, ":core:data:jvmTest")
+}
