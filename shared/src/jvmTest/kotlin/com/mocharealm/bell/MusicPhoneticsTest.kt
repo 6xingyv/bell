@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell
 
-import com.mocharealm.accompanist.lyrics.core.utils.*
-import com.mocharealm.accompanist.lyrics.phonetics.*
+import com.mocharealm.accompanist.lyrics.core.utils.PhoneticRequest
+import com.mocharealm.accompanist.lyrics.core.utils.PhoneticTextRange
+import com.mocharealm.accompanist.lyrics.phonetics.ClasspathPackLoader
+import com.mocharealm.accompanist.lyrics.phonetics.SharedPackLoader
 import com.mocharealm.bell.ui.utils.createMusicPhonetics
 import com.mocharealm.bell.ui.utils.isMusicPhoneticCaption
-import kotlin.test.*
+import kotlin.test.Test
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class MusicPhoneticsTest {
     private val provider = createMusicPhonetics(SharedPackLoader(ClasspathPackLoader())) { it }

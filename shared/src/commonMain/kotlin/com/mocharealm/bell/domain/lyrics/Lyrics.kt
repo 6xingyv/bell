@@ -3,7 +3,10 @@ package com.mocharealm.bell.domain.lyrics
 
 import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
-import com.mocharealm.accompanist.lyrics.core.model.karaoke.*
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.copy
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.mapper.stripEnclosingParentheses
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.mocharealm.bell.domain.model.LyricDocument
@@ -19,6 +22,38 @@ data class DisplayLyrics(
     val backgroundIndices: Set<Int> = emptySet(),
 )
 
+/** Flatten syllable-timed lyric rows into ordinary timed rows while keeping timing and captions. */
+fun DisplayLyrics.withoutKaraoke(): DisplayLyrics {
+    fun KaraokeLine.asSyncedLine() =
+        SyncedLine(
+            content = syllables.joinToString("") { it.content },
+            translation = translation,
+            start = start,
+            end = end,
+            phonetic =
+                phonetic?.takeIf(String::isNotBlank)
+                    ?: syllables
+                        .joinToString("") { it.phoneticSeparatorBefore + it.phonetic.orEmpty() }
+                        .takeIf(String::isNotBlank),
+            languageTag = languageTag,
+        )
+
+    val flattened =
+        timed.lines.flatMap { line ->
+            when (line) {
+                is KaraokeLine.MainKaraokeLine ->
+                    listOf(line.asSyncedLine()) +
+                        line.accompanimentLines.orEmpty().map { it.asSyncedLine() }
+                is KaraokeLine.AccompanimentKaraokeLine -> listOf(line.asSyncedLine())
+                else -> listOf(line)
+            }
+        }.sortedBy { it.start }
+    return copy(
+        kind = if (kind == LyricKind.Karaoke) LyricKind.Synced else kind,
+        timed = timed.copy(lines = flattened),
+    )
+}
+
 private fun Long.ms() = (this / 10_000).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
 
 private fun LyricLine.startMs() = start?.ms() ?: syllables.firstNotNullOfOrNull { it.start?.ms() }
@@ -29,6 +64,8 @@ fun LyricDocument.display(durationMs: Long, translationLanguage: String? = null)
     val translations = translationTracks()
     val translation =
         if (translationLanguage == null) translations.firstOrNull()
+        else if (translationLanguage.isBlank())
+            translations.firstOrNull { it.language.isNullOrBlank() }
         else
             translations.firstOrNull {
                 lyricLanguageMatches(it.language, translationLanguage)
@@ -231,7 +268,7 @@ private data class LyricLanguageTag(
 )
 
 /** Match a selected locale to lyrics whose language metadata may omit likely script subtags. */
-private fun lyricLanguageMatches(availableTag: String?, selectedTag: String): Boolean {
+internal fun lyricLanguageMatches(availableTag: String?, selectedTag: String): Boolean {
     val available = lyricLanguageTag(availableTag) ?: return false
     val selected = lyricLanguageTag(selectedTag) ?: return false
     if (available.language != selected.language) return false

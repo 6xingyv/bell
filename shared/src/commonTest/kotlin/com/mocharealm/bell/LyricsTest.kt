@@ -15,7 +15,12 @@ import com.mocharealm.bell.domain.model.LyricTrack
 import com.mocharealm.bell.ui.utils.isMusicPhoneticCaption
 import com.mocharealm.bell.ui.utils.musicPhoneticsForDisplay
 import com.mocharealm.bell.ui.utils.needsMusicPhonetics
-import kotlin.test.*
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LyricsTest {
     @Test

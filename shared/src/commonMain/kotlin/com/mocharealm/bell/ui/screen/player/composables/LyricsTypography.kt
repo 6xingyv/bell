@@ -3,11 +3,15 @@ package com.mocharealm.bell.ui.screen.player.composables
 
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextMotion
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.sp
 import com.mocharealm.bell.ui.utils.MusicLineHeightStyle
 import com.mocharealm.bell.ui.utils.musicPlatformTextStyle
 import com.mocharealm.bell.ui.utils.musicPlus

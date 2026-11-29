@@ -7,9 +7,37 @@ import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.PhoneticLevel
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
-import com.mocharealm.accompanist.lyrics.core.utils.*
-import com.mocharealm.accompanist.lyrics.phonetics.*
-import com.mocharealm.accompanist.lyrics.phonetics.data.*
+import com.mocharealm.accompanist.lyrics.core.utils.PhoneticLanguageHint
+import com.mocharealm.accompanist.lyrics.core.utils.PhoneticProjection
+import com.mocharealm.accompanist.lyrics.core.utils.PhoneticProvider
+import com.mocharealm.accompanist.lyrics.core.utils.PhoneticRequest
+import com.mocharealm.accompanist.lyrics.core.utils.PhoneticResponse
+import com.mocharealm.accompanist.lyrics.core.utils.PhoneticTextRange
+import com.mocharealm.accompanist.lyrics.core.utils.withPhonetics
+import com.mocharealm.accompanist.lyrics.phonetics.AsciiFormatter
+import com.mocharealm.accompanist.lyrics.phonetics.CjkPhoneticProfile
+import com.mocharealm.accompanist.lyrics.phonetics.FormatOptions
+import com.mocharealm.accompanist.lyrics.phonetics.LanguageHint
+import com.mocharealm.accompanist.lyrics.phonetics.LanguageResult
+import com.mocharealm.accompanist.lyrics.phonetics.PackLoader
+import com.mocharealm.accompanist.lyrics.phonetics.ParseOptions
+import com.mocharealm.accompanist.lyrics.phonetics.ParseWorkspace
+import com.mocharealm.accompanist.lyrics.phonetics.PassthroughStyle
+import com.mocharealm.accompanist.lyrics.phonetics.PhoneticEngine
+import com.mocharealm.accompanist.lyrics.phonetics.PhoneticProfile
+import com.mocharealm.accompanist.lyrics.phonetics.PhoneticSpan
+import com.mocharealm.accompanist.lyrics.phonetics.Pronunciation
+import com.mocharealm.accompanist.lyrics.phonetics.PronunciationFormatter
+import com.mocharealm.accompanist.lyrics.phonetics.ReadingCandidate
+import com.mocharealm.accompanist.lyrics.phonetics.ReadingLocale
+import com.mocharealm.accompanist.lyrics.phonetics.ReadingOverride
+import com.mocharealm.accompanist.lyrics.phonetics.ReadingUnit
+import com.mocharealm.accompanist.lyrics.phonetics.Resolution
+import com.mocharealm.accompanist.lyrics.phonetics.TextRange
+import com.mocharealm.accompanist.lyrics.phonetics.data.CantoneseData
+import com.mocharealm.accompanist.lyrics.phonetics.data.JapaneseData
+import com.mocharealm.accompanist.lyrics.phonetics.data.MandarinData
+import com.mocharealm.accompanist.lyrics.phonetics.isHangulCodePoint
 
 /** Thin core-to-phonetics adapter. Script dispatch and regional policy belong to the profiles. */
 class ProfilePhoneticProvider(
@@ -162,7 +190,7 @@ internal fun shouldShowAutomaticMusicPhonetics(
     if (!text.needsMusicPhonetics()) return false
     val appParts = appLanguageTag.replace('_', '-').lowercase().split('-')
     val appLanguage = appParts.firstOrNull().orEmpty()
-    val appRegion = appParts.firstOrNull { it.length == 2 && it.all(Char::isLetter) }
+    val appRegion = appParts.drop(1).firstOrNull { it.length == 2 && it.all(Char::isLetter) }
     val lyricParts = lyricsLanguageTag?.replace('_', '-')?.lowercase()?.split('-').orEmpty()
     val lyricLanguage = lyricParts.firstOrNull().orEmpty()
     val songLanguage =
