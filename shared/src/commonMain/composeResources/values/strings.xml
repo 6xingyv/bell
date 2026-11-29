@@ -216,6 +216,11 @@
     <string name="settings_devices">Devices</string>
     <string name="settings_server">Server</string>
     <string name="settings_addresses">Addresses</string>
+    <string name="settings_add_server">Add Server</string>
+    <string name="settings_add_address">Add Address</string>
+    <string name="settings_address_assist">Address Assist</string>
+    <string name="settings_address_assist_hint">Bell tries addresses from top to bottom and uses the first one it can connect to.</string>
+    <string name="settings_reorder_address">Reorder address</string>
     <string name="settings_change_avatar">Change Avatar</string>
     <string name="settings_change_password">Change Password</string>
     <string name="settings_account_sign_out_title">Sign out of this account?</string>

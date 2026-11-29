@@ -175,12 +175,12 @@ internal fun SettingsScreen(
                     }
 
                 Routes.settingsInfoId(route) == "server-address" ->
-                    ServerAddressSettings(actions.account, server, groupColor) {
-                        onComplete(Routes.SettingsAccount)
-                    }
+                    ServerAddressSettings(actions.account, groupColor)
 
                 Routes.settingsInfoId(route) == "server-name" ->
-                    ServerNameSettings(actions.account, serverName, groupColor)
+                    ServerNameSettings(actions.account, groupColor) {
+                        onComplete(Routes.SettingsAccount)
+                    }
 
                 Routes.settingsInfoId(route) != null ->
                     SettingsInfoSettings(

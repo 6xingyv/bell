@@ -3,6 +3,8 @@ package com.mocharealm.bell.ui
 
 import android.app.Application
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -22,6 +24,8 @@ import com.mocharealm.bell.data.storage.androidMediaLibrary
 import com.mocharealm.bell.di.startBell
 import com.mocharealm.bell.ui.service.PlaybackService
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
 import okio.Path.Companion.toOkioPath
 
 class BellApplication : Application(), SingletonImageLoader.Factory {
@@ -53,8 +57,27 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
             },
             media,
             diagnostics,
+            networkChanges = networkChanges(),
         )
         MetadataRefreshJob.schedule(this)
+    }
+
+    private fun networkChanges() = callbackFlow {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        var previous = manager.activeNetwork
+        val callback =
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (previous != network) trySend(Unit)
+                    previous = network
+                }
+
+                override fun onLost(network: Network) {
+                    if (previous == network) previous = null
+                }
+            }
+        manager.registerDefaultNetworkCallback(callback)
+        awaitClose { manager.unregisterNetworkCallback(callback) }
     }
 
     @OptIn(ExperimentalCoilApi::class)

@@ -2,10 +2,13 @@
 package com.mocharealm.bell.ui.screen.settings
 
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import com.mocharealm.bell.ui.composables.MusicAccent
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -14,9 +17,13 @@ import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec as NativeAlertButton
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
+import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
+import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioListSwipeAction
+import io.github.neoruaa.glasmio.ui.GlasmioListSwipeActions
 import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
@@ -112,6 +119,7 @@ actual fun SettingsAlertDialog(
                 NativeAlertButton(
                     label = button.label,
                     onClick = button.onClick,
+                    enabled = button.enabled,
                     role =
                         when (button.role) {
                             SettingsAlertActionRole.Default -> GlasmioAlertButtonRole.Default
@@ -121,6 +129,48 @@ actual fun SettingsAlertDialog(
                         },
                 )
             },
+        content = content,
+    )
+}
+
+@Composable
+internal actual fun SettingsAlertFields(content: @Composable ColumnScope.() -> Unit) {
+    GlasmioAlertFieldGroup(content = content)
+}
+
+@Composable
+internal actual fun SettingsAddressInput(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+) {
+    GlasmioAlertTextField(
+        value,
+        onValueChange,
+        placeholder,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+    )
+}
+
+@Composable
+internal actual fun SettingsSwipeDelete(
+    revealed: Boolean,
+    onRevealedChange: (Boolean) -> Unit,
+    label: String,
+    onDelete: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    GlasmioListSwipeActions(
+        revealed = revealed,
+        onRevealedChange = onRevealedChange,
+        actions = {
+            GlasmioListSwipeAction(
+                systemName = "trash",
+                onClick = onDelete,
+                containerColor = Color(0xFFFF383C),
+                contentDescription = label,
+            )
+        },
         content = content,
     )
 }

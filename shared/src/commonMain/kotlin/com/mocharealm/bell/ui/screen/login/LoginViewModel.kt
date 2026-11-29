@@ -2,6 +2,7 @@
 package com.mocharealm.bell.ui.screen.login
 
 import com.mocharealm.bell.domain.model.MusicError
+import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.ui.mvi.FeatureViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -29,6 +30,8 @@ sealed interface LoginIntent {
 class LoginViewModel(
     private val login: suspend (String, String, String) -> Unit,
     private val mapError: (Exception) -> MusicError,
+    val inactive: StateFlow<List<Session>> = MutableStateFlow(emptyList()),
+    private val resume: suspend (Session) -> Unit = {},
 ) : FeatureViewModel<LoginIntent>() {
     private val formMutable = MutableStateFlow(LoginForm())
     val form: StateFlow<LoginForm> = formMutable
@@ -62,13 +65,19 @@ class LoginViewModel(
         if (intent is LoginIntent.Login) submit(intent.server, intent.user, intent.password)
     }
 
-    private fun submit(server: String, user: String, password: String) {
+    fun resumeSavedServer(server: Session) = runLogin { resume(server) }
+
+    private fun submit(server: String, user: String, password: String) = runLogin {
+        login(server, user, password)
+    }
+
+    private fun runLogin(connect: suspend () -> Unit) {
         val request = ++requestId
         loginJob?.cancel()
         loginJob = scope.launch {
             stateMutable.value = LoginState(loading = true)
             try {
-                login(server, user, password)
+                connect()
                 if (request == requestId) stateMutable.value = LoginState()
             } catch (e: CancellationException) {
                 throw e

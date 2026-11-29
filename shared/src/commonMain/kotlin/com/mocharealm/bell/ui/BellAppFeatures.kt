@@ -20,6 +20,7 @@ import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
 import com.mocharealm.bell.domain.usecase.LoadArtwork
+import com.mocharealm.bell.domain.usecase.ManageServerConnections
 import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.mvi.rememberFeatureViewModel
 import com.mocharealm.bell.ui.nav.RouteKey
@@ -186,6 +187,7 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
             playback = playbackSession,
             runtime = playbackRuntime,
             playbackState = playbackState,
+            connections = koin.get<ManageServerConnections>(),
             accountSession = accountSessionCoordinator,
             onAvatarChanged = { libraryFeature.requestReload(force = true) },
             loadArtwork = { item, width, offline -> loadArtwork(item, width, offline) },

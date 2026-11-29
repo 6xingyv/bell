@@ -26,6 +26,10 @@ internal class SettingsAccountOperation(private val scope: CoroutineScope) {
     var error by mutableStateOf<MusicError?>(null)
         private set
 
+    fun clearError() {
+        error = null
+    }
+
     fun run(action: suspend () -> Unit) {
         if (running) return
         running = true

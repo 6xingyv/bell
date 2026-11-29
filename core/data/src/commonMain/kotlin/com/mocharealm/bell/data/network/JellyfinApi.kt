@@ -63,6 +63,8 @@ import io.ktor.http.encodeURLParameter
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
+import kotlin.io.encoding.Base64
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -80,8 +82,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import kotlin.io.encoding.Base64
-import kotlin.time.Instant
 
 val wireJson = Json {
     ignoreUnknownKeys = true
@@ -367,7 +367,11 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
             MusicErrorKind.InvalidServerScheme,
         )
         musicRequire(
-            url.host.isNotBlank() && url.user.isNullOrBlank() && url.password.isNullOrBlank(),
+            url.host.isNotBlank() &&
+                url.user.isNullOrBlank() &&
+                url.password.isNullOrBlank() &&
+                url.parameters.isEmpty() &&
+                url.fragment.isEmpty(),
             MusicErrorKind.InvalidServer,
         )
         return url.toString().trimEnd('/')
@@ -393,7 +397,7 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
                     )
                 }
                 .body<Authentication>()
-        return Session(base, result.token, result.user, deviceId)
+        return Session(base, result.token, result.user, deviceId, serverId = result.serverId)
     }
 
     override suspend fun authorizeQuickConnect(session: Session, code: String): Boolean =
@@ -448,19 +452,22 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
 
     override suspend fun changeServerAddress(session: Session, address: String): Session {
         val candidate = normalizeServer(address)
-        if (candidate == session.server) return session
         suspend fun publicInfo(server: String): JsonObject =
             client.get("$server/System/Info/Public").body()
-        val originalId = publicInfo(session.server)["Id"]?.jsonPrimitive?.contentOrNull
         val replacement = publicInfo(candidate)
+        val replacementId = replacement["Id"]?.jsonPrimitive?.contentOrNull
+        val originalId =
+            session.serverId.takeIf(String::isNotBlank)
+                ?: if (candidate == session.server) replacementId
+                else publicInfo(session.server)["Id"]?.jsonPrimitive?.contentOrNull
         musicRequire(
-            !originalId.isNullOrBlank() &&
-                originalId == replacement["Id"]?.jsonPrimitive?.contentOrNull,
+            !originalId.isNullOrBlank() && originalId == replacementId,
             MusicErrorKind.InvalidServer,
         )
         val updated =
             session.copy(
                 server = candidate,
+                serverId = originalId.orEmpty(),
                 serverName = replacement["ServerName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             )
         profile(updated)

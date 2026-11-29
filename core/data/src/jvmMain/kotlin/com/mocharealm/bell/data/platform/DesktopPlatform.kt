@@ -4,9 +4,11 @@ package com.mocharealm.bell.data.platform
 import com.mocharealm.bell.data.network.configureClient
 import com.mocharealm.bell.data.network.wireJson
 import com.mocharealm.bell.data.playback.StreamingAudioCache
+import com.mocharealm.bell.data.storage.decodeStoredSessions
 import com.mocharealm.bell.domain.model.PlaybackSource
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.SessionStore
+import com.mocharealm.bell.domain.model.StoredSessions
 import com.mocharealm.bell.domain.playback.AudioPlayer
 import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.domain.repository.ClientPreferencesStorage
@@ -17,13 +19,13 @@ import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.Crypt32Util
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Base64
 import java.util.UUID
 import java.util.prefs.Preferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 fun desktopClient() = HttpClient(CIO) { configureClient(this) }
 
@@ -33,27 +35,50 @@ class DesktopSessionStore : SessionStore, ClientPreferencesStorage {
     override val deviceId =
         prefs.get("device", null) ?: UUID.randomUUID().toString().also { prefs.put("device", it) }
 
-    override fun load(): Session? = runCatching {
-        val data = Base64.getDecoder().decode(prefs.get("session", null) ?: return null)
-        wireJson.decodeFromString<Session>(
+    override fun load(): Session? = loadSessions().active
+
+    override fun loadSessions(): StoredSessions = runCatching {
+        val stored = prefs.get("session", null) ?: return StoredSessions(null)
+        val encoded =
+            if (stored.startsWith("parts:")) {
+                val (_, generation, count) = stored.split(':')
+                (0 until count.toInt()).joinToString("") {
+                    requireNotNull(prefs.get("session.$generation.$it", null))
+                }
+            } else stored
+        val data = Base64.getDecoder().decode(encoded)
+        decodeStoredSessions(
             (if (windows) Crypt32Util.cryptUnprotectData(data) else data).decodeToString()
         )
     }
-        .getOrNull()
+        .getOrElse { StoredSessions(null) }
 
-    override fun save(session: Session?) {
-        if (session == null) {
+    override fun save(session: Session?) = saveSessions(StoredSessions(session))
+
+    override fun saveSessions(sessions: StoredSessions) {
+        val previous = prefs.get("session", "").split(':')
+        if (sessions.active == null && sessions.inactive.isEmpty()) {
             prefs.remove("session")
-            return
+        } else {
+            // Only Windows currently has an encrypted credential backend.
+            if (!windows) return
+            val bytes = wireJson.encodeToString(sessions).encodeToByteArray()
+            val encoded = Base64.getEncoder().encodeToString(Crypt32Util.cryptProtectData(bytes))
+            val parts = encoded.chunked(Preferences.MAX_VALUE_LENGTH)
+            if (parts.size == 1) {
+                prefs.put("session", parts.single())
+            } else {
+                val generation = UUID.randomUUID().toString()
+                parts.forEachIndexed { index, part ->
+                    prefs.put("session.$generation.$index", part)
+                }
+                prefs.put("session", "parts:$generation:${parts.size}")
+            }
         }
-        // Windows credential encryption is bound to the logged-in Windows account.
-        val bytes = wireJson.encodeToString(session).encodeToByteArray()
-        if (windows)
-            prefs.put(
-                "session",
-                Base64.getEncoder().encodeToString(Crypt32Util.cryptProtectData(bytes)),
-            )
-        // Other desktop systems keep the token in memory until their keychain backend is added.
+        if (previous.size == 3 && previous[0] == "parts") {
+            val (_, generation, count) = previous
+            repeat(count.toIntOrNull() ?: 0) { prefs.remove("session.$generation.$it") }
+        }
     }
 
     override fun loadPreferences(): Map<String, String> =

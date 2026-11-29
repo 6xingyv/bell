@@ -3,6 +3,8 @@ package com.mocharealm.bell.ui.session
 
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
+import com.mocharealm.bell.domain.usecase.ManageServerConnections
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -15,8 +17,10 @@ class AccountSessionCoordinator(
     private val connectListening: suspend (Session?) -> Unit,
     private val onSessionReady: suspend (Session) -> Unit,
     private val beforeLogout: suspend () -> Unit = {},
+    connections: ManageServerConnections? = null,
 ) {
     private var logoutJob: Job? = null
+    private val assistJob = connections?.let { scope.launch { it.watch() } }
     private val collectorJob: Job = scope.launch {
         var previousIdentity: Pair<String, String>? = null
         sessions.current.collect { current ->
@@ -47,7 +51,22 @@ class AccountSessionCoordinator(
             .also { logoutJob = it }
     }
 
+    suspend fun switchServer(expected: Session?, replacement: Session) {
+        if (sessions.current.value != expected || logoutJob?.isActive == true) return
+        if (expected != null) {
+            try {
+                beforeLogout()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed report for the old connection must not prevent switching.
+            }
+        }
+        if (sessions.current.value == expected) sessions.setCurrent(replacement)
+    }
+
     fun close() {
+        assistJob?.cancel()
         collectorJob.cancel()
         logoutJob?.cancel()
     }

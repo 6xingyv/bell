@@ -19,6 +19,11 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentLength
 import io.ktor.utils.io.readAvailable
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -34,11 +39,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
-import java.io.File
-import java.io.IOException
-import java.io.RandomAccessFile
-import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 
 internal fun mediaHash(value: String) =
     MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") {
@@ -46,7 +46,7 @@ internal fun mediaHash(value: String) =
     }
 
 internal fun mediaScope(session: Session) =
-    mediaHash(session.server.trimEnd('/').lowercase() + "/" + session.user.id)
+    mediaHash(session.storageServer.trimEnd('/').lowercase() + "/" + session.user.id)
 
 internal fun atomicMediaText(file: File, text: String) {
     val parent = requireNotNull(file.parentFile)

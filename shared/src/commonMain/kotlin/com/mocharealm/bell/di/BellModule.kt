@@ -47,6 +47,7 @@ import com.mocharealm.bell.domain.repository.SyncPlayRepository
 import com.mocharealm.bell.domain.repository.UserDataRepository
 import com.mocharealm.bell.domain.usecase.LoadArtwork
 import com.mocharealm.bell.domain.usecase.LoadMusicLibrary
+import com.mocharealm.bell.domain.usecase.ManageServerConnections
 import com.mocharealm.bell.domain.usecase.ResolveListeningItems
 import com.mocharealm.bell.ui.playback.MediaLibraryLifecycle
 import com.mocharealm.bell.ui.playback.PlaybackApplicationLifecycle
@@ -61,8 +62,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -77,9 +80,19 @@ fun startBell(
     media: LocalMediaLibrary = NoLocalMediaLibrary,
     diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    networkChanges: Flow<Unit> = emptyFlow(),
 ) = startKoin {
     modules(
-        bellModule(repositories, store, clientPreferencesStorage, player, media, diagnostics, scope)
+        bellModule(
+            repositories,
+            store,
+            clientPreferencesStorage,
+            player,
+            media,
+            diagnostics,
+            scope,
+            networkChanges,
+        )
     )
 }
 
@@ -91,6 +104,7 @@ fun bellModule(
     media: LocalMediaLibrary = NoLocalMediaLibrary,
     diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    networkChanges: Flow<Unit> = emptyFlow(),
 ) = module {
     single<BellRepositories> { repositories }
     single<AccountRepository> { repositories.account }
@@ -364,6 +378,10 @@ fun bellModule(
             diagnostics = get(),
         )
     }
+    single {
+        val checkpoints = get<PlaybackCheckpointCoordinator>()
+        ManageServerConnections(repositories.account, get(), checkpoints::persist, networkChanges)
+    }
     single<AccountSessionCoordinator> {
         val playback = get<PlaybackSessionController>()
         val queue = get<PlaybackQueueController>()
@@ -377,6 +395,7 @@ fun bellModule(
         AccountSessionCoordinator(
             scope = get(),
             sessions = get(),
+            connections = get(),
             onIdentityChanged = {
                 playback.resetForAccountChange()
                 lyrics.cancel()

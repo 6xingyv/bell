@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 
 enum class SettingsAlertActionRole {
@@ -18,6 +19,7 @@ data class SettingsAlertAction(
     val label: String,
     val onClick: () -> Unit,
     val role: SettingsAlertActionRole = SettingsAlertActionRole.Default,
+    val enabled: Boolean = true,
 )
 
 data class SettingsNavigationContext(
@@ -83,4 +85,22 @@ expect fun SettingsAlertDialog(
     visible: Boolean = true,
     buttons: List<SettingsAlertAction> = emptyList(),
     content: @Composable ColumnScope.() -> Unit = {},
+)
+
+@Composable internal expect fun SettingsAlertFields(content: @Composable ColumnScope.() -> Unit)
+
+@Composable
+internal expect fun SettingsAddressInput(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+)
+
+@Composable
+internal expect fun SettingsSwipeDelete(
+    revealed: Boolean,
+    onRevealedChange: (Boolean) -> Unit,
+    label: String,
+    onDelete: () -> Unit,
+    content: @Composable () -> Unit,
 )

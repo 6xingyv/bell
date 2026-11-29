@@ -3,12 +3,16 @@ package com.mocharealm.bell.ui.screen.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -31,13 +35,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.ui.composables.BellField
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicText
+import kotlin.math.roundToInt
 
 @Composable
 actual fun SettingsAppearance(dark: Boolean, content: @Composable () -> Unit) {
@@ -196,13 +206,70 @@ actual fun SettingsAlertDialog(
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 buttons.forEach { button ->
-                    TextButton(onClick = button.onClick) {
+                    TextButton(onClick = button.onClick, enabled = button.enabled) {
                         Text(button.label)
                     }
                 }
             }
         },
     )
+}
+
+@Composable
+internal actual fun SettingsAlertFields(content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+}
+
+@Composable
+internal actual fun SettingsAddressInput(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+) {
+    BellField(value.text, { onValueChange(TextFieldValue(it)) }, placeholder)
+}
+
+@Composable
+internal actual fun SettingsSwipeDelete(
+    revealed: Boolean,
+    onRevealedChange: (Boolean) -> Unit,
+    label: String,
+    onDelete: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val width = 90.dp
+    val distance = with(LocalDensity.current) { width.toPx() }
+    var dragOffset by remember { mutableStateOf<Float?>(null) }
+    val offset = dragOffset ?: if (revealed) -distance else 0f
+    val drag = rememberDraggableState { delta ->
+        dragOffset = (offset + delta).coerceIn(-distance, 0f)
+    }
+    val background = if (LocalMusicDark.current) Color(0xFF1C1C1E) else Color.White
+    Box(Modifier.fillMaxWidth().clipToBounds()) {
+        if (offset < 0f) {
+            TextButton(
+                onClick = onDelete,
+                modifier = Modifier.align(Alignment.CenterEnd).width(width),
+            ) {
+                Text(label, color = Color(0xFFFF383C))
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth()
+                .absoluteOffset { IntOffset(offset.roundToInt(), 0) }
+                .background(background)
+                .draggable(
+                    drag,
+                    Orientation.Horizontal,
+                    onDragStopped = {
+                        onRevealedChange(offset < -distance / 2)
+                        dragOffset = null
+                    },
+                )
+        ) {
+            content()
+        }
+    }
 }
 
 @Composable

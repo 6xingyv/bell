@@ -11,6 +11,7 @@ data class User(@SerialName("Id") val id: String, @SerialName("Name") val name: 
 data class Authentication(
     @SerialName("AccessToken") val token: String,
     @SerialName("User") val user: User,
+    @SerialName("ServerId") val serverId: String = "",
 )
 
 @Serializable
@@ -20,7 +21,18 @@ data class Session(
     val user: User,
     val deviceId: String,
     val serverName: String = "",
-)
+    val serverId: String = "",
+    val addresses: List<String> = listOf(server),
+    val addressAssist: Boolean = false,
+    val storageServer: String = server,
+) {
+    fun sameServer(other: Session): Boolean =
+        if (serverId.isNotBlank() && other.serverId.isNotBlank()) serverId == other.serverId
+        else addresses.any { it in other.addresses } || server == other.server
+}
+
+@Serializable
+data class StoredSessions(val active: Session?, val inactive: List<Session> = emptyList())
 
 @Serializable
 data class Item(
@@ -183,6 +195,10 @@ interface SessionStore {
     fun load(): Session?
 
     fun save(session: Session?)
+
+    fun loadSessions(): StoredSessions = StoredSessions(load())
+
+    fun saveSessions(sessions: StoredSessions) = save(sessions.active)
 
     val deviceId: String
 }

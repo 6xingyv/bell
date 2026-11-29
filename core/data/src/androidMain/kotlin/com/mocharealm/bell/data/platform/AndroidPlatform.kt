@@ -17,9 +17,11 @@ import com.mocharealm.bell.data.network.wireJson
 import com.mocharealm.bell.data.playback.AudioRangeReader
 import com.mocharealm.bell.data.playback.StreamingAudioCache
 import com.mocharealm.bell.data.playback.readCompleteFileRange
+import com.mocharealm.bell.data.storage.decodeStoredSessions
 import com.mocharealm.bell.domain.model.PlaybackSource
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.SessionStore
+import com.mocharealm.bell.domain.model.StoredSessions
 import com.mocharealm.bell.domain.playback.AudioPlayer
 import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.domain.repository.ClientPreferencesStorage
@@ -30,6 +32,12 @@ import com.mocharealm.bell.domain.time.monotonicMillis
 import com.mocharealm.foundation.audio.AudioEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,12 +48,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.security.KeyStore
-import java.util.UUID
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 fun androidClient() = HttpClient(OkHttp) { configureClient(this) }
 
@@ -73,26 +75,29 @@ class AndroidSessionStore(context: Context) : SessionStore, ClientPreferencesSto
                 .generateKey()
     }
 
-    override fun load(): Session? = runCatching {
-        val bytes = Base64.decode(prefs.getString("session", null) ?: return null, Base64.NO_WRAP)
+    override fun load(): Session? = loadSessions().active
+
+    override fun loadSessions(): StoredSessions = runCatching {
+        val stored = prefs.getString("session", null) ?: return StoredSessions(null)
+        val bytes = Base64.decode(stored, Base64.NO_WRAP)
         val cipher =
             Cipher.getInstance("AES/GCM/NoPadding").apply {
                 init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
             }
-        wireJson.decodeFromString<Session>(
-            cipher.doFinal(bytes.copyOfRange(12, bytes.size)).decodeToString()
-        )
+        decodeStoredSessions(cipher.doFinal(bytes.copyOfRange(12, bytes.size)).decodeToString())
     }
-        .getOrNull()
+        .getOrElse { StoredSessions(null) }
 
-    override fun save(session: Session?) {
-        if (session == null) {
+    override fun save(session: Session?) = saveSessions(StoredSessions(session))
+
+    override fun saveSessions(sessions: StoredSessions) {
+        if (sessions.active == null && sessions.inactive.isEmpty()) {
             prefs.edit().remove("session").apply()
             return
         }
         val cipher =
             Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        val data = cipher.doFinal(wireJson.encodeToString(session).encodeToByteArray())
+        val data = cipher.doFinal(wireJson.encodeToString(sessions).encodeToByteArray())
         prefs
             .edit()
             .putString("session", Base64.encodeToString(cipher.iv + data, Base64.NO_WRAP))

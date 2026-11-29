@@ -23,6 +23,7 @@ import com.mocharealm.bell.resources.connecting
 import com.mocharealm.bell.resources.login_subtitle
 import com.mocharealm.bell.resources.password
 import com.mocharealm.bell.resources.server_address
+import com.mocharealm.bell.resources.settings_server
 import com.mocharealm.bell.resources.username
 import com.mocharealm.bell.ui.composables.BellButton
 import com.mocharealm.bell.ui.composables.BellField
@@ -48,6 +49,7 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
     val errorText = observedState.error?.displayText()
 
     val form by viewModel.form.collectAsState()
+    val savedServers by viewModel.inactive.collectAsState()
     val server = form.server
     val user = form.user
     val password = form.password
@@ -88,6 +90,18 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
                     Modifier.fillMaxWidth(),
                     !observedState.loading && user.isNotBlank() && server.isNotBlank(),
                 )
+            }
+            if (savedServers.isNotEmpty()) {
+                item { MusicText(stringResource(Res.string.settings_server), 20) }
+                items(savedServers.size) { index ->
+                    val server = savedServers[index]
+                    BellButton(
+                        server.serverName.ifBlank { server.server },
+                        { viewModel.resumeSavedServer(server) },
+                        Modifier.fillMaxWidth(),
+                        enabled = !observedState.loading,
+                    )
+                }
             }
         }
     }

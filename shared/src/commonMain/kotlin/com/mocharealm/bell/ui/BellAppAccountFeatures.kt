@@ -15,6 +15,7 @@ import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
 import com.mocharealm.bell.domain.usecase.AuthenticateSession
 import com.mocharealm.bell.domain.usecase.LoadCredits
+import com.mocharealm.bell.domain.usecase.ManageServerConnections
 import com.mocharealm.bell.domain.usecase.ResolveServerName
 import com.mocharealm.bell.ui.mvi.rememberFeatureViewModel
 import com.mocharealm.bell.ui.screen.credits.CreditsActions
@@ -57,6 +58,7 @@ internal fun rememberBellAppAccountFeatures(
     runtime: PlaybackRuntimeController,
     playbackState: StateFlow<PlaybackUiState>,
     accountSession: AccountSessionCoordinator,
+    connections: ManageServerConnections,
     loadArtwork: (Item, Int, Boolean) -> String?,
     onAvatarChanged: () -> Unit,
 ): BellAppAccountFeatures {
@@ -64,6 +66,15 @@ internal fun rememberBellAppAccountFeatures(
         rememberFeatureViewModel(sessions) {
             ClientPreferencesViewModel(clientPreferences, playback, runtime)
         }
+    val accountActions = remember {
+        AccountSettingsActions(
+            repositories.account,
+            sessions,
+            connections,
+            accountSession::switchServer,
+            onAvatarChanged,
+        )
+    }
     val settingsActions = remember {
         SettingsScreenActions(
             setPreference = preferenceViewModel::set,
@@ -75,7 +86,7 @@ internal fun rememberBellAppAccountFeatures(
             loadArtwork = loadArtwork,
             loadArtworkPixels = { repositories.artwork.load(it) },
             diagnostics = diagnostics,
-            account = AccountSettingsActions(repositories.account, sessions, onAvatarChanged),
+            account = accountActions,
             supportsCellularDelivery = media.supportsCellularDelivery,
             supportsDownloadOptimization = media.supportsDownloadOptimization,
         )
@@ -116,6 +127,8 @@ internal fun rememberBellAppAccountFeatures(
                     authenticate(server, user, password, deviceId)
                 },
                 mapError = ::networkMusicError,
+                inactive = connections.inactive,
+                resume = accountActions::switchServer,
             )
         }
     return BellAppAccountFeatures(
