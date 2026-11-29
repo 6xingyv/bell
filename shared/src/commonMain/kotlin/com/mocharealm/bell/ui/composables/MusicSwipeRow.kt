@@ -128,6 +128,8 @@ internal fun MusicSwipeRow(
     state: MusicSwipeRowState,
     actions: MusicSwipeRowActions,
     content: @Composable () -> Unit,
+    deleteActionLabel: String? = null,
+    allowLeadingActions: Boolean = true,
 ) {
     val owner = LocalOpenMusicSwipe.current
     val scope = rememberCoroutineScope()
@@ -145,7 +147,7 @@ internal fun MusicSwipeRow(
     val nextLabel = stringResource(Res.string.play_next)
     val lastLabel = stringResource(Res.string.play_last)
     val downloadLabel = stringResource(Res.string.download)
-    val deleteLabel = stringResource(Res.string.delete_from_library)
+    val deleteLabel = deleteActionLabel ?: stringResource(Res.string.delete_from_library)
     val plus = LocalMusicPlayerPlus.current
     val coordinates = remember { MusicSwipeCoordinates() }
     val swipeVisible by remember(item.id) { derivedStateOf { abs(offset) > .01f } }
@@ -320,6 +322,7 @@ internal fun MusicSwipeRow(
                     item.id,
                     downloaded,
                     hasManualQueue,
+                    allowLeadingActions,
                     width,
                     diameter,
                     windowWidth,
@@ -368,7 +371,13 @@ internal fun MusicSwipeRow(
                         },
                     ) { change, delta ->
                         change.consume()
-                        update((offset + delta).coerceIn(-width * .95f, width * .95f))
+                        update(
+                            (offset + delta)
+                                .coerceIn(
+                                    -width * .95f,
+                                    if (allowLeadingActions) width * .95f else 0f,
+                                )
+                        )
                         val threshold = abs(offset) > width * .65f
                         if (threshold && !armed)
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)

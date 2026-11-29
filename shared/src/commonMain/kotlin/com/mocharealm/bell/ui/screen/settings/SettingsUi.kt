@@ -98,8 +98,7 @@ internal expect fun SettingsAddressInput(
 
 @Composable
 internal expect fun SettingsSwipeDelete(
-    revealed: Boolean,
-    onRevealedChange: (Boolean) -> Unit,
+    id: String,
     label: String,
     onDelete: () -> Unit,
     content: @Composable () -> Unit,

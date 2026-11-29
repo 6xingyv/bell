@@ -156,11 +156,6 @@ internal fun SettingsScreen(
                 Routes.settingsInfoId(route) == "equalizer" ->
                     EqualizerSettings(preferences, actions.setPreference, groupColor)
 
-                Routes.settingsInfoId(route) == "quick-connect" ->
-                    QuickConnectSettings(actions.account, groupColor) {
-                        onComplete(Routes.SettingsAccount)
-                    }
-
                 Routes.settingsInfoId(route) == "devices" ->
                     DevicesSettings(actions.account, groupColor)
 
@@ -211,6 +206,7 @@ internal fun SettingsScreen(
                                 server,
                                 avatarUrl,
                                 userAvatar,
+                                actions.account,
                                 foreground,
                                 secondary,
                                 groupColor,

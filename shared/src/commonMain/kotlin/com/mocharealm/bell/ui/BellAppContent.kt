@@ -172,7 +172,6 @@ internal fun BellAppContent(
                         "lyrics.translationLanguage",
                     ),
                     Routes.settingsPreference(Routes.SettingsNowPlaying, "lyrics.phonetics"),
-                    Routes.settingsInfo(Routes.SettingsAccount, "quick-connect"),
                     Routes.settingsInfo(Routes.SettingsAccount, "devices"),
                     Routes.settingsInfo(Routes.SettingsAccount, "server-name"),
                     Routes.settingsInfo(Routes.SettingsAccount, "server-address"),

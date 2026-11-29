@@ -21,6 +21,9 @@ interface AccountRepository {
 
     fun avatar(session: Session, tag: String?): String
 
+    suspend fun quickConnectEnabled(session: Session): Boolean =
+        error("Quick Connect unavailable")
+
     suspend fun authorizeQuickConnect(session: Session, code: String): Boolean =
         error("Quick Connect unavailable")
 

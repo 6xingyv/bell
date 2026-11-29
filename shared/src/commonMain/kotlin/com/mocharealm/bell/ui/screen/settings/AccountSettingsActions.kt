@@ -18,6 +18,8 @@ internal class AccountSettingsActions(
 
     private fun session() = requireNotNull(sessions.current.value)
 
+    suspend fun quickConnectEnabled() = account.quickConnectEnabled(session())
+
     suspend fun authorize(code: String) {
         require(account.authorizeQuickConnect(session(), code))
     }

@@ -10,7 +10,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.ui.composables.MusicAccent
+import com.mocharealm.bell.ui.composables.MusicSwipeRow
+import com.mocharealm.bell.ui.composables.MusicSwipeRowActions
+import com.mocharealm.bell.ui.composables.MusicSwipeRowState
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.LocalGroupedListBackgroundAlpha
 import io.github.neoruaa.glasmio.core.defaultGlassColors
@@ -22,8 +26,6 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioListSwipeAction
-import io.github.neoruaa.glasmio.ui.GlasmioListSwipeActions
 import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
@@ -154,24 +156,24 @@ internal actual fun SettingsAddressInput(
 
 @Composable
 internal actual fun SettingsSwipeDelete(
-    revealed: Boolean,
-    onRevealedChange: (Boolean) -> Unit,
+    id: String,
     label: String,
     onDelete: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    GlasmioListSwipeActions(
-        revealed = revealed,
-        onRevealedChange = onRevealedChange,
-        actions = {
-            GlasmioListSwipeAction(
-                systemName = "trash",
-                onClick = onDelete,
-                containerColor = Color(0xFFFF383C),
-                contentDescription = label,
-            )
-        },
+    MusicSwipeRow(
+        item = Item(id = id, name = id),
+        state = MusicSwipeRowState(downloaded = true, hasManualQueue = false, canDelete = false),
+        actions =
+            MusicSwipeRowActions(
+                playNext = {},
+                playLast = {},
+                download = {},
+                delete = { onDelete() },
+            ),
         content = content,
+        deleteActionLabel = label,
+        allowLeadingActions = false,
     )
 }
 

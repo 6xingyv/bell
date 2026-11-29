@@ -24,8 +24,6 @@ import com.mocharealm.bell.resources.settings_off
 import com.mocharealm.bell.resources.settings_on
 import com.mocharealm.bell.resources.settings_output
 import com.mocharealm.bell.resources.settings_password_server_hint
-import com.mocharealm.bell.resources.settings_quick_connect
-import com.mocharealm.bell.resources.settings_quick_connect_hint
 import com.mocharealm.bell.resources.settings_server
 import com.mocharealm.bell.resources.settings_spatial_audio
 import com.mocharealm.bell.ui.composables.LocalMusicDark
@@ -36,7 +34,6 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun settingsInfoTitle(id: String): String =
     when (id) {
-        "quick-connect" -> stringResource(Res.string.settings_quick_connect)
         "devices" -> stringResource(Res.string.settings_devices)
         "change-avatar" -> stringResource(Res.string.settings_change_avatar)
         "change-password" -> stringResource(Res.string.settings_change_password)
@@ -58,7 +55,6 @@ internal fun SettingsInfoSettings(
     val title = settingsInfoTitle(id)
     val description =
         when (id) {
-            "quick-connect" -> stringResource(Res.string.settings_quick_connect_hint)
             "devices" -> stringResource(Res.string.settings_devices_hint)
             "change-avatar" -> stringResource(Res.string.settings_change_avatar_hint)
             "change-password" -> stringResource(Res.string.settings_password_server_hint)

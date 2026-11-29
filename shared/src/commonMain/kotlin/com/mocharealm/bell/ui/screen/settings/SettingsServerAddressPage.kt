@@ -3,6 +3,7 @@ package com.mocharealm.bell.ui.screen.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -48,7 +49,6 @@ internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: 
     val session = current ?: return
     val operation = rememberSettingsAccountOperation()
     val addresses = session.addresses
-    var openSwipe by remember(session.storageServer) { mutableStateOf<String?>(null) }
     var showInput by remember(session.storageServer) { mutableStateOf(false) }
     var input by remember(session.storageServer) { mutableStateOf(TextFieldValue()) }
     val add = stringResource(Res.string.settings_add_address)
@@ -65,13 +65,11 @@ internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: 
                 from == to
         )
             return false
-        openSwipe = null
         connections.reorderAddresses(addresses.toMutableList().apply { add(to, removeAt(from)) })
         return true
     }
 
     fun remove(address: String) {
-        openSwipe = null
         operation.run { connections.removeAddress(address) }
     }
 
@@ -81,134 +79,146 @@ internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: 
         horizontalInset = 20.dp,
         alwaysShowTopBarTitle = true,
     ) {
-        item(key = "address-assist") {
-            SettingsGroup(groupColor) {
-                SettingsListRow(
-                    title = stringResource(Res.string.settings_address_assist),
-                    showTopSeparator = false,
-                    trailing = {
-                        SettingsNativeSwitch(
-                            session.addressAssist,
-                            connections::setAssist,
-                            enabled = !operation.running,
+        item(key = "address-settings-content") {
+            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                Column {
+                    SettingsGroup(groupColor) {
+                        SettingsListRow(
+                            title = stringResource(Res.string.settings_address_assist),
+                            showTopSeparator = false,
+                            trailing = {
+                                SettingsNativeSwitch(
+                                    session.addressAssist,
+                                    connections::setAssist,
+                                    enabled = !operation.running,
+                                )
+                            },
                         )
-                    },
-                )
-            }
-            SettingsFooter(stringResource(Res.string.settings_address_assist_hint))
-        }
-        item(key = "server-addresses") {
-            SettingsGroup(groupColor) {
-                ReorderableColumn(
-                    list = addresses,
-                    onSettle = { from, to -> move(from, to) },
-                ) { index, address, _ ->
-                    key(address) {
-                        ReorderableItem(modifier = Modifier.fillMaxWidth()) {
-                            val active = session.server == address
-                            val row: @Composable () -> Unit = {
-                                SettingsListRow(
-                                    title = address,
-                                    modifier =
-                                        Modifier.semantics {
-                                            selected = active
-                                            if (addresses.size > 1 && !operation.running) {
-                                                customActions =
-                                                    listOf(
-                                                        CustomAccessibilityAction(delete) {
-                                                            remove(address)
-                                                            true
-                                                        }
-                                                    )
-                                            }
-                                        },
-                                    onClick =
-                                        if (
-                                            !active && !session.addressAssist && !operation.running
-                                        ) {
-                                            { operation.run { connections.selectAddress(address) } }
-                                        } else null,
-                                    showDisclosure = false,
-                                    showTopSeparator = index > 0,
-                                    trailing = {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            if (active)
-                                                MusicIcon("checkmark", Color(0xFF007AFF), 19.dp)
-                                            if (addresses.size > 1) {
-                                                Box(
-                                                    Modifier.size(36.dp)
-                                                        .then(
-                                                            if (operation.running) Modifier
-                                                            else Modifier.draggableHandle()
-                                                        )
-                                                        .semantics {
-                                                            contentDescription = reorder
-                                                            customActions = buildList {
-                                                                if (index > 0)
-                                                                    add(
-                                                                        CustomAccessibilityAction(
-                                                                            moveUp
-                                                                        ) {
-                                                                            move(index, index - 1)
-                                                                        }
-                                                                    )
-                                                                if (index < addresses.lastIndex)
-                                                                    add(
-                                                                        CustomAccessibilityAction(
-                                                                            moveDown
-                                                                        ) {
-                                                                            move(index, index + 1)
-                                                                        }
-                                                                    )
-                                                            }
-                                                        },
-                                                    contentAlignment = Alignment.Center,
+                    }
+                    SettingsFooter(stringResource(Res.string.settings_address_assist_hint))
+                }
+                Column {
+                    SettingsGroup(groupColor) {
+                        ReorderableColumn(
+                            list = addresses,
+                            onSettle = { from, to -> move(from, to) },
+                        ) { index, address, _ ->
+                            key(address) {
+                                ReorderableItem(modifier = Modifier.fillMaxWidth()) {
+                                    val active = session.server == address
+                                    val row: @Composable () -> Unit = {
+                                        SettingsListRow(
+                                            title = address,
+                                            modifier =
+                                                Modifier.semantics {
+                                                    selected = active
+                                                    if (addresses.size > 1 && !operation.running) {
+                                                        customActions =
+                                                            listOf(
+                                                                CustomAccessibilityAction(delete) {
+                                                                    remove(address)
+                                                                    true
+                                                                }
+                                                            )
+                                                    }
+                                                },
+                                            onClick =
+                                                if (
+                                                    !active && !session.addressAssist &&
+                                                        !operation.running
                                                 ) {
-                                                    MusicIcon(
-                                                        "line.3.horizontal",
-                                                        Color(0xFF8E8E93),
-                                                        20.dp,
-                                                    )
+                                                    {
+                                                        operation.run {
+                                                            connections.selectAddress(address)
+                                                        }
+                                                    }
+                                                } else null,
+                                            showDisclosure = false,
+                                            showTopSeparator = index > 0,
+                                            trailing = {
+                                                Row(
+                                                    horizontalArrangement =
+                                                        Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    if (active)
+                                                        MusicIcon(
+                                                            "checkmark",
+                                                            Color(0xFF007AFF),
+                                                            19.dp,
+                                                        )
+                                                    if (addresses.size > 1) {
+                                                        Box(
+                                                            Modifier.size(36.dp)
+                                                                .then(
+                                                                    if (operation.running) Modifier
+                                                                    else Modifier.draggableHandle()
+                                                                )
+                                                                .semantics {
+                                                                    contentDescription = reorder
+                                                                    customActions = buildList {
+                                                                        if (index > 0)
+                                                                            add(
+                                                                                CustomAccessibilityAction(
+                                                                                    moveUp
+                                                                                ) {
+                                                                                    move(
+                                                                                        index,
+                                                                                        index - 1,
+                                                                                    )
+                                                                                }
+                                                                            )
+                                                                        if (
+                                                                            index < addresses.lastIndex
+                                                                        )
+                                                                            add(
+                                                                                CustomAccessibilityAction(
+                                                                                    moveDown
+                                                                                ) {
+                                                                                    move(
+                                                                                        index,
+                                                                                        index + 1,
+                                                                                    )
+                                                                                }
+                                                                            )
+                                                                    }
+                                                                },
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            MusicIcon(
+                                                                "line.3.horizontal",
+                                                                Color(0xFF8E8E93),
+                                                                20.dp,
+                                                            )
+                                                        }
+                                                    }
                                                 }
-                                            }
-                                        }
-                                    },
-                                )
+                                            },
+                                        )
+                                    }
+                                    if (addresses.size > 1 && !operation.running) {
+                                        SettingsSwipeDelete(
+                                            id = address,
+                                            label = delete,
+                                            onDelete = { remove(address) },
+                                            content = row,
+                                        )
+                                    } else row()
+                                }
                             }
-                            if (addresses.size > 1 && !operation.running) {
-                                SettingsSwipeDelete(
-                                    revealed = openSwipe == address,
-                                    onRevealedChange = { revealed ->
-                                        if (revealed) openSwipe = address
-                                        else if (openSwipe == address) openSwipe = null
-                                    },
-                                    label = delete,
-                                    onDelete = { remove(address) },
-                                    content = row,
-                                )
-                            } else row()
+                        }
+                        SettingsTextActionRow(
+                            title = add,
+                            showTopSeparator = addresses.isNotEmpty(),
+                            enabled = !operation.running,
+                        ) {
+                            operation.clearError()
+                            input = TextFieldValue()
+                            showInput = true
                         }
                     }
-                }
-            }
-        }
-        if (!showInput)
-            operation.error?.let { error ->
-                item(key = "address-error") { SettingsFooter(error.displayText()) }
-            }
-        item(key = "new-server-address") {
-            SettingsGroup(groupColor) {
-                SettingsTextActionRow(
-                    title = add,
-                    showTopSeparator = false,
-                    enabled = !operation.running,
-                ) {
-                    operation.clearError()
-                    input = TextFieldValue()
-                    showInput = true
+                    if (!showInput)
+                        operation.error?.let { SettingsFooter(it.displayText()) }
                 }
             }
         }

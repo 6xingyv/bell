@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.settings
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,58 +54,59 @@ internal fun ServerNameSettings(
         horizontalInset = 20.dp,
         alwaysShowTopBarTitle = true,
     ) {
-        item(key = "saved-servers") {
-            SettingsGroup(groupColor) {
-                (listOfNotNull(current) + saved).forEachIndexed { index, session ->
-                    val selected = session == current
-                    SettingsListRow(
-                        title = session.serverName.ifBlank { serverLabel(session.server) },
-                        subtitle = session.user.name,
-                        showTopSeparator = index > 0,
-                        showDisclosure = false,
-                        enabled = !operation.running,
-                        onClick =
-                            if (selected) null
-                            else {
-                                {
-                                    operation.run {
-                                        account.switchServer(session)
-                                        done()
-                                    }
-                                }
-                            },
-                        trailing =
-                            if (selected) {
-                                { MusicIcon("checkmark", Color(0xFF007AFF), 22.dp) }
-                            } else null,
-                    )
+        item(key = "server-settings-content") {
+            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                Column {
+                    val servers = listOfNotNull(current) + saved
+                    SettingsGroup(groupColor) {
+                        servers.forEachIndexed { index, session ->
+                            val selected = session == current
+                            SettingsListRow(
+                                title = session.serverName.ifBlank { serverLabel(session.server) },
+                                subtitle = session.user.name,
+                                showTopSeparator = index > 0,
+                                showDisclosure = false,
+                                enabled = !operation.running,
+                                onClick =
+                                    if (selected) null
+                                    else {
+                                        {
+                                            operation.run {
+                                                account.switchServer(session)
+                                                done()
+                                            }
+                                        }
+                                    },
+                                trailing =
+                                    if (selected) {
+                                        { MusicIcon("checkmark", Color(0xFF007AFF), 22.dp) }
+                                    } else null,
+                            )
+                        }
+                        SettingsTextActionRow(
+                            title = add,
+                            showTopSeparator = servers.isNotEmpty(),
+                            enabled = !operation.running,
+                        ) {
+                            address = TextFieldValue()
+                            username = ""
+                            password = ""
+                            operation.clearError()
+                            showInput = true
+                        }
+                    }
                 }
-            }
-        }
-        item(key = "refresh-server-info") {
-            SettingsGroup(groupColor) {
-                SettingsTextActionRow(
-                    title = stringResource(Res.string.settings_refresh_server),
-                    showTopSeparator = false,
-                    enabled = !operation.running,
-                ) {
-                    operation.run { account.refreshServerName() }
-                }
-            }
-            if (!showInput) operation.error?.let { SettingsFooter(it.displayText()) }
-        }
-        item(key = "new-server") {
-            SettingsGroup(groupColor) {
-                SettingsTextActionRow(
-                    title = add,
-                    showTopSeparator = false,
-                    enabled = !operation.running,
-                ) {
-                    address = TextFieldValue()
-                    username = ""
-                    password = ""
-                    operation.clearError()
-                    showInput = true
+                Column {
+                    SettingsGroup(groupColor) {
+                        SettingsTextActionRow(
+                            title = stringResource(Res.string.settings_refresh_server),
+                            showTopSeparator = false,
+                            enabled = !operation.running,
+                        ) {
+                            operation.run { account.refreshServerName() }
+                        }
+                    }
+                    if (!showInput) operation.error?.let { SettingsFooter(it.displayText()) }
                 }
             }
         }

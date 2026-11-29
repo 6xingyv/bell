@@ -408,6 +408,9 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
             }
             .body()
 
+    override suspend fun quickConnectEnabled(session: Session): Boolean =
+        client.get("${session.server}/QuickConnect/Enabled").body()
+
     @Serializable
     private data class Devices(@SerialName("Items") val items: List<AccountDevice> = emptyList())
 

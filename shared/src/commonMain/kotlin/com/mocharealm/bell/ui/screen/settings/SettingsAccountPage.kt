@@ -28,11 +28,17 @@ import com.mocharealm.bell.resources.settings_addresses
 import com.mocharealm.bell.resources.settings_devices
 import com.mocharealm.bell.resources.settings_personal_information
 import com.mocharealm.bell.resources.settings_quick_connect
+import com.mocharealm.bell.resources.settings_quick_connect_authorize
+import com.mocharealm.bell.resources.settings_quick_connect_code
+import com.mocharealm.bell.resources.settings_quick_connect_hint
 import com.mocharealm.bell.resources.settings_server
 import com.mocharealm.bell.resources.sign_out
+import com.mocharealm.bell.ui.composables.BellField
+import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.nav.Routes
+import com.mocharealm.bell.ui.utils.displayText
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -42,6 +48,7 @@ internal fun AccountSettings(
     server: String,
     avatarUrl: String?,
     avatarDescription: String,
+    account: AccountSettingsActions,
     foreground: Color,
     secondary: Color,
     groupColor: Color,
@@ -85,15 +92,7 @@ internal fun AccountSettings(
                         navigate(Routes.SettingsPersonalInformation)
                     }
                     SettingsDivider(dark)
-                    SettingsNavigationRow(
-                        quickConnect,
-                        "qrcode",
-                        Color(0xFF007AFF),
-                        foreground,
-                        secondary,
-                    ) {
-                        navigate(Routes.settingsInfo(Routes.SettingsAccount, "quick-connect"))
-                    }
+                    QuickConnectActionRow(quickConnect, account, foreground, secondary)
                     SettingsDivider(dark)
                     SettingsNavigationRow(
                         devices,
@@ -165,4 +164,89 @@ internal fun AccountSettings(
                 ),
             ),
     )
+}
+
+@Composable
+private fun QuickConnectActionRow(
+    title: String,
+    account: AccountSettingsActions,
+    foreground: Color,
+    secondary: Color,
+) {
+    val operation = rememberSettingsAccountOperation()
+    var dialogVisible by remember { mutableStateOf(false) }
+    var enabled by remember { mutableStateOf<Boolean?>(null) }
+    var code by remember { mutableStateOf("") }
+    val cancel = stringResource(Res.string.cancel)
+    val authorize = stringResource(Res.string.settings_quick_connect_authorize)
+    val codeHint = stringResource(Res.string.settings_quick_connect_code)
+    val disabledHint = stringResource(Res.string.settings_quick_connect_hint)
+
+    fun dismiss() {
+        dialogVisible = false
+        enabled = null
+        code = ""
+        operation.clearError()
+    }
+
+    SettingsNavigationRow(
+        title,
+        "qrcode",
+        MusicAccent,
+        foreground,
+        secondary,
+        enabled = !operation.running,
+    ) {
+        operation.clearError()
+        dialogVisible = false
+        enabled = null
+        code = ""
+        operation.run {
+            enabled = account.quickConnectEnabled()
+            dialogVisible = true
+        }
+    }
+
+    SettingsAlertDialog(
+        onDismissRequest = { if (!operation.running) dismiss() },
+        title = title,
+        message = operation.error?.displayText() ?: if (enabled == false) disabledHint else null,
+        visible = dialogVisible || operation.error != null,
+        buttons =
+            buildList {
+                add(
+                    SettingsAlertAction(
+                        cancel,
+                        ::dismiss,
+                        SettingsAlertActionRole.Cancel,
+                        enabled = !operation.running,
+                    )
+                )
+                if (enabled == true)
+                    add(
+                        SettingsAlertAction(
+                            authorize,
+                            {
+                                val submitted = code
+                                operation.run {
+                                    account.authorize(submitted)
+                                    dismiss()
+                                }
+                            },
+                            enabled =
+                                code.length == 6 && code.all { it in '0'..'9' } &&
+                                    !operation.running,
+                        )
+                    )
+            },
+    ) {
+        if (enabled == true)
+            SettingsAlertFields {
+                BellField(
+                    code,
+                    { value -> code = value.filter { it in '0'..'9' }.take(6) },
+                    codeHint,
+                )
+            }
+    }
 }
