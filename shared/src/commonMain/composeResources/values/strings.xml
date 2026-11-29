@@ -225,7 +225,7 @@
     <string name="settings_change_password">Change Password</string>
     <string name="settings_account_sign_out_title">Sign out of this account?</string>
     <string name="settings_storage">Storage</string>
-    <string name="settings_used">used</string>
+    <string name="settings_used">%1$s used</string>
     <string name="settings_downloaded_music">Downloaded Music</string>
     <string name="settings_cached_streaming">Cached Streaming Music</string>
     <string name="settings_cached_artwork">Cached Artwork</string>

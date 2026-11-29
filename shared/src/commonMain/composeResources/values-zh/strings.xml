@@ -76,7 +76,7 @@
     <string name="error_missing_artist">服务器没有此歌曲的艺人信息</string>
     <string name="error_playlist_name">请输入播放列表名称</string>
     <string name="error_invalid_server">服务器地址无效</string>
-    <string name="disc_number">DISC %1$s</string>
+    <string name="disc_number">第 %1$s 碟</string>
     <string name="share_album">分享专辑</string>
     <string name="no_lyrics">暂无歌词</string>
     <string name="delete_playlist_warning">播放列表将从服务器删除，歌曲文件会保留。</string>
@@ -101,6 +101,7 @@
     <string name="playback_queue">播放队列</string>
     <string name="translation_language">翻译 %1$s</string>
     <string name="error_timeout">服务器响应超时，请检查地址和网络</string>
+    <string name="error_storage_insufficient">存储空间不足，无法缓存此音频。</string>
     <string name="no_artists">暂无艺人</string>
     <string name="library_empty_description">你可以先在歌曲列表中浏览音乐。</string>
     <string name="delete_item_confirmation">删除“%1$s”？</string>
@@ -205,11 +206,16 @@
     <string name="settings_devices">设备</string>
     <string name="settings_server">服务器</string>
     <string name="settings_addresses">地址</string>
+    <string name="settings_add_server">添加服务器</string>
+    <string name="settings_add_address">添加地址</string>
+    <string name="settings_address_assist">地址助理</string>
+    <string name="settings_address_assist_hint">Bell 会从上到下依次尝试连接，使用第一个可用的地址。</string>
+    <string name="settings_reorder_address">调整地址顺序</string>
     <string name="settings_change_avatar">更换头像</string>
     <string name="settings_change_password">更改密码</string>
     <string name="settings_account_sign_out_title">要退出此账户吗？</string>
     <string name="settings_storage">存储空间</string>
-    <string name="settings_used">已使用</string>
+    <string name="settings_used">已使用 %1$s</string>
     <string name="settings_downloaded_music">已下载音乐</string>
     <string name="settings_cached_streaming">流媒体缓存</string>
     <string name="settings_cached_artwork">封面缓存</string>
@@ -218,6 +224,8 @@
     <string name="settings_cellular_streaming">蜂窝网络播放</string>
     <string name="settings_wifi_streaming">Wi-Fi 播放</string>
     <string name="settings_downloads">下载</string>
+    <string name="settings_low_quality">低质量</string>
+    <string name="settings_medium_quality">中等质量</string>
     <string name="settings_high_quality">高质量</string>
     <string name="settings_original_quality">原始质量</string>
     <string name="settings_cache_limit">缓存上限</string>
@@ -274,8 +282,17 @@
     <string name="settings_ffmpeg">FFmpeg</string>
     <string name="settings_spatial_audio">空间音频</string>
     <string name="settings_output">输出</string>
+    <string name="settings_native_output">系统输出</string>
     <string name="settings_oboe">Oboe</string>
     <string name="settings_equalizer">均衡器</string>
+    <string name="settings_eq_preset">预设</string>
+    <string name="settings_eq_flat">平直</string>
+    <string name="settings_eq_classical">古典</string>
+    <string name="settings_eq_jazz">爵士</string>
+    <string name="settings_eq_pop">流行</string>
+    <string name="settings_eq_rock">摇滚</string>
+    <string name="settings_eq_custom">自定义</string>
+    <string name="settings_eq_gain">%1$s dB</string>
     <string name="settings_off">关闭</string>
     <string name="sound_check">声音检查</string>
     <string name="settings_song_transitions">歌曲过渡</string>
@@ -295,6 +312,17 @@
     <string name="settings_donate">支持 Bell</string>
     <string name="settings_third_party_licenses">第三方许可证</string>
     <string name="settings_version">版本 %1$s</string>
+    <string name="settings_quick_connect_code">快速连接代码</string>
+    <string name="settings_quick_connect_authorize">授权设备</string>
+    <string name="settings_current_password">当前密码</string>
+    <string name="settings_new_password">新密码</string>
+    <string name="settings_confirm_password">确认新密码</string>
+    <string name="settings_choose_avatar">选择照片</string>
+    <string name="settings_remove_device">移除设备</string>
+    <string name="settings_remove_device_prompt">要从你的账户中移除“%1$s”吗？</string>
+    <string name="settings_no_devices">暂无已注册的设备</string>
+    <string name="settings_current_device">此设备</string>
+    <string name="settings_refresh_server">刷新服务器信息</string>
     <string name="settings_change_avatar_hint">头像由 Jellyfin 服务器管理。</string>
     <string name="settings_password_server_hint">请通过 Jellyfin 服务器更改密码。</string>
     <string name="settings_devices_hint">设备管理由 Jellyfin 服务器提供。</string>
@@ -306,6 +334,7 @@
     <string name="settings_never">从不</string>
     <string name="settings_feedback">反馈</string>
     <string name="settings_export_diagnostics">导出诊断数据</string>
+    <string name="settings_export_diagnostics_failed">无法导出诊断数据</string>
     <plurals name="lyrics_lines_selected">
         <item quantity="other">已选 %1$d 行</item>
     </plurals>

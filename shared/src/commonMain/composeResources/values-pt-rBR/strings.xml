@@ -188,7 +188,7 @@
     <string name="settings_change_password">Alterar senha</string>
     <string name="settings_account_sign_out_title">Sair desta conta?</string>
     <string name="settings_storage">Armazenamento</string>
-    <string name="settings_used">usados</string>
+    <string name="settings_used">%1$s usados</string>
     <string name="settings_downloaded_music">Músicas baixadas</string>
     <string name="settings_cached_streaming">Músicas em cache</string>
     <string name="settings_cached_artwork">Capas em cache</string>

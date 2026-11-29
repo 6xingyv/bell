@@ -52,7 +52,6 @@ internal fun DataSettings(
 ) {
     val title = stringResource(Res.string.settings_data)
     val bell = stringResource(Res.string.app_name)
-    val used = stringResource(Res.string.settings_used)
     val downloadedMusic = stringResource(Res.string.settings_downloaded_music)
     val cachedStreaming = stringResource(Res.string.settings_cached_streaming)
     val cachedArtwork = stringResource(Res.string.settings_cached_artwork)
@@ -80,6 +79,8 @@ internal fun DataSettings(
             usage.streamingCacheBytes +
             usage.artworkCacheBytes +
             usage.otherBytes
+    val used =
+        stringResource(Res.string.settings_used, formatStorageBytes(totalBytes, decimalPlaces = 2))
 
     MusicPage(title, largeTitle = false, horizontalInset = 20.dp, alwaysShowTopBarTitle = true) {
         item(key = "data-settings-content") {
@@ -87,7 +88,7 @@ internal fun DataSettings(
                 SettingsGroup(groupColor) {
                     StorageUsageCard(
                         bell = bell,
-                        total = "${formatStorageBytes(totalBytes, decimalPlaces = 2)} $used",
+                        total = used,
                         usage = usage,
                         downloadedMusic = downloadedMusic,
                         cachedStreaming = cachedStreaming,
