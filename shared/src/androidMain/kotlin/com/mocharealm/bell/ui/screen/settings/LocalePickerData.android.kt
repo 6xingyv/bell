@@ -49,7 +49,9 @@ internal actual fun availableLocaleLanguages(displayLocaleTag: String): List<Lan
                                             locale = regionLocale.toLanguageTag(),
                                         )
                                     }
-                                    .sortedBy { it.name.localized.lowercase() }
+                                    .sortedWith(
+                                        compareBy({ it.name.native.lowercase() }, { it.code })
+                                    )
                             Script(
                                 code = script,
                                 name =
@@ -60,7 +62,7 @@ internal actual fun availableLocaleLanguages(displayLocaleTag: String): List<Lan
                                 regions = regions,
                             )
                         }
-                        .sortedBy { it.name.localized.lowercase() }
+                        .sortedWith(compareBy({ it.name.native.lowercase() }, { it.code }))
                 Language(
                     code = language,
                     name =
@@ -72,7 +74,7 @@ internal actual fun availableLocaleLanguages(displayLocaleTag: String): List<Lan
                 )
             }
             .filter { it.scripts.isNotEmpty() }
-            .sortedBy { it.name.localized.lowercase() }
+            .sortedWith(compareBy({ it.name.native.lowercase() }, { it.code }))
     }
 }
 
