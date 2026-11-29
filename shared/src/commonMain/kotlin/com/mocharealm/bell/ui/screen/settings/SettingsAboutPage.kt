@@ -41,6 +41,7 @@ import com.mocharealm.bell.resources.settings_translator_for_language
 import com.mocharealm.bell.resources.settings_version
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.nav.MusicPage
+import com.mocharealm.bell.ui.nav.Routes
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -53,6 +54,7 @@ internal fun AboutSettings(
     groupColor: Color,
     dark: Boolean,
     appLanguage: String,
+    navigate: (String) -> Unit,
 ) {
     val title = stringResource(Res.string.about_bell)
     val appName = stringResource(Res.string.app_name)
@@ -143,6 +145,7 @@ internal fun AboutSettings(
                         "doc.text",
                         Color(0xFF8E8E93),
                         showTopSeparator = false,
+                        onClick = { navigate(Routes.SettingsLicenses) },
                     )
                 }
             }

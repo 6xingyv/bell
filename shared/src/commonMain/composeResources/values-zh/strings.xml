@@ -311,6 +311,8 @@
     <string name="settings_source_code">源代码</string>
     <string name="settings_donate">支持 Bell</string>
     <string name="settings_third_party_licenses">第三方许可证</string>
+    <string name="settings_license_text_unavailable">许可证文本不可用</string>
+    <string name="settings_full_licenses">完整许可证</string>
     <string name="settings_version">版本 %1$s</string>
     <string name="settings_quick_connect_code">快速连接代码</string>
     <string name="settings_quick_connect_authorize">授权设备</string>

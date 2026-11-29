@@ -273,6 +273,8 @@
     <string name="settings_source_code">Código-fonte</string>
     <string name="settings_donate">Apoie o Bell</string>
     <string name="settings_third_party_licenses">Licenças de terceiros</string>
+    <string name="settings_license_text_unavailable">Texto da licença indisponível</string>
+    <string name="settings_full_licenses">Licenças completas</string>
     <string name="settings_version">Versão %1$s</string>
     <string name="settings_change_avatar_hint">O avatar é gerenciado pelo servidor Jellyfin.</string>
     <string name="settings_password_server_hint">A senha deve ser alterada pelo servidor Jellyfin.</string>

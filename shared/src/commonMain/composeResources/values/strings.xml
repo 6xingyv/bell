@@ -335,6 +335,8 @@
     <string name="settings_source_code">Source Code</string>
     <string name="settings_donate">Donate Bell</string>
     <string name="settings_third_party_licenses">Third-Party Licenses</string>
+    <string name="settings_license_text_unavailable">License text unavailable</string>
+    <string name="settings_full_licenses">Full Licenses</string>
     <string name="settings_version">Version %1$s</string>
     <string name="settings_change_avatar_hint">Avatar changes are managed by your Jellyfin server.</string>
     <string name="settings_password_server_hint">Password changes must be made through your Jellyfin server.</string>

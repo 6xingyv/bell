@@ -145,6 +145,8 @@ internal fun BellAppContent(
                 Routes.SettingsNowPlaying,
                 Routes.SettingsSoundCheck,
                 Routes.SettingsAbout,
+                Routes.SettingsLicenses,
+                Routes.SettingsFullLicenses,
                 Routes.SettingsFeedback,
                 Routes.Recent,
                 Routes.Downloaded,

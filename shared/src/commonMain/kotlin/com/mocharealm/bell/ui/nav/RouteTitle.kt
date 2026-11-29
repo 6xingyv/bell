@@ -19,9 +19,11 @@ import com.mocharealm.bell.resources.settings
 import com.mocharealm.bell.resources.settings_audio
 import com.mocharealm.bell.resources.settings_data
 import com.mocharealm.bell.resources.settings_feedback
+import com.mocharealm.bell.resources.settings_full_licenses
 import com.mocharealm.bell.resources.settings_general
 import com.mocharealm.bell.resources.settings_now_playing
 import com.mocharealm.bell.resources.settings_personal_information
+import com.mocharealm.bell.resources.settings_third_party_licenses
 import com.mocharealm.bell.resources.songs
 import com.mocharealm.bell.resources.sound_check
 import com.mocharealm.bell.ui.screen.settings.settingsRouteTitle
@@ -55,6 +57,8 @@ fun routeTitle(route: String, displayLocaleTag: String = "system"): String =
         Routes.SettingsNowPlaying -> stringResource(Res.string.settings_now_playing)
         Routes.SettingsSoundCheck -> stringResource(Res.string.sound_check)
         Routes.SettingsAbout -> stringResource(Res.string.about_bell)
+        Routes.SettingsLicenses -> stringResource(Res.string.settings_third_party_licenses)
+        Routes.SettingsFullLicenses -> stringResource(Res.string.settings_full_licenses)
         Routes.SettingsFeedback -> stringResource(Res.string.settings_feedback)
         Routes.Recent -> stringResource(Res.string.recent)
         else -> settingsRouteTitle(route, displayLocaleTag) ?: route

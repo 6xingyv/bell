@@ -20,6 +20,8 @@ object Routes {
     const val SettingsNowPlaying = "route:settings/now-playing"
     const val SettingsSoundCheck = "route:settings/sound-check"
     const val SettingsAbout = "route:settings/about"
+    const val SettingsLicenses = "route:settings/about/licenses"
+    const val SettingsFullLicenses = "$SettingsLicenses/full"
     const val SettingsFeedback = "route:settings/feedback"
     const val SettingsPreferencePrefix = "route:settings/preference/"
     const val SettingsLocalePickerPrefix = "route:settings/locale-picker/"

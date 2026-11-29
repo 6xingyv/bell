@@ -291,7 +291,12 @@ internal fun SettingsScreen(
                                 groupColor,
                                 dark,
                                 preferences["general.language"] ?: "system",
+                                navigateTo,
                             )
+
+                        Routes.SettingsLicenses -> ThirdPartyLicenseSettings(groupColor, navigateTo)
+
+                        Routes.SettingsFullLicenses -> FullLicenseSettings()
 
                         else ->
                             SettingsRoot(
