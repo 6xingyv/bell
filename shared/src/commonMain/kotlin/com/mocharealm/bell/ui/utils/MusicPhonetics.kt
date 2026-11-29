@@ -171,7 +171,8 @@ internal fun shouldShowAutomaticMusicPhonetics(
             lyricLanguage == "ko" -> "ko"
             lyricLanguage == "yue" || "yue" in lyricParts -> "yue"
             lyricLanguage == "zh" && ("hk" in lyricParts || "mo" in lyricParts) -> "yue"
-            lyricLanguage == "zh" && "hant" in lyricParts &&
+            lyricLanguage == "zh" &&
+                "hant" in lyricParts &&
                 (appRegion == "hk" || appRegion == "mo") -> "yue"
             lyricLanguage == "zh" -> "zh"
             lyricsLanguageTag == null && text.any { it in '\u3040'..'\u30ff' } -> "ja"
@@ -184,7 +185,8 @@ internal fun shouldShowAutomaticMusicPhonetics(
     return when (appLanguage) {
         "zh" ->
             when (songLanguage) {
-                "ja", "ko" -> true
+                "ja",
+                "ko" -> true
                 "yue" -> appRegion != "hk" && appRegion != "mo"
                 "zh" -> false
                 else -> text.needsMusicPhonetics()

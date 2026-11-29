@@ -22,8 +22,8 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import com.mocharealm.bell.resources.*
 import com.mocharealm.bell.ui.utils.musicTypography
-import org.jetbrains.compose.resources.stringResource
 import java.util.Locale
+import org.jetbrains.compose.resources.stringResource
 
 // Desktop host follows the sample's shared/desktop split. Android uses upstream Glasmio itself.
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)

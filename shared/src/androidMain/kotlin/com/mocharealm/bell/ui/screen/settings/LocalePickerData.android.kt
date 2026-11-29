@@ -43,8 +43,7 @@ internal actual fun availableLocaleLanguages(displayLocaleTag: String): List<Lan
                                             code = region,
                                             name =
                                                 LocalizedName(
-                                                    names(regionLocale)
-                                                        .regionDisplayName(region),
+                                                    names(regionLocale).regionDisplayName(region),
                                                     displayNames.regionDisplayName(region),
                                                 ),
                                             locale = regionLocale.toLanguageTag(),
@@ -89,8 +88,7 @@ internal actual fun localeDisplayName(
 }
 
 private fun displayLocale(tag: String): ULocale =
-    if (tag == "system" || tag.isBlank()) ULocale.getDefault()
-    else ULocale.forLanguageTag(tag)
+    if (tag == "system" || tag.isBlank()) ULocale.getDefault() else ULocale.forLanguageTag(tag)
 
 private fun names(locale: ULocale): LocaleDisplayNames =
     LocaleDisplayNames.getInstance(

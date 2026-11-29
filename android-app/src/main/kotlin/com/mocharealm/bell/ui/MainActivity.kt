@@ -69,25 +69,25 @@ class MainActivity : ComponentActivity() {
             else
                 BellAppLocale(preferences["general.language"] ?: "system") {
                     BellTheme(darkTheme) {
-                    BellPage(getString(R.string.network_permission_title)) {
-                        item {
-                            Text(
-                                getString(R.string.network_permission_description),
-                                Modifier.padding(16.dp),
-                            )
-                        }
-                        item {
-                            BellButton(
-                                getString(R.string.grant_network_permission),
-                                {
-                                    permissions.launch(
-                                        arrayOf("android.permission.ACCESS_LOCAL_NETWORK")
-                                    )
-                                },
-                            )
+                        BellPage(getString(R.string.network_permission_title)) {
+                            item {
+                                Text(
+                                    getString(R.string.network_permission_description),
+                                    Modifier.padding(16.dp),
+                                )
+                            }
+                            item {
+                                BellButton(
+                                    getString(R.string.grant_network_permission),
+                                    {
+                                        permissions.launch(
+                                            arrayOf("android.permission.ACCESS_LOCAL_NETWORK")
+                                        )
+                                    },
+                                )
+                            }
                         }
                     }
-                }
                 }
         }
     }

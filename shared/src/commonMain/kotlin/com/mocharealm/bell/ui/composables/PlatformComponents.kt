@@ -16,8 +16,7 @@ import org.jetbrains.compose.resources.stringResource
 
 expect fun isVibrantPlusSupported(): Boolean
 
-@Composable
-expect fun BellAppLocale(languageTag: String, content: @Composable () -> Unit)
+@Composable expect fun BellAppLocale(languageTag: String, content: @Composable () -> Unit)
 
 @Composable
 expect fun BellPage(title: String, back: (() -> Unit)? = null, content: LazyListScope.() -> Unit)

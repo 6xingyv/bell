@@ -146,7 +146,8 @@ val generateTranslationContributors =
                 if (
                     commit.author.equals("Locus", ignoreCase = true) ||
                         commit.email.contains("locus.mocharealm.com", ignoreCase = true)
-                ) return
+                )
+                    return
                 val pathLocales = commit.paths.mapNotNull(::localeForResource).toSet()
                 val explicitLocale =
                     Regex("^l10n\\(([^)]+)\\):")
@@ -212,17 +213,17 @@ val generateTranslationContributors =
             }
             record(currentCommit)
 
-            val remoteUrl =
-                runCatching {
-                    val process =
-                        ProcessBuilder("git", "remote", "get-url", "origin")
-                            .directory(rootProject.projectDir)
-                            .redirectErrorStream(true)
-                            .start()
-                    val output = process.inputStream.bufferedReader().use { it.readText().trim() }
-                    check(process.waitFor() == 0) { output }
-                    output
-                }.getOrDefault("")
+            val remoteUrl = runCatching {
+                val process =
+                    ProcessBuilder("git", "remote", "get-url", "origin")
+                        .directory(rootProject.projectDir)
+                        .redirectErrorStream(true)
+                        .start()
+                val output = process.inputStream.bufferedReader().use { it.readText().trim() }
+                check(process.waitFor() == 0) { output }
+                output
+            }
+                .getOrDefault("")
             val githubRepository =
                 remoteUrl
                     .substringAfter("github.com/", remoteUrl.substringAfter("github.com:", ""))
@@ -247,7 +248,8 @@ val generateTranslationContributors =
                     val output = process.inputStream.bufferedReader().use { it.readText().trim() }
                     check(process.waitFor() == 0) { output }
                     output.takeIf(String::isNotBlank)
-                }.getOrNull()
+                }
+                    .getOrNull()
             }
 
             fun usernameFromNoreplyEmail(identity: String): String? =
@@ -257,13 +259,12 @@ val generateTranslationContributors =
                     ?.getOrNull(1)
                     ?.takeIf(String::isNotBlank)
 
-            val usernamesByIdentity =
-                authorCommits.mapValues { (identity, hash) ->
-                    githubUsername(hash)
-                        ?: usernameFromNoreplyEmail(identity)
-                        ?: contributors.values.firstNotNullOfOrNull { it[identity] }
-                        ?: identity
-                }
+            val usernamesByIdentity = authorCommits.mapValues { (identity, hash) ->
+                githubUsername(hash)
+                    ?: usernameFromNoreplyEmail(identity)
+                    ?: contributors.values.firstNotNullOfOrNull { it[identity] }
+                    ?: identity
+            }
             contributors.values.forEach { authors ->
                 authors.replaceAll { identity, author -> usernamesByIdentity[identity] ?: author }
             }

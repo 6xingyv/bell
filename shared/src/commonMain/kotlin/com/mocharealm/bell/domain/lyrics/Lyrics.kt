@@ -245,10 +245,10 @@ private fun lyricLanguageMatches(availableTag: String?, selectedTag: String): Bo
 private fun lyricLanguageTag(tag: String?): LyricLanguageTag? {
     val parts = tag?.replace('_', '-')?.split('-') ?: return null
     val language = parts.firstOrNull()?.lowercase()?.takeIf(String::isNotBlank) ?: return null
-    val script =
-        parts.drop(1).firstOrNull { it.length == 4 && it.all(Char::isLetter) }?.lowercase()
+    val script = parts.drop(1).firstOrNull { it.length == 4 && it.all(Char::isLetter) }?.lowercase()
     val region =
-        parts.drop(1)
+        parts
+            .drop(1)
             .firstOrNull {
                 (it.length == 2 && it.all(Char::isLetter)) ||
                     (it.length == 3 && it.all(Char::isDigit))
@@ -258,8 +258,11 @@ private fun lyricLanguageTag(tag: String?): LyricLanguageTag? {
         script
             ?: if (language == "zh") {
                 when (region) {
-                    "CN", "SG" -> "hans"
-                    "TW", "HK", "MO" -> "hant"
+                    "CN",
+                    "SG" -> "hans"
+                    "TW",
+                    "HK",
+                    "MO" -> "hant"
                     else -> null
                 }
             } else {
