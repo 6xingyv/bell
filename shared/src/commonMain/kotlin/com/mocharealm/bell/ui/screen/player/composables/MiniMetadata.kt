@@ -5,9 +5,27 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.BlendMode
@@ -17,25 +35,33 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.unit.sp
 import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.listening_count
+import com.mocharealm.bell.resources.nothing_playing
+import com.mocharealm.bell.ui.screen.player.PlayerIntent
+import com.mocharealm.bell.ui.screen.player.PlayerState
+import com.mocharealm.bell.ui.screen.player.PlayerViewModel
 import com.mocharealm.bell.ui.utils.MusicLineHeightStyle
 import com.mocharealm.bell.ui.utils.musicPlatformTextStyle
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.pluralStringResource
 
 /** Each field keeps its identity and fades outside its normal text bounds. */
 @Composable
 internal fun MusicMiniMetadata(
-    model: BellStore,
-    state: BellState,
+    viewModel: PlayerViewModel,
+    state: PlayerState,
     color: Color,
     modifier: Modifier = Modifier,
 ) {
@@ -102,7 +128,7 @@ internal fun MusicMiniMetadata(
     Column(
         modifier
             .onSizeChanged { width = it.width.coerceAtLeast(1) }
-            .pointerInput(model) {
+            .pointerInput(viewModel) {
                 awaitEachGesture {
                     val first = awaitFirstDown(requireUnconsumed = true)
                     if (busy || currentState.value.current == null) return@awaitEachGesture
@@ -141,7 +167,7 @@ internal fun MusicMiniMetadata(
                                 change.consume()
                                 tracker.addPosition(change.uptimeMillis, change.position)
                                 if (sign(delta.x) != sign(lastX)) {
-                                    targetIndex = model.miniSwipeIndex(delta.x < 0f)
+                                    targetIndex = viewModel.miniSwipeIndex(delta.x < 0f)
                                     incoming = targetIndex?.let {
                                         currentState.value.queue.getOrNull(it)
                                     }
@@ -167,7 +193,7 @@ internal fun MusicMiniMetadata(
                                 if (queue.getOrNull(index)?.id == candidate?.id) {
                                     expectedId = candidate?.id
                                     settle(if (offset < 0f) -1f else 1f) {
-                                        model.accept(BellIntent.Play(queue, index))
+                                        viewModel.accept(PlayerIntent.Play(queue, index))
                                     }
                                 } else settle(0f)
                             } else settle(0f)
@@ -185,8 +211,9 @@ internal fun MusicMiniMetadata(
                 com.mocharealm.bell.ui.composables.MusicIcon("shareplay", Color(0xFF30D158), 12.dp)
                 Spacer(Modifier.width(4.dp))
                 com.mocharealm.bell.ui.composables.MusicText(
-                    stringResource(
-                        Res.string.listening_count,
+                    pluralStringResource(
+                        Res.plurals.listening_count,
+                        state.listening.group?.participants?.size ?: 1,
                         state.listening.group?.participants?.size ?: 1,
                     ),
                     12,

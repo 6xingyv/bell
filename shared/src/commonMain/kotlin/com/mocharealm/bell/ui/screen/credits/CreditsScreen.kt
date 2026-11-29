@@ -1,11 +1,26 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.credits
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -13,21 +28,43 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.mocharealm.bell.domain.model.*
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.*
-import com.mocharealm.bell.ui.composables.*
-import com.mocharealm.bell.ui.mvi.rememberScreenViewModel
+import com.mocharealm.bell.domain.model.CreditArtist
+import com.mocharealm.bell.domain.model.CreditGroup
+import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.contributor
+import com.mocharealm.bell.resources.credits_performers
+import com.mocharealm.bell.resources.credits_production
+import com.mocharealm.bell.resources.credits_songwriters
+import com.mocharealm.bell.resources.credits_unavailable
+import com.mocharealm.bell.resources.loading_credits
+import com.mocharealm.bell.resources.pause
+import com.mocharealm.bell.resources.play
+import com.mocharealm.bell.resources.view_lyrics
+import com.mocharealm.bell.ui.composables.BellFormSurface
+import com.mocharealm.bell.ui.composables.BellGroup
+import com.mocharealm.bell.ui.composables.BellRow
+import com.mocharealm.bell.ui.composables.LocalMusicDark
+import com.mocharealm.bell.ui.composables.LocalMusicGroupedPage
+import com.mocharealm.bell.ui.composables.MusicAccent
+import com.mocharealm.bell.ui.composables.MusicArtwork
+import com.mocharealm.bell.ui.composables.MusicIcon
+import com.mocharealm.bell.ui.composables.MusicText
+import com.mocharealm.bell.ui.composables.musicShape
 import com.mocharealm.bell.ui.nav.MusicPage
-import com.mocharealm.bell.ui.utils.formatBellString
+import com.mocharealm.bell.ui.utils.LocalMusicOffline
+import com.mocharealm.bell.ui.utils.formatLocalizedDate
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun CreditsScreen(model: BellStore, state: BellState, onLyrics: () -> Unit) {
-    val viewModel = rememberScreenViewModel(model) { CreditsViewModel(model) }
-    val observed by viewModel.state.collectAsState()
-    val data = if (state === model.state.value) observed else viewModel.snapshot(state)
+fun CreditsScreen(
+    data: CreditsState,
+    viewModel: CreditsViewModel,
+    onLyrics: () -> Unit,
+) {
     val item = data.item ?: return
+    val loadArtwork = remember(viewModel) { viewModel::loadArtwork }
+    val offline = LocalMusicOffline.current
     val performers = stringResource(Res.string.credits_performers)
     val writers = stringResource(Res.string.credits_songwriters)
     val production = stringResource(Res.string.credits_production)
@@ -37,11 +74,10 @@ fun CreditsScreen(model: BellStore, state: BellState, onLyrics: () -> Unit) {
     val viewLyrics = stringResource(Res.string.view_lyrics)
     val play = stringResource(Res.string.play)
     val pause = stringResource(Res.string.pause)
-    val dateFormat = stringResource(Res.string.release_date_format)
     val date = item.released?.take(10)?.split('-')
     val release =
         if (date?.size == 3 && date.all { it.toIntOrNull() != null })
-            formatBellString(dateFormat, date[0], date[1].toInt(), date[2].toInt())
+            formatLocalizedDate(date[0].toInt(), date[1].toInt(), date[2].toInt())
         else item.year?.toString()
     val metadata =
         listOfNotNull(
@@ -89,7 +125,13 @@ fun CreditsScreen(model: BellStore, state: BellState, onLyrics: () -> Unit) {
                                         .distinct(),
                                     person.id
                                         ?.takeIf { person.imageTag != null }
-                                        ?.let { model.artwork(Item(it, name, "Person"), 96) },
+                                        ?.let {
+                                            viewModel.loadArtwork(
+                                                Item(it, name, "Person"),
+                                                96,
+                                                offline,
+                                            )
+                                        },
                                 )
                             },
                     )
@@ -104,7 +146,13 @@ fun CreditsScreen(model: BellStore, state: BellState, onLyrics: () -> Unit) {
                         Modifier.fillMaxWidth().padding(top = 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        MusicArtwork(model, state, item, Modifier.size(184.dp), 7.dp)
+                        MusicArtwork(
+                            data.artwork,
+                            item,
+                            Modifier.size(184.dp),
+                            loadArtwork,
+                            7.dp,
+                        )
                         Spacer(Modifier.height(18.dp))
                         MusicText(
                             item.name,

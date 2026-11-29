@@ -55,7 +55,7 @@
     <string name="made_for_you">Made for you</string>
     <string name="back">Back</string>
     <string name="genres_empty_description">Genres in your library will appear here.</string>
-    <string name="album_track_summary">%1$s tracks · %2$s minutes</string>
+    <string name="album_track_summary">%1$s · %2$s</string>
     <string name="volume">Volume</string>
     <string name="buffering">Buffering…</string>
     <string name="error_server_scheme">Enter an HTTP or HTTPS server address</string>
@@ -70,7 +70,6 @@
     <string name="audio_output">Audio output</string>
     <string name="error_invalid_argument">Invalid argument</string>
     <string name="artists_empty_description">Artists in your Jellyfin music library will appear here.</string>
-    <string name="add_song_count">Add %1$s songs</string>
     <string name="artwork_description">%1$s artwork</string>
     <string name="collapsed">Collapsed</string>
     <string name="hide_translation">Hide translation</string>
@@ -102,6 +101,7 @@
     <string name="playback_queue">Queue</string>
     <string name="translation_language">Translate to %1$s</string>
     <string name="error_timeout">The server timed out. Check the address and your network.</string>
+    <string name="error_storage_insufficient">There is not enough storage space to cache this audio.</string>
     <string name="no_artists">No artists</string>
     <string name="library_empty_description">Start by browsing the songs in your library.</string>
     <string name="delete_item_confirmation">Delete “%1$s”?</string>
@@ -190,7 +190,6 @@
     <string name="downloads_empty_title">No downloads yet</string>
     <string name="downloads_empty_description">Download songs or albums to listen offline here.</string>
     <string name="remove_download">Remove download</string>
-    <string name="release_date_format">%1$s-%2$s-%3$s</string>
     <string name="play_next">Play next</string>
     <string name="cancel_download">Cancel download</string>
     <string name="play_last">Add to end of queue</string>
@@ -200,7 +199,6 @@
     <string name="leave_listening_group">Leave group</string>
     <string name="listening_group_name">Group name</string>
     <string name="no_listening_groups">No groups available to join</string>
-    <string name="listening_count">%1$d listening</string>
     <string name="output_transfer_failed">Couldn’t switch to this output device</string>
 
     <string name="close">Close</string>
@@ -231,6 +229,8 @@
     <string name="settings_cellular_streaming">Cellular Streaming</string>
     <string name="settings_wifi_streaming">Wi-Fi Streaming</string>
     <string name="settings_downloads">Downloads</string>
+    <string name="settings_low_quality">Low</string>
+    <string name="settings_medium_quality">Medium</string>
     <string name="settings_high_quality">High Quality</string>
     <string name="settings_original_quality">Original Quality</string>
     <string name="settings_cache_limit">Cache Limit</string>
@@ -288,7 +288,16 @@
     <string name="settings_spatial_audio">Spatial Audio</string>
     <string name="settings_output">Output</string>
     <string name="settings_oboe">Oboe</string>
+    <string name="settings_native_output">System output</string>
     <string name="settings_equalizer">Equalizer</string>
+    <string name="settings_eq_preset">Preset</string>
+    <string name="settings_eq_flat">Flat</string>
+    <string name="settings_eq_classical">Classical</string>
+    <string name="settings_eq_jazz">Jazz</string>
+    <string name="settings_eq_pop">Pop</string>
+    <string name="settings_eq_rock">Rock</string>
+    <string name="settings_eq_custom">Custom</string>
+    <string name="settings_eq_gain">%1$s dB</string>
     <string name="settings_off">Off</string>
     <string name="sound_check">Sound Check</string>
     <string name="settings_song_transitions">Song Transitions</string>
@@ -296,12 +305,26 @@
     <string name="settings_album">Album</string>
     <string name="settings_track">Track</string>
     <string name="settings_normalization_mode">Normalization Mode</string>
-    <string name="settings_sound_check_description">Sound Check can normalize loudness using loudness data provided by Jellyfin.</string>
+    <string name="settings_sound_check_description">Sound Check normalizes loudness when the audio contains ReplayGain data.</string>
     <string name="settings_decide_by_playback_queue">Decide by playback queue</string>
     <string name="settings_contributors">Contributors</string>
     <string name="settings_contributors_footer">Bell wouldn&apos;t be possible without its contributors.</string>
     <string name="settings_donate_footer">If you enjoy using Bell, consider supporting its continued development.</string>
     <string name="settings_developer">Developer</string>
+    <string name="settings_quick_connect_code">Quick Connect code</string>
+    <string name="settings_quick_connect_authorize">Authorize Device</string>
+    <string name="settings_current_password">Current Password</string>
+    <string name="settings_new_password">New Password</string>
+    <string name="settings_confirm_password">Confirm New Password</string>
+    <string name="settings_choose_avatar">Choose Photo</string>
+    <string name="settings_remove_device">Remove Device</string>
+    <string name="settings_remove_device_prompt">Remove “%1$s” from your account?</string>
+    <string name="settings_no_devices">No registered devices</string>
+    <string name="settings_current_device">This Device</string>
+    <string name="settings_refresh_server">Refresh Server Information</string>
+    <string name="settings_feedback">Feedback</string>
+    <string name="settings_export_diagnostics">Export diagnostics</string>
+    <string name="settings_export_diagnostics_failed">Could not export diagnostics</string>
     <string name="settings_translator_for_language">Translator for this language</string>
     <string name="settings_telegram">Telegram Channel</string>
     <string name="settings_source_code">Source Code</string>
@@ -314,12 +337,31 @@
     <string name="settings_quick_connect_hint">Quick Connect is available when enabled on your Jellyfin server.</string>
     <string name="settings_album_normalization_description">Keep tracks in an album at their relative loudness.</string>
     <string name="settings_track_normalization_description">Normalize each track independently.</string>
-    <string name="settings_items_count">%1$d items</string>
     <string name="settings_on">On</string>
     <string name="settings_always">Always</string>
     <string name="settings_never">Never</string>
     <plurals name="lyrics_lines_selected">
         <item quantity="one">%1$d line selected</item>
         <item quantity="other">%1$d lines selected</item>
+    </plurals>
+    <plurals name="album_track_count">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+    <plurals name="album_duration_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="add_song_count">
+        <item quantity="one">Add %d song</item>
+        <item quantity="other">Add %d songs</item>
+    </plurals>
+    <plurals name="listening_count">
+        <item quantity="one">%d person listening</item>
+        <item quantity="other">%d people listening</item>
+    </plurals>
+    <plurals name="settings_items_count">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
     </plurals>
 </resources>

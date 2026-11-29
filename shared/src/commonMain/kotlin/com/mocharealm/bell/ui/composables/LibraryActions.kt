@@ -1,27 +1,77 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.composables
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.visible
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.add_music
+import com.mocharealm.bell.resources.add_song_count
+import com.mocharealm.bell.resources.add_songs_to_queue
+import com.mocharealm.bell.resources.add_to_playlist
+import com.mocharealm.bell.resources.cancel
+import com.mocharealm.bell.resources.create_station
+import com.mocharealm.bell.resources.delete
+import com.mocharealm.bell.resources.delete_from_library
+import com.mocharealm.bell.resources.delete_item_confirmation
+import com.mocharealm.bell.resources.delete_media_warning
+import com.mocharealm.bell.resources.delete_playlist_warning
+import com.mocharealm.bell.resources.download
+import com.mocharealm.bell.resources.downloaded
+import com.mocharealm.bell.resources.downloading
+import com.mocharealm.bell.resources.edit_playlist
+import com.mocharealm.bell.resources.favorites
+import com.mocharealm.bell.resources.name
+import com.mocharealm.bell.resources.new_playlist
+import com.mocharealm.bell.resources.pin_album
+import com.mocharealm.bell.resources.pin_playlist
+import com.mocharealm.bell.resources.pin_song
+import com.mocharealm.bell.resources.remove_download
+import com.mocharealm.bell.resources.save
+import com.mocharealm.bell.resources.search_library
+import com.mocharealm.bell.resources.share
+import com.mocharealm.bell.resources.share_lyrics
+import com.mocharealm.bell.resources.show_credits
+import com.mocharealm.bell.resources.suggest_less
+import com.mocharealm.bell.resources.unfavorite
+import com.mocharealm.bell.resources.unpin
 import com.mocharealm.bell.ui.LibraryDialog
+import com.mocharealm.bell.ui.screen.library.LibraryDialogActions
+import com.mocharealm.bell.ui.screen.library.LibraryDialogState
+import com.mocharealm.bell.ui.screen.library.LibraryMenuActions
+import com.mocharealm.bell.ui.screen.library.LibraryMenuState
 import com.mocharealm.bell.ui.utils.BellStrings
 import com.mocharealm.bell.ui.utils.formatBellString
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
-fun songMenu(
+internal fun songMenu(
     strings: BellStrings,
-    model: BellStore,
-    state: BellState,
+    state: LibraryMenuState,
+    actions: LibraryMenuActions,
     item: Item,
     share: (String) -> Unit,
     onShareLyrics: (() -> Unit)? = null,
@@ -37,7 +87,7 @@ fun songMenu(
             quick = true,
             enabled = item.id !in state.downloading,
         ) {
-            model.accept(BellIntent.Download(item))
+            actions.download(item, emptyList())
         }
     )
     add(
@@ -47,12 +97,12 @@ fun songMenu(
             if (item.userData.favorite) "star.fill" else "star",
             quick = true,
         ) {
-            model.accept(BellIntent.Favorite(item))
+            actions.favorite(item)
         }
     )
     add(
         MusicMenuAction(strings[Res.string.share], "share", quick = true) {
-            share("${state.session?.server}/web/#/details?id=${item.id}")
+            share("${state.server}/web/#/details?id=${item.id}")
         }
     )
     add(
@@ -61,26 +111,26 @@ fun songMenu(
             else strings[Res.string.pin_song],
             "pin",
         ) {
-            model.accept(BellIntent.Pin(item))
+            actions.pin(item)
         }
     )
     add(
         MusicMenuAction(strings[Res.string.add_to_playlist], "playlist") {
-            model.accept(BellIntent.Dialog(LibraryDialog.AddToPlaylist(listOf(item))))
+            actions.showDialog(LibraryDialog.AddToPlaylist(listOf(item)))
         }
     )
     add(
         MusicMenuAction(strings[Res.string.create_station], "radio", separatorBefore = true) {
-            model.accept(BellIntent.Station(item))
+            actions.station(item)
         }
     )
-    val navigation = playerArtistMenu(strings, model, state, item, leavePlayer, offlineOnly)
+    val navigation = playerArtistMenu(strings, state, actions, item, leavePlayer, offlineOnly)
     add(navigation[1].copy(separatorBefore = true))
     add(navigation[0])
     add(
         MusicMenuAction(strings[Res.string.show_credits], "info") {
             leavePlayer()
-            model.accept(BellIntent.Credits(item))
+            actions.credits(item)
         }
     )
     add(
@@ -100,7 +150,7 @@ fun songMenu(
                 separatorBefore = true,
                 enabled = item.id !in state.downloading,
             ) {
-                model.accept(BellIntent.RemoveDownload(item))
+                actions.removeDownload(item)
             }
         )
     add(
@@ -109,17 +159,17 @@ fun songMenu(
             "trash",
             separatorBefore = item.id !in state.downloaded,
             destructive = true,
-            enabled = model.canDelete(item),
+            enabled = item.canDelete ?: state.deleteAllowed,
         ) {
-            model.accept(BellIntent.Dialog(LibraryDialog.Delete(item)))
+            actions.showDialog(LibraryDialog.Delete(item))
         }
     )
 }
 
-fun collectionMenu(
+internal fun collectionMenu(
     strings: BellStrings,
-    model: BellStore,
-    state: BellState,
+    state: LibraryMenuState,
+    actions: LibraryMenuActions,
     item: Item,
     tracks: List<Item>,
     share: (String) -> Unit,
@@ -136,7 +186,7 @@ fun collectionMenu(
                 quick = true,
                 enabled = tracks.isNotEmpty() && item.id !in state.downloading,
             ) {
-                model.accept(BellIntent.Download(item, tracks))
+                actions.download(item, tracks)
             }
         )
         add(
@@ -147,12 +197,12 @@ fun collectionMenu(
                 quick = true,
                 enabled = real,
             ) {
-                model.accept(BellIntent.Favorite(item))
+                actions.favorite(item)
             }
         )
         add(
             MusicMenuAction(strings[Res.string.share], "share", quick = true, enabled = real) {
-                share("${state.session?.server}/web/#/details?id=${item.id}")
+                share("${state.server}/web/#/details?id=${item.id}")
             }
         )
         add(
@@ -163,7 +213,7 @@ fun collectionMenu(
                 "pin",
                 enabled = real && item.type in listOf("Playlist", "MusicAlbum"),
             ) {
-                model.accept(BellIntent.Pin(item))
+                actions.pin(item)
             }
         )
         if (playlist) {
@@ -173,9 +223,9 @@ fun collectionMenu(
                     "edit",
                     enabled =
                         state.playlistInfo?.canEdit == true ||
-                            state.playlistInfo?.owner == state.session?.user?.id,
+                            state.playlistInfo?.owner == state.userId,
                 ) {
-                    model.accept(BellIntent.Dialog(LibraryDialog.EditPlaylist(item)))
+                    actions.showDialog(LibraryDialog.EditPlaylist(item))
                 }
             )
             add(
@@ -184,9 +234,9 @@ fun collectionMenu(
                     "plus",
                     enabled =
                         state.playlistInfo?.canEdit == true ||
-                            state.playlistInfo?.owner == state.session?.user?.id,
+                            state.playlistInfo?.owner == state.userId,
                 ) {
-                    model.accept(BellIntent.Dialog(LibraryDialog.AddMusic(item)))
+                    actions.showDialog(LibraryDialog.AddMusic(item))
                 }
             )
         }
@@ -196,7 +246,7 @@ fun collectionMenu(
                 "playlist",
                 enabled = tracks.isNotEmpty(),
             ) {
-                model.accept(BellIntent.Dialog(LibraryDialog.AddToPlaylist(tracks)))
+                actions.showDialog(LibraryDialog.AddToPlaylist(tracks))
             }
         )
         add(
@@ -206,7 +256,7 @@ fun collectionMenu(
                 separatorBefore = true,
                 enabled = real,
             ) {
-                model.accept(BellIntent.SuggestLess(item))
+                actions.suggestLess(item)
             }
         )
         if (item.type == "MusicAlbum" && item.id in state.downloadedCollections)
@@ -218,7 +268,7 @@ fun collectionMenu(
                     enabled =
                         item.id !in state.downloading && tracks.none { it.id in state.downloading },
                 ) {
-                    model.accept(BellIntent.RemoveDownload(item))
+                    actions.removeDownload(item)
                 }
             )
         add(
@@ -228,22 +278,21 @@ fun collectionMenu(
                 separatorBefore =
                     !(item.type == "MusicAlbum" && item.id in state.downloadedCollections),
                 destructive = true,
-                enabled = real && model.canDelete(item),
+                enabled = real && (item.canDelete ?: state.deleteAllowed),
             ) {
-                model.accept(BellIntent.Dialog(LibraryDialog.Delete(item)))
+                actions.showDialog(LibraryDialog.Delete(item))
             }
         )
     }
 }
 
 @Composable
-fun MusicLibraryDialog(model: BellStore, state: BellState) {
+internal fun MusicLibraryDialog(state: LibraryDialogState, actions: LibraryDialogActions) {
     val text_add_music = stringResource(Res.string.add_music)
     val text_add_to_playlist = stringResource(Res.string.add_to_playlist)
     val text_cancel = stringResource(Res.string.cancel)
     val text_delete = stringResource(Res.string.delete)
     val text_edit_playlist = stringResource(Res.string.edit_playlist)
-    val text_add_song_count = stringResource(Res.string.add_song_count)
     val text_delete_playlist_warning = stringResource(Res.string.delete_playlist_warning)
     val text_delete_media_warning = stringResource(Res.string.delete_media_warning)
     val text_delete_item_confirmation = stringResource(Res.string.delete_item_confirmation)
@@ -252,7 +301,7 @@ fun MusicLibraryDialog(model: BellStore, state: BellState) {
     val text_save = stringResource(Res.string.save)
     val text_search_library = stringResource(Res.string.search_library)
 
-    val dismiss = { model.accept(BellIntent.Dialog(null)) }
+    val dismiss = actions.dismiss
     val activeDelete = state.dialog as? LibraryDialog.Delete
     var retainedDelete by remember { mutableStateOf<Item?>(null) }
     SideEffect { if (activeDelete != null) retainedDelete = activeDelete.item }
@@ -269,8 +318,7 @@ fun MusicLibraryDialog(model: BellStore, state: BellState) {
             enabled = !state.loading,
             dismiss = dismiss,
             confirm = {
-                if (activeDelete != null && !state.loading)
-                    model.accept(BellIntent.Delete(activeDelete.item))
+                if (activeDelete != null && !state.loading) actions.delete(activeDelete.item)
             },
         )
     val dialog = state.dialog ?: return
@@ -278,7 +326,6 @@ fun MusicLibraryDialog(model: BellStore, state: BellState) {
         LibraryDialog.AddToQueue -> {
             val title = stringResource(Res.string.add_songs_to_queue)
             val search = stringResource(Res.string.search_library)
-            val add = stringResource(Res.string.add_song_count)
             var query by remember { mutableStateOf("") }
             var selected by remember { mutableStateOf(setOf<String>()) }
             val songs =
@@ -299,7 +346,13 @@ fun MusicLibraryDialog(model: BellStore, state: BellState) {
                             },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            MusicArtwork(model, state, song, Modifier.size(44.dp), 5.dp)
+                            MusicArtwork(
+                                state.artwork,
+                                song,
+                                Modifier.size(44.dp),
+                                actions.loadArtwork,
+                                5.dp,
+                            )
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 MusicText(song.name, 17)
@@ -315,11 +368,9 @@ fun MusicLibraryDialog(model: BellStore, state: BellState) {
                 }
                 Spacer(Modifier.height(16.dp))
                 BellButton(
-                    formatBellString(add, selected.size),
+                    pluralStringResource(Res.plurals.add_song_count, selected.size, selected.size),
                     {
-                        model.accept(
-                            BellIntent.EnqueueMany(state.songs.filter { it.id in selected })
-                        )
+                        actions.enqueue(state.songs.filter { it.id in selected })
                         dismiss()
                     },
                     Modifier.fillMaxWidth(),
@@ -331,7 +382,7 @@ fun MusicLibraryDialog(model: BellStore, state: BellState) {
             MusicActionSheet(text_add_to_playlist, dismiss, expanded = true) {
                 BellButton(
                     text_new_playlist,
-                    { model.accept(BellIntent.Dialog(LibraryDialog.CreatePlaylist(dialog.items))) },
+                    { actions.show(LibraryDialog.CreatePlaylist(dialog.items)) },
                     Modifier.fillMaxWidth(),
                     !state.loading,
                 )
@@ -340,11 +391,16 @@ fun MusicLibraryDialog(model: BellStore, state: BellState) {
                         BellRow(
                             list.name,
                             onClick = {
-                                if (!state.loading)
-                                    model.accept(BellIntent.AddToPlaylist(list, dialog.items))
+                                if (!state.loading) actions.addToPlaylist(list, dialog.items)
                             },
                             leading = {
-                                MusicArtwork(model, state, list, Modifier.size(44.dp), 5.dp)
+                                MusicArtwork(
+                                    state.artwork,
+                                    list,
+                                    Modifier.size(44.dp),
+                                    actions.loadArtwork,
+                                    5.dp,
+                                )
                             },
                         )
                     }
@@ -352,10 +408,8 @@ fun MusicLibraryDialog(model: BellStore, state: BellState) {
             }
         is LibraryDialog.CreatePlaylist ->
             key(dialog) {
-                NewPlaylistSheet(state.loading, state.policy.admin, state.error, dismiss) {
-                    name,
-                    cover ->
-                    model.accept(BellIntent.CreatePlaylist(name, dialog.items, cover))
+                NewPlaylistSheet(state.loading, state.admin, state.error, dismiss) { name, cover ->
+                    actions.createPlaylist(name, dialog.items, cover)
                 }
             }
         is LibraryDialog.EditPlaylist -> {
@@ -365,7 +419,7 @@ fun MusicLibraryDialog(model: BellStore, state: BellState) {
                 Spacer(Modifier.height(20.dp))
                 BellButton(
                     text_save,
-                    { model.accept(BellIntent.RenamePlaylist(dialog.item, name)) },
+                    { actions.renamePlaylist(dialog.item, name) },
                     Modifier.fillMaxWidth(),
                     name.isNotBlank() && !state.loading,
                 )
@@ -392,7 +446,13 @@ fun MusicLibraryDialog(model: BellStore, state: BellState) {
                             },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            MusicArtwork(model, state, track, Modifier.size(44.dp), 5.dp)
+                            MusicArtwork(
+                                state.artwork,
+                                track,
+                                Modifier.size(44.dp),
+                                actions.loadArtwork,
+                                5.dp,
+                            )
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 MusicText(track.name, 16)
@@ -408,13 +468,15 @@ fun MusicLibraryDialog(model: BellStore, state: BellState) {
                 }
                 Spacer(Modifier.height(12.dp))
                 BellButton(
-                    formatBellString(text_add_song_count, selected.size),
+                    pluralStringResource(
+                        Res.plurals.add_song_count,
+                        selected.size,
+                        selected.size,
+                    ),
                     {
-                        model.accept(
-                            BellIntent.AddToPlaylist(
-                                dialog.playlist,
-                                state.songs.filter { it.id in selected },
-                            )
+                        actions.addToPlaylist(
+                            dialog.playlist,
+                            state.songs.filter { it.id in selected },
                         )
                     },
                     Modifier.fillMaxWidth(),

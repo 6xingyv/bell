@@ -9,10 +9,9 @@
     <string name="favorite_artist">Artista favorito</string>
     <string name="account">Conta</string>
     <string name="add_music">Adicionar música</string>
-    <string name="add_song_count">Adicionar %1$s músicas</string>
+    <string name="album_track_summary">%1$s · %2$s</string>
     <string name="add_songs_to_queue">Adicionar músicas à fila</string>
     <string name="add_to_playlist">Adicionar a uma playlist</string>
-    <string name="album_track_summary">%1$s faixas · %2$s minutos </string>
     <string name="add_to_queue">Adicionar à fila</string>
     <string name="albums">Álbuns</string>
     <string name="app_name">Bell</string>
@@ -64,7 +63,6 @@
     <string name="recently_played">Recentemente tocado</string>
     <string name="recently_added">Recentemente adicionado</string>
     <string name="recent_searches">Pesquisas recentes</string>
-    <string name="release_date_format">%1$s/%2$s/%3$s</string>
     <string name="recent">Recente</string>
     <string name="queue_title">Fila</string>
     <string name="create_station">Criar estação</string>
@@ -166,7 +164,6 @@
     <string name="output_transfer_failed">Não foi possível trocar o dispositivo de saída.</string>
     <string name="move_song_up">Mover para cima</string>
     <string name="move_song_down">Mover para baixo</string>
-    <string name="listening_count">Ouvido %1$d vezes</string>
     <string name="latest_album">Álbum mais recente</string>
     <string name="home_empty_description">Adicione músicas para começar a ouvir aqui.</string>
     <string name="expanded">Expandido</string>
@@ -283,8 +280,27 @@
     <string name="settings_quick_connect_hint">A conexão rápida fica disponível quando ativada no servidor Jellyfin.</string>
     <string name="settings_album_normalization_description">Manter o volume relativo das faixas de um álbum.</string>
     <string name="settings_track_normalization_description">Normalizar cada faixa individualmente.</string>
-    <string name="settings_items_count">%1$d itens</string>
     <string name="settings_on">Ativado</string>
     <string name="settings_always">Sempre</string>
     <string name="settings_never">Nunca</string>
+    <plurals name="album_track_count">
+        <item quantity="one">%d faixa</item>
+        <item quantity="other">%d faixas</item>
+    </plurals>
+    <plurals name="album_duration_minutes">
+        <item quantity="one">%d minuto</item>
+        <item quantity="other">%d minutos</item>
+    </plurals>
+    <plurals name="add_song_count">
+        <item quantity="one">Adicionar %d música</item>
+        <item quantity="other">Adicionar %d músicas</item>
+    </plurals>
+    <plurals name="listening_count">
+        <item quantity="one">%d pessoa ouvindo</item>
+        <item quantity="other">%d pessoas ouvindo</item>
+    </plurals>
+    <plurals name="settings_items_count">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d itens</item>
+    </plurals>
 </resources>
