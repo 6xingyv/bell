@@ -50,14 +50,39 @@ jobs:
         env:
           RELEASE: ${{ inputs.release }}
         run: |
-          version="0.1.0-${GITHUB_SHA:0:12}-SNAPSHOT"
+          property() {
+            local key="$1"
+            local value
+            value=$(sed -n "s/^${key}=//p" gradle.properties)
+            test -n "$value"
+            test "$(printf '%s\n' "$value" | wc -l)" -eq 1
+            printf '%s' "$value"
+          }
+          version="$(property bellVersionName)"
+          version_code="$(property bellVersionCode)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$version_code" =~ ^[1-9][0-9]*$ ]]
+          (( version_code <= 2100000000 ))
+          version_suffix="-ci.${GITHUB_SHA:0:12}"
           if [[ "$RELEASE" == true ]]; then
             test "$GITHUB_REF_TYPE" = tag
-            version="${GITHUB_REF_NAME#v}"
+            test "$GITHUB_REF_NAME" = "v$version"
+            version_suffix=""
+            if previous_tag=$(git describe --tags --abbrev=0 --first-parent --match 'v[0-9]*' "$GITHUB_SHA^" 2>/dev/null); then
+              previous_code=$(git show "$previous_tag:gradle.properties" 2>/dev/null |
+                sed -n 's/^bellVersionCode=//p')
+              if [[ -z "$previous_code" ]]; then
+                previous_code=$(git show "$previous_tag:android-app/build.gradle.kts" |
+                  sed -nE 's/.*versionCode = .*orElse\("([0-9]+)"\).*/\1/p' | head -n 1)
+              fi
+              [[ "$previous_code" =~ ^[1-9][0-9]*$ ]]
+              (( version_code > previous_code ))
+            fi
           fi
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
-          echo "ORG_GRADLE_PROJECT_releaseVersion=$version" >> "$GITHUB_ENV"
-          echo "ORG_GRADLE_PROJECT_versionCode=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_bellVersionSuffix=$version_suffix" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_bellBuildCommit=$GITHUB_SHA" >> "$GITHUB_ENV"
+          echo "BELL_EXPECTED_VERSION_NAME=$version$version_suffix" >> "$GITHUB_ENV"
+          echo "BELL_EXPECTED_VERSION_CODE=$version_code" >> "$GITHUB_ENV"
       - name: Configure MochaRealm signing
         env:
           STORE_BASE64: ${{ secrets.RELEASE_STORE_BASE64 }}
@@ -82,7 +107,14 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: bash ./gradlew --no-daemon --max-workers=2 -Pandroidx.constraints=false :android-app:assemblePerformance :android-app:assembleRelease :android-app:bundleRelease
+        run: bash ./gradlew --no-daemon --max-workers=2 -Pandroidx.constraints=false :android-app:assemblePerformance :android-app:assembleRelease :android-app:bundleRelease :android-app:writeBellVersionMetadata
+      - name: Verify generated version metadata
+        shell: bash
+        run: |
+          metadata=android-app/build/outputs/bell-version.properties
+          test "$(sed -n 's/^versionName=//p' "$metadata")" = "$BELL_EXPECTED_VERSION_NAME"
+          test "$(sed -n 's/^versionCode=//p' "$metadata")" = "$BELL_EXPECTED_VERSION_CODE"
+          test "$(sed -n 's/^commit=//p' "$metadata")" = "$GITHUB_SHA"
       - name: Upload packages, audio sources and R8 mappings
         uses: actions/upload-artifact@v7
         with:
@@ -93,6 +125,7 @@ jobs:
             android-app/build/outputs/apk/performance/*.apk
             android-app/build/outputs/apk/release/*.apk
             android-app/build/outputs/bundle/release/*.aab
+            android-app/build/outputs/bell-version.properties
             android-app/build/outputs/mapping/**/mapping.txt
             vendor/foundation-audio/build/distributions/*.zip
       - name: Upload check reports

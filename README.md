@@ -68,5 +68,7 @@ export OUT_DIR="$(pwd)/build/androidx"
 Set `ANDROID_HOME` to an installed Android SDK with NDK `27.0.12077973` for
 AndroidX.
 
+See the [versioning guide](./docs/versioning.md) before preparing a release.
+
 On Linux and macOS, set `COMPOSE_DESKTOP_GITHUB_BUILD=true` to use that
 SDK in place of the AOSP prebuilts checkout.

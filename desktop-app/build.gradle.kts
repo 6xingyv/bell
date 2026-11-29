@@ -18,17 +18,19 @@ dependencies {
     implementation(libs.coroutines.swing)
 }
 
-val releaseVersion = providers.gradleProperty("releaseVersion").orElse("0.2.0")
+val bellVersionName = providers.gradleProperty("bellVersionName").get()
+val bellVersionSuffix = providers.gradleProperty("bellVersionSuffix").orElse("").get()
+val releaseVersion = "$bellVersionName$bellVersionSuffix"
 
 compose.desktop {
     application {
         mainClass = "com.mocharealm.bell.desktop.MainKt"
-        jvmArgs += "-Djellify.version=${releaseVersion.get()}"
+        jvmArgs += "-Djellify.version=$releaseVersion"
     }
 }
 
 tasks.withType<JavaExec>().configureEach {
-    systemProperty("jellify.version", releaseVersion.get())
+    systemProperty("jellify.version", releaseVersion)
     val audioDir =
         rootProject.file(
             providers.gradleProperty("desktopAudioDir").getOrElse("vendor/foundation-audio")

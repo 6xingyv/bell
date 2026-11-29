@@ -21,6 +21,24 @@ val audioDir =
     rootProject.file(
         providers.gradleProperty("foundationAudioDir").getOrElse("vendor/foundation-audio")
     )
+val bellVersionName = providers.gradleProperty("bellVersionName").get()
+val bellVersionCode = providers.gradleProperty("bellVersionCode").get().toInt()
+val bellVersionSuffix = providers.gradleProperty("bellVersionSuffix").orElse("").get()
+val fullBellVersionName = bellVersionName + bellVersionSuffix
+
+check(Regex("\\d+\\.\\d+\\.\\d+").matches(bellVersionName)) {
+    "bellVersionName must be a stable major.minor.patch version: $bellVersionName"
+}
+
+check(bellVersionCode in 1..2_100_000_000) {
+    "bellVersionCode must be between 1 and 2100000000: $bellVersionCode"
+}
+
+check(
+    bellVersionSuffix.isEmpty() || Regex("-[0-9A-Za-z][0-9A-Za-z.-]*").matches(bellVersionSuffix)
+) {
+    "bellVersionSuffix must be empty or a hyphen-prefixed version suffix: $bellVersionSuffix"
+}
 
 android {
     namespace = "com.mocharealm.bell"
@@ -29,8 +47,8 @@ android {
         applicationId = "com.mocharealm.bell"
         minSdk = 33
         targetSdk = 37
-        versionCode = providers.gradleProperty("versionCode").orElse("24").get().toInt()
-        versionName = providers.gradleProperty("releaseVersion").orElse("0.2.0").get()
+        versionCode = bellVersionCode
+        versionName = fullBellVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters +=
@@ -103,6 +121,24 @@ android {
             buildTypes.getByName("debug").signingConfig = releaseSigning
             buildTypes.getByName("performance").signingConfig = releaseSigning
         }
+    }
+}
+
+tasks.register("writeBellVersionMetadata") {
+    val metadataFile = layout.buildDirectory.file("outputs/bell-version.properties")
+    val buildCommit = providers.gradleProperty("bellBuildCommit").orElse("unknown")
+    inputs.property("versionName", fullBellVersionName)
+    inputs.property("versionCode", bellVersionCode)
+    inputs.property("commit", buildCommit)
+    outputs.file(metadataFile)
+    doLast {
+        val output = metadataFile.get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(
+            "versionName=$fullBellVersionName\n" +
+                "versionCode=$bellVersionCode\n" +
+                "commit=${buildCommit.get()}\n"
+        )
     }
 }
 
