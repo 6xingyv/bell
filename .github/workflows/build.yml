@@ -29,6 +29,7 @@ jobs:
       - name: Check out vendor dependencies
         run: |
           git submodule update --init --recursive vendor/Glasmio vendor/foundation-audio
+          git submodule update --init vendor/licenser
           bash gradle/setup-androidx.sh
       - uses: ./.github/actions/setup
       - uses: mlugg/setup-zig@v2

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 pluginManagement {
+    includeBuild("vendor/licenser")
+
     repositories {
         google()
         mavenCentral()

@@ -53,7 +53,8 @@ If you find this project useful, consider sponsoring its continued development.
 To build Bell, run these commands after clone the repository:
 
 ```sh
-git submodule update --init vendor/Glasmio vendor/foundation-audio
+git submodule update --init vendor/Glasmio vendor/licenser
+git submodule update --init --recursive vendor/foundation-audio
 bash gradle/setup-androidx.sh
 
 export PROJECT_PREFIX=":compose:ui:ui"
