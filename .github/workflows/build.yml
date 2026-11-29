@@ -106,7 +106,11 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: bash ./gradlew --no-daemon --max-workers=2 -Pandroidx.constraints=false :android-app:assemblePerformance :android-app:assembleRelease :android-app:bundleRelease :android-app:writeBellVersionMetadata
+        run: >-
+          bash ./gradlew --no-daemon --max-workers=2
+          -Pandroidx.constraints=false -Pandroidx.enabled.kmp.target.platforms=-native
+          :android-app:assemblePerformance :android-app:assembleRelease :android-app:bundleRelease
+          :android-app:writeBellVersionMetadata
       - name: Verify generated version metadata
         shell: bash
         run: |
