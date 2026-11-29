@@ -9,8 +9,12 @@ import android.content.ComponentName
 import android.content.Context
 import com.mocharealm.bell.domain.model.SessionStore
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
-import com.mocharealm.bell.domain.repository.MusicRepository
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.koin.core.context.GlobalContext
 
 class MetadataRefreshJob : JobService() {
@@ -22,7 +26,7 @@ class MetadataRefreshJob : JobService() {
             try {
                 val koin = GlobalContext.get()
                 koin.get<SessionStore>().load()?.let {
-                    koin.get<LocalMediaLibrary>().refresh(koin.get<MusicRepository>(), it)
+                    koin.get<LocalMediaLibrary>().refresh(it)
                 }
             } finally {
                 jobFinished(params, false)

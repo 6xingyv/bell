@@ -9,13 +9,19 @@ import com.mocharealm.bell.data.platform.AndroidAudio
 import com.mocharealm.bell.data.platform.androidClient
 import com.mocharealm.bell.data.playback.StreamingAudioCache
 import com.mocharealm.bell.data.storage.FileMediaLibrary
-import com.mocharealm.bell.domain.repository.SavedPlayback
+import com.mocharealm.bell.domain.playback.PlaybackCheckpoint
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import java.io.File
 import java.util.UUID
-import kotlinx.coroutines.*
-import org.junit.Assert.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -38,7 +44,11 @@ class OfflineMediaIntegrationTest {
         val song = api.items(session, "Audio").first()
         val expected = api.lyrics(session, song.id)
         val media =
-            FileMediaLibrary(File(root, "media"), StreamingAudioCache(File(root, "stream"), client))
+            FileMediaLibrary(
+                File(root, "media"),
+                StreamingAudioCache(File(root, "stream"), client),
+                offlineMediaSource = api,
+            )
         val offlineClient =
             HttpClient(MockEngine { error("Offline playback attempted a network request") }) {
                 configureClient(this)
@@ -50,7 +60,7 @@ class OfflineMediaIntegrationTest {
             )
         val player = AndroidAudio(context, offlineClient, reopened.audioCache) {}
         try {
-            media.download(api, session, song)
+            media.download(session, song)
             val source = reopened.source(JellyfinApi(offlineClient), session, song)
             assertTrue(source.url.startsWith("file:"))
             assertEquals(expected, reopened.lyrics(session, song.id))
@@ -64,7 +74,10 @@ class OfflineMediaIntegrationTest {
             player.pause(false)
             delay(300)
             assertFalse(player.snapshot().paused)
-            reopened.savePlayback(session, SavedPlayback(listOf(song), 0, 500, true, true, true))
+            reopened.savePlayback(
+                session,
+                PlaybackCheckpoint(listOf(song), 0, 500, true, true, true),
+            )
             val checkpoint = reopened.loadPlayback(session)!!
             assertEquals(song.id, checkpoint.queue.single().id)
             assertEquals(500L, checkpoint.positionMs)

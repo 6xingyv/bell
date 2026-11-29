@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: LicenseRef-Mocha-1.0
+package com.mocharealm.bell
+
+import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.PlaybackSource
+import com.mocharealm.bell.domain.model.Session
+import com.mocharealm.bell.domain.model.User
+import com.mocharealm.bell.domain.playback.AudioPlayer
+import com.mocharealm.bell.domain.playback.AudioSnapshot
+import com.mocharealm.bell.domain.playback.ListeningCommandState
+import com.mocharealm.bell.domain.playback.PlaybackPlanningOptions
+import com.mocharealm.bell.domain.playback.PlaybackQueueController
+import com.mocharealm.bell.domain.playback.PlaybackQueueState
+import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
+import com.mocharealm.bell.domain.playback.PlaybackSessionController
+import com.mocharealm.bell.domain.playback.SyncPlayPlaybackCoordinator
+import com.mocharealm.bell.domain.repository.NoopSyncPlayRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class PlaybackSessionControllerTest {
+    private class Engine : AudioPlayer {
+        val played = mutableListOf<String>()
+        var stopCount = 0
+
+        override suspend fun play(url: String, durationMs: Long) {
+            played += url
+        }
+
+        override fun pause(paused: Boolean) = Unit
+
+        override fun seek(positionMs: Long) = Unit
+
+        override fun snapshot() = AudioSnapshot(paused = false)
+
+        override fun stop() {
+            stopCount++
+        }
+
+        override fun close() = Unit
+    }
+
+    @Test
+    fun staleAccountSourceCompletionDoesNotStartPlayback() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val firstSession = Session("https://one.example", "token-1", User("user"), "device")
+        val secondSession = firstSession.copy(server = "https://two.example", token = "token-2")
+        val session = MutableStateFlow<Session?>(firstSession)
+        val engine = Engine()
+        val queue = PlaybackQueueController()
+        val runtime =
+            PlaybackRuntimeController(
+                scope = scope,
+                engine = engine,
+                queue = queue.state,
+                session = session,
+                buffering = MutableStateFlow(false),
+                setPausedAction = {},
+                toggleAction = {},
+                nextAction = {},
+                previousAction = {},
+                seekAction = {},
+                persistAction = { SupervisorJob() },
+                artworkAction = { _, _, _ -> null },
+            )
+        val sourceGate = CompletableDeferred<PlaybackSource>()
+        val coordinator =
+            SyncPlayPlaybackCoordinator(
+                repository = NoopSyncPlayRepository,
+                scope = scope,
+                snapshot = {
+                    ListeningCommandState(
+                        active = false,
+                        entries = emptyList(),
+                        queue = emptyList(),
+                        queueKeys = emptyList(),
+                        queueIndex = -1,
+                        history = emptyList(),
+                        paused = true,
+                        shuffle = false,
+                        repeat = false,
+                        repeatOne = false,
+                    )
+                },
+                applyQueue = { _, _, _, _ -> },
+                applyCommand = { _, _ -> },
+                audioSnapshot = { runtime.playback.value },
+                moveQueueLocally = { _, _ -> },
+                moveEntriesLocally = { _, _ -> },
+                onError = {},
+            )
+        val controller =
+            PlaybackSessionController(
+                scope = scope,
+                queue = queue,
+                runtime = runtime,
+                syncPlay = coordinator,
+                session = { session.value },
+                nextKey = { 1L },
+                contextForQueue = { _, _ -> null },
+                source = { _, _ -> sourceGate.await() },
+                onQueueChanged = {},
+                onStarting = {},
+                onLyricsRequested = { _, _, _ -> },
+                onStarted = { _, _ -> },
+                onFailed = { _, _ -> },
+                onAudioChanged = {},
+                onNativeTransition = {},
+                onRecoveryFailed = {},
+                autoPlay = { false },
+                repeat = { false },
+                continuationCandidates = { _, _ -> emptyList() },
+                onQueueExtended = {},
+                onAccountChanged = {},
+                planningOptions = {
+                    PlaybackPlanningOptions(false, false, false, false, false, false)
+                },
+                isBuffering = { false },
+                prefetch = { _, _ -> },
+                prepareTransition = { _, _, _ -> },
+                onEngineSample = {},
+                automaticNext = {},
+                report = {},
+                persistPlayback = { SupervisorJob() },
+            )
+
+        controller.play(listOf(Item("track")))
+        session.value = secondSession
+        controller.resetForAccountChange()
+        sourceGate.complete(PlaybackSource("https://one.example/audio", "track"))
+        kotlinx.coroutines.yield()
+
+        assertEquals(emptyList(), engine.played)
+        assertEquals(1, engine.stopCount)
+        assertEquals(emptyList(), queue.state.value.items)
+        assertEquals(2L, controller.revision)
+        scope.coroutineContext.cancelChildren()
+    }
+
+    @Test
+    fun failedEngineRetriesTwiceThenPausesAndReportsFailure() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val session = Session("https://music.example", "token", User("user"), "device")
+        val activeSession = MutableStateFlow<Session?>(session)
+        val engine = Engine()
+        val queue =
+            PlaybackQueueController(PlaybackQueueState(listOf(Item("track")), listOf(1), 0, 0))
+        val runtime =
+            PlaybackRuntimeController(
+                scope = scope,
+                engine = engine,
+                queue = queue.state,
+                session = activeSession,
+                buffering = MutableStateFlow(false),
+                setPausedAction = {},
+                toggleAction = {},
+                nextAction = {},
+                previousAction = {},
+                seekAction = {},
+                persistAction = { SupervisorJob() },
+                artworkAction = { _, _, _ -> null },
+            )
+        val syncPlay =
+            SyncPlayPlaybackCoordinator(
+                repository = NoopSyncPlayRepository,
+                scope = scope,
+                snapshot = {
+                    ListeningCommandState(
+                        active = false,
+                        entries = emptyList(),
+                        queue = emptyList(),
+                        queueKeys = emptyList(),
+                        queueIndex = -1,
+                        history = emptyList(),
+                        paused = true,
+                        shuffle = false,
+                        repeat = false,
+                        repeatOne = false,
+                    )
+                },
+                applyQueue = { _, _, _, _ -> },
+                applyCommand = { _, _ -> },
+                audioSnapshot = { runtime.playback.value },
+                moveQueueLocally = { _, _ -> },
+                moveEntriesLocally = { _, _ -> },
+                onError = {},
+            )
+        var starts = 0
+        var failures = 0
+        val controller =
+            PlaybackSessionController(
+                scope = scope,
+                queue = queue,
+                runtime = runtime,
+                syncPlay = syncPlay,
+                session = { activeSession.value },
+                nextKey = { 2L },
+                contextForQueue = { _, _ -> null },
+                source = { _, _ ->
+                    starts++
+                    PlaybackSource("https://music.example/audio", "track")
+                },
+                onQueueChanged = {},
+                onStarting = {},
+                onLyricsRequested = { _, _, _ -> },
+                onStarted = { _, _ -> },
+                onFailed = { _, _ -> },
+                onAudioChanged = {},
+                onNativeTransition = {},
+                onRecoveryFailed = { failures++ },
+                autoPlay = { false },
+                repeat = { false },
+                continuationCandidates = { _, _ -> emptyList() },
+                onQueueExtended = {},
+                onAccountChanged = {},
+                planningOptions = {
+                    PlaybackPlanningOptions(false, false, false, false, false, false)
+                },
+                isBuffering = { false },
+                prefetch = { _, _ -> },
+                prepareTransition = { _, _, _ -> },
+                onEngineSample = {},
+                automaticNext = {},
+                report = {},
+                persistPlayback = { SupervisorJob() },
+            )
+
+        val failed = AudioSnapshot(positionMs = 200, paused = false, failed = true)
+        controller.handleFailure(failed)
+        controller.handleFailure(failed)
+        controller.handleFailure(failed)
+
+        assertEquals(2, starts)
+        assertEquals(1, failures)
+        assertEquals(true, runtime.playback.value.paused)
+        scope.coroutineContext.cancelChildren()
+    }
+}

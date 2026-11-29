@@ -2,11 +2,19 @@
 package com.mocharealm.bell
 
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.*
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellStore
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
+import com.mocharealm.bell.domain.playback.PlaybackSessionController
+import com.mocharealm.bell.ui.session.AccountSessionCoordinator
 import java.io.File
-import org.junit.Assert.*
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.koin.core.context.GlobalContext
 
@@ -15,9 +23,7 @@ class UiIntegrationTest {
     fun loginLibrarySongsAndNowPlayingOpenOnDevice() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val device = UiDevice.getInstance(instrumentation)
-        instrumentation.runOnMainSync {
-            GlobalContext.get().get<BellStore>().accept(BellIntent.Logout)
-        }
+        runBlocking { GlobalContext.get().get<AccountSessionCoordinator>().logout().join() }
         fun click(text: String, last: Boolean = false) {
             repeat(10) {
                 try {
@@ -79,9 +85,13 @@ class UiIntegrationTest {
                         "jellify-now-playing.png",
                     )
                 )
-                val model = GlobalContext.get().get<BellStore>()
-                repeat(20) { if (model.state.value.lyrics.tracks.isEmpty()) Thread.sleep(100) }
-                assertTrue("Lyrics were not loaded", model.state.value.lyrics.tracks.isNotEmpty())
+                val playback = GlobalContext.get().get<PlaybackSessionController>()
+                val runtime = GlobalContext.get().get<PlaybackRuntimeController>()
+                repeat(20) { if (playback.state.value.lyrics.tracks.isEmpty()) Thread.sleep(100) }
+                assertTrue(
+                    "Lyrics were not loaded",
+                    playback.state.value.lyrics.tracks.isNotEmpty(),
+                )
                 device.swipe(
                     device.displayWidth / 2,
                     device.displayHeight * 4 / 5,
@@ -89,7 +99,7 @@ class UiIntegrationTest {
                     device.displayHeight / 4,
                     20,
                 )
-                instrumentation.runOnMainSync { model.accept(BellIntent.Seek(5200)) }
+                instrumentation.runOnMainSync { playback.seek(5200) }
                 Thread.sleep(500)
                 assertEquals(
                     "Lyric renderer left the app",
@@ -102,18 +112,18 @@ class UiIntegrationTest {
                         "jellify-lyrics.png",
                     )
                 )
-                val before = model.state.value.audio.positionMs
+                val before = runtime.playback.value.positionMs
                 device.pressHome()
                 Thread.sleep(1000)
-                assertFalse("Background playback paused", model.state.value.audio.paused)
-                assertTrue("Background clock stopped", model.state.value.audio.positionMs > before)
+                assertFalse("Background playback paused", runtime.playback.value.paused)
+                assertTrue("Background clock stopped", runtime.playback.value.positionMs > before)
                 device.executeShellCommand(
                     "am start -n com.mocharealm.bell/com.mocharealm.bell.ui.MainActivity"
                 )
                 assertTrue(device.wait(Until.hasObject(By.text("正在播放")), 5000))
             } finally {
-                instrumentation.runOnMainSync {
-                    GlobalContext.get().get<BellStore>().accept(BellIntent.Logout)
+                runBlocking {
+                    GlobalContext.get().get<AccountSessionCoordinator>().logout().join()
                 }
             }
         }

@@ -6,11 +6,14 @@ import com.mocharealm.bell.data.network.JellyfinApi
 import com.mocharealm.bell.data.platform.AndroidAudio
 import com.mocharealm.bell.data.platform.androidClient
 import com.mocharealm.bell.domain.lyrics.display
-import io.ktor.client.request.*
-import io.ktor.client.statement.*
-import io.ktor.http.*
-import kotlinx.coroutines.*
-import org.junit.Assert.*
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.service
 
-import android.app.*
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -19,18 +23,28 @@ import android.os.PowerManager
 import android.util.LruCache
 import com.mocharealm.bell.R
 import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import com.mocharealm.bell.domain.playback.PlaybackServiceController
+import com.mocharealm.bell.domain.playback.PlaybackServiceState
+import com.mocharealm.bell.domain.repository.ArtworkRepository
 import com.mocharealm.bell.ui.MainActivity
-import io.ktor.client.request.get
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.context.GlobalContext
 
 class PlaybackService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val model: BellStore
+    private val playback: PlaybackServiceController
+        get() = GlobalContext.get().get()
+
+    private val artworkRepository: ArtworkRepository
         get() = GlobalContext.get().get()
 
     private lateinit var session: MediaSession
@@ -47,7 +61,7 @@ class PlaybackService : Service() {
     private val noisy =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                model.accept(BellIntent.SetPaused(true))
+                playback.setPaused(true)
             }
         }
 
@@ -75,27 +89,27 @@ class PlaybackService : Service() {
                 setCallback(
                     object : MediaSession.Callback() {
                         override fun onPlay() {
-                            model.accept(BellIntent.SetPaused(false))
+                            playback.setPaused(false)
                         }
 
                         override fun onPause() {
-                            model.accept(BellIntent.SetPaused(true))
+                            playback.setPaused(true)
                         }
 
                         override fun onSkipToNext() {
-                            model.accept(BellIntent.Next())
+                            playback.nextTrack()
                         }
 
                         override fun onSkipToPrevious() {
-                            model.accept(BellIntent.Previous)
+                            playback.previousTrack()
                         }
 
                         override fun onSeekTo(pos: Long) {
-                            model.accept(BellIntent.Seek(pos))
+                            playback.seekPlayback(pos)
                         }
 
                         override fun onStop() {
-                            model.accept(BellIntent.SetPaused(true))
+                            playback.setPaused(true)
                             stopSelf()
                         }
                     }
@@ -116,23 +130,23 @@ class PlaybackService : Service() {
                         AudioManager.AUDIOFOCUS_LOSS,
                         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
                         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                            interrupted = !model.state.value.audio.paused
-                            model.accept(BellIntent.SetPaused(true))
+                            interrupted = !playback.playbackServiceState.value.audio.paused
+                            playback.setPaused(true)
                         }
                         AudioManager.AUDIOFOCUS_GAIN ->
                             if (interrupted) {
                                 interrupted = false
-                                model.accept(BellIntent.SetPaused(false))
+                                playback.setPaused(false)
                             }
                     }
                 }
                 .build()
-        startForeground(1, notification(BellState()))
+        startForeground(1, notification(PlaybackServiceState()))
         audio.requestAudioFocus(focus)
         scope.launch {
             var lastItem: Item? = null
             var lastPaused: Boolean? = null
-            model.state.collectLatest { state ->
+            playback.playbackServiceState.collectLatest { state ->
                 if ((state.buffering || !state.audio.paused) && state.current != null) {
                     if (!wake.isHeld) wake.acquire(10 * 60_000L)
                 } else if (wake.isHeld) wake.release()
@@ -153,13 +167,12 @@ class PlaybackService : Service() {
                                 PlaybackState.STATE_BUFFERING
                             else if (state.audio.paused) PlaybackState.STATE_PAUSED
                             else PlaybackState.STATE_PLAYING,
-                            model.playback.value.positionMs,
+                            playback.playback.value.positionMs,
                             if (state.audio.paused || state.audio.buffering) 0f else 1f,
                         )
                         .build()
                 )
-                val imageKey =
-                    state.session?.let { if (item != null) model.artwork(item, 512) else null }
+                val imageKey = item?.let { playback.artwork(it, 512) }
                 if (imageKey != artworkKey) {
                     artworkJob?.cancel()
                     artworkKey = imageKey
@@ -178,7 +191,7 @@ class PlaybackService : Service() {
                                                         java.net.URI(imageKey.substringBefore('#'))
                                                     )
                                                     .readBytes()
-                                            else model.repository.artworkBytes(imageKey)
+                                            else artworkRepository.load(imageKey)
                                         val bounds =
                                             BitmapFactory.Options().apply {
                                                 inJustDecodeBounds = true
@@ -203,7 +216,7 @@ class PlaybackService : Service() {
                             if (artworkKey == imageKey && bitmap != null) {
                                 artworkCache.put(imageKey, bitmap)
                                 artwork = bitmap
-                                val latest = model.state.value
+                                val latest = playback.playbackServiceState.value
                                 updateMetadata(latest)
                                 getSystemService(NotificationManager::class.java)
                                     .notify(1, notification(latest))
@@ -216,17 +229,17 @@ class PlaybackService : Service() {
                     updateMetadata(state)
                     getSystemService(NotificationManager::class.java).notify(1, notification(state))
                 }
-                if (state.session == null) stopSelf()
+                if (!state.sessionAvailable) stopSelf()
             }
         }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        model.persistPlaybackNow()
+        playback.persistPlaybackNow()
         super.onTaskRemoved(rootIntent)
     }
 
-    private fun updateMetadata(state: BellState) {
+    private fun updateMetadata(state: PlaybackServiceState) {
         val item = state.current
         session.setMetadata(
             MediaMetadata.Builder()
@@ -249,7 +262,7 @@ class PlaybackService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-    private fun notification(state: BellState): Notification {
+    private fun notification(state: PlaybackServiceState): Notification {
         val open =
             PendingIntent.getActivity(
                 this,
@@ -301,9 +314,9 @@ class PlaybackService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            "previous" -> model.accept(BellIntent.Previous)
-            "next" -> model.accept(BellIntent.Next())
-            "toggle" -> model.accept(BellIntent.Toggle)
+            "previous" -> playback.previousTrack()
+            "next" -> playback.nextTrack()
+            "toggle" -> playback.togglePlayback()
         }
         return START_NOT_STICKY
     }
@@ -315,7 +328,7 @@ class PlaybackService : Service() {
         getSystemService(AudioManager::class.java).abandonAudioFocusRequest(focus)
         unregisterReceiver(noisy)
         if (wake.isHeld) wake.release()
-        model.accept(BellIntent.SetPaused(true))
+        playback.setPaused(true)
         super.onDestroy()
     }
 

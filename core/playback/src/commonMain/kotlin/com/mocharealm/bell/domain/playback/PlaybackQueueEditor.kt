@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: LicenseRef-Mocha-1.0
+package com.mocharealm.bell.domain.playback
+
+import com.mocharealm.bell.domain.model.Item
+
+/** Immutable queue data needed for local queue edits. Each occurrence has its own stable key. */
+data class PlaybackQueueState(
+    val items: List<Item>,
+    val keys: List<Long>,
+    val currentIndex: Int,
+    val manualCount: Int,
+)
+
+data class PlaybackQueueRemoval(
+    val state: PlaybackQueueState,
+    val removedCurrent: Boolean,
+)
+
+/** Pure queue transitions shared by playback controls and the application shell. */
+object PlaybackQueueEditor {
+    fun enqueue(
+        state: PlaybackQueueState,
+        items: List<Item>,
+        keys: List<Long>,
+        next: Boolean,
+    ): PlaybackQueueState {
+        if (items.isEmpty()) return state
+        require(keys.size == items.size) { "Every enqueued occurrence must have a queue key" }
+
+        val position =
+            (state.currentIndex + 1 + if (next) 0 else state.manualCount).coerceIn(
+                0,
+                state.items.size,
+            )
+        return state.copy(
+            items = state.items.take(position) + items + state.items.drop(position),
+            keys = state.keys.take(position) + keys + state.keys.drop(position),
+            manualCount = state.manualCount + items.size,
+        )
+    }
+
+    fun clearManual(state: PlaybackQueueState): PlaybackQueueState {
+        val from = state.currentIndex + 1
+        val to = (from + state.manualCount).coerceAtMost(state.items.size)
+        if (from < 0 || from > to || state.keys.size != state.items.size) return state
+        return state.copy(
+            items = state.items.take(from) + state.items.drop(to),
+            keys = state.keys.take(from) + state.keys.drop(to),
+            manualCount = 0,
+        )
+    }
+
+    fun move(state: PlaybackQueueState, fromKey: Long, toKey: Long): PlaybackQueueState {
+        if (state.keys.size != state.items.size) return state
+        val from = state.keys.indexOf(fromKey)
+        val to = state.keys.indexOf(toKey)
+        if (
+            from <= state.currentIndex ||
+                to <= state.currentIndex ||
+                from < 0 ||
+                to < 0 ||
+                from == to
+        )
+            return state
+
+        val fromManual = from <= state.currentIndex + state.manualCount
+        val toManual = to <= state.currentIndex + state.manualCount
+        val items = state.items.toMutableList().apply { add(to, removeAt(from)) }
+        val keys = state.keys.toMutableList().apply { add(to, removeAt(from)) }
+        val manualCount =
+            state.manualCount +
+                when {
+                    !fromManual && toManual -> 1
+                    fromManual && !toManual -> -1
+                    else -> 0
+                }
+        return state.copy(items = items, keys = keys, manualCount = manualCount.coerceAtLeast(0))
+    }
+
+    fun remove(state: PlaybackQueueState, index: Int): PlaybackQueueRemoval {
+        if (index !in state.items.indices || state.keys.size != state.items.size)
+            return PlaybackQueueRemoval(state, removedCurrent = false)
+
+        val items = state.items.toMutableList().apply { removeAt(index) }
+        val keys = state.keys.toMutableList().apply { removeAt(index) }
+        if (index == state.currentIndex) {
+            return PlaybackQueueRemoval(
+                PlaybackQueueState(
+                    items = items,
+                    keys = keys,
+                    currentIndex = index.coerceAtMost(items.lastIndex),
+                    manualCount = 0,
+                ),
+                removedCurrent = true,
+            )
+        }
+
+        val removedManual =
+            index > state.currentIndex && index <= state.currentIndex + state.manualCount
+        return PlaybackQueueRemoval(
+            state.copy(
+                items = items,
+                keys = keys,
+                currentIndex =
+                    if (index < state.currentIndex) state.currentIndex - 1 else state.currentIndex,
+                manualCount = (state.manualCount - if (removedManual) 1 else 0).coerceAtLeast(0),
+            ),
+            removedCurrent = false,
+        )
+    }
+
+    /** Reorders only upcoming entries while preserving the playing item and all earlier history. */
+    fun reorderUpcoming(
+        state: PlaybackQueueState,
+        startIndex: Int,
+        orderedKeys: List<Long>,
+    ): PlaybackQueueState {
+        if (state.keys.size != state.items.size) return state
+        val start = startIndex.coerceIn(0, state.items.size)
+        val upcomingKeys = state.keys.drop(start)
+        if (
+            orderedKeys.size != upcomingKeys.size ||
+                orderedKeys.toSet().size != orderedKeys.size ||
+                orderedKeys.toSet() != upcomingKeys.toSet()
+        )
+            return state
+
+        val itemsByKey = state.items.zip(state.keys).associate { (item, key) -> key to item }
+        return state.copy(
+            items = state.items.take(start) + orderedKeys.mapNotNull(itemsByKey::get),
+            keys = state.keys.take(start) + orderedKeys,
+        )
+    }
+
+    fun nextIndex(
+        currentIndex: Int,
+        queueSize: Int,
+        repeat: Boolean,
+        repeatOne: Boolean,
+        automatic: Boolean,
+    ): Int? =
+        when {
+            automatic && repeatOne -> currentIndex.takeIf { it in 0 until queueSize }
+            currentIndex + 1 < queueSize -> currentIndex + 1
+            repeat && queueSize > 0 -> 0
+            else -> null
+        }
+}
