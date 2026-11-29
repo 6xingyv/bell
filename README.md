@@ -40,6 +40,30 @@ You are free to use, study, modify, and redistribute the unmodified software, as
 
 ## 🤝 Contributing
 
+### Compose UI source checkout
+
+Bell builds Compose UI and UI Graphics from the AndroidX fork at `vendor/androidx`.
+Glasmio uses the same checkout when built from its directory under `vendor`.
+To prepare a fresh Bell checkout, run these commands from the repository root in
+Bash or Git Bash:
+
+```sh
+git submodule update --init vendor/Glasmio vendor/foundation-audio
+bash gradle/setup-androidx.sh
+
+export PROJECT_PREFIX=":compose:ui:ui"
+export ALLOW_MISSING_PROJECTS=true
+export ALLOW_PUBLIC_REPOS=true
+export USE_ANDROIDX_REMOTE_BUILD_CACHE=false
+export GRADLE_PLUGIN_VERSION=9.4.1
+export OUT_DIR="$(pwd)/build/androidx"
+./gradlew -Pandroidx.constraints=false :android-app:assembleDebug
+```
+
+Set `ANDROID_HOME` to an installed Android SDK with NDK `27.0.12077973` for
+AndroidX. On Linux and macOS, set `COMPOSE_DESKTOP_GITHUB_BUILD=true` to use that
+SDK in place of the AOSP prebuilts checkout.
+
 Contributions are welcome! Please see our [Contributing Guidelines](./CONTRIBUTING.md).
 
 [![Translation progress](https://locus.mocharealm.com/api/projects/7b4dcb35025a4126/progress.svg)](https://locus.mocharealm.com/p/7b4dcb35025a4126)

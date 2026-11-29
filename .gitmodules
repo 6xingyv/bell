@@ -1,8 +1,13 @@
 [submodule "Glasmio"]
 	path = vendor/Glasmio
 	url = https://github.com/6xingyv/Glasmio.git
-	branch = main
+	branch = bell/androidx-compose
 [submodule "foundation-audio"]
 	path = vendor/foundation-audio
 	url = https://github.com/6xingyv/foundation.audio.git
 	branch = bell/zig-audio
+[submodule "androidx"]
+	path = vendor/androidx
+	url = https://github.com/6xingyv/androidx.git
+	branch = bell-compose-1.12.1-layer-cache
+	shallow = true

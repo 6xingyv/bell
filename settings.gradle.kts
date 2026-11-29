@@ -22,6 +22,15 @@ dependencyResolutionManagement {
 
 rootProject.name = "Bell"
 
+includeBuild("vendor/androidx") {
+    dependencySubstitution {
+        listOf("ui", "ui-graphics").forEach { artifact ->
+            substitute(module("androidx.compose.ui:$artifact")).using(project(":compose:ui:$artifact"))
+            substitute(module("androidx.compose.ui:$artifact-android")).using(project(":compose:ui:$artifact"))
+        }
+    }
+}
+
 include(":core:model", ":core:data", ":core:playback")
 
 project(":core:model").projectDir = file("core/model")

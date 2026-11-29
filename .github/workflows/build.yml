@@ -14,12 +14,22 @@ jobs:
     env:
       ORG_GRADLE_PROJECT_foundationAudioDir: ${{ github.workspace }}/vendor/foundation-audio
       GITHUB_TOKEN: ${{ github.token }}
+      PROJECT_PREFIX: ':compose:ui:ui'
+      ALLOW_MISSING_PROJECTS: 'true'
+      ALLOW_PUBLIC_REPOS: 'true'
+      USE_ANDROIDX_REMOTE_BUILD_CACHE: 'false'
+      GRADLE_PLUGIN_VERSION: '9.4.1'
+      COMPOSE_DESKTOP_GITHUB_BUILD: 'true'
+      OUT_DIR: ${{ github.workspace }}/build/androidx
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-          submodules: recursive
+      - name: Check out vendor dependencies
+        run: |
+          git submodule update --init --recursive vendor/Glasmio vendor/foundation-audio
+          bash gradle/setup-androidx.sh
       - uses: ./.github/actions/setup
       - uses: mlugg/setup-zig@v2
         with:
@@ -66,13 +76,13 @@ jobs:
           printf '%s' "$STORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mocharealm.jks"
           echo "RELEASE_STORE_FILE=$RUNNER_TEMP/mocharealm.jks" >> "$GITHUB_ENV"
       - name: Check formatting, JVM tests and Android lint
-        run: bash ./gradlew --no-daemon --max-workers=2 spotlessCheck :check
+        run: bash ./gradlew --no-daemon --max-workers=2 -Pandroidx.constraints=false spotlessCheck :check
       - name: Package optimized APKs and app bundle
         env:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: bash ./gradlew --no-daemon --max-workers=2 :android-app:assemblePerformance :android-app:assembleRelease :android-app:bundleRelease
+        run: bash ./gradlew --no-daemon --max-workers=2 -Pandroidx.constraints=false :android-app:assemblePerformance :android-app:assembleRelease :android-app:bundleRelease
       - name: Upload packages, audio sources and R8 mappings
         uses: actions/upload-artifact@v7
         with:
