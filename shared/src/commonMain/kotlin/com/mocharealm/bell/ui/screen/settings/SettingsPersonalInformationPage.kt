@@ -44,7 +44,6 @@ internal fun PersonalInformationSettings(
                     SettingsDivider(dark)
                     SettingsTextActionRow(
                         changeAvatar,
-                        Color(0xFF007AFF),
                     ) {
                         navigate(
                             Routes.settingsInfo(
@@ -57,7 +56,6 @@ internal fun PersonalInformationSettings(
                 SettingsGroup(groupColor) {
                     SettingsTextActionRow(
                         changePassword,
-                        Color(0xFF007AFF),
                         showTopSeparator = false,
                     ) {
                         navigate(

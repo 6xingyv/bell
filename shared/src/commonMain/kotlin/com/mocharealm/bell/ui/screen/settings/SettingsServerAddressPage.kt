@@ -35,7 +35,6 @@ import com.mocharealm.bell.resources.settings_address_assist
 import com.mocharealm.bell.resources.settings_address_assist_hint
 import com.mocharealm.bell.resources.settings_addresses
 import com.mocharealm.bell.resources.settings_reorder_address
-import com.mocharealm.bell.ui.composables.BellButton
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.utils.displayText
@@ -201,16 +200,17 @@ internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: 
                 item(key = "address-error") { SettingsFooter(error.displayText()) }
             }
         item(key = "new-server-address") {
-            BellButton(
-                label = add,
-                onClick = {
+            SettingsGroup(groupColor) {
+                SettingsTextActionRow(
+                    title = add,
+                    showTopSeparator = false,
+                    enabled = !operation.running,
+                ) {
                     operation.clearError()
                     input = TextFieldValue()
                     showInput = true
-                },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !operation.running,
-            )
+                }
+            }
         }
     }
 

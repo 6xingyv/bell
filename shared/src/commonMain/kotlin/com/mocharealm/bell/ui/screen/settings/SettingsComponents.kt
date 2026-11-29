@@ -39,6 +39,7 @@ import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.name
 import com.mocharealm.bell.resources.settings_system
 import com.mocharealm.bell.ui.composables.LocalMusicDark
+import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.nav.Routes
@@ -347,15 +348,16 @@ internal fun SettingsActionRow(
 @Composable
 internal fun SettingsTextActionRow(
     title: String,
-    color: Color,
     showTopSeparator: Boolean = true,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     SettingsListRow(
         title = title,
-        titleColor = color,
+        titleColor = MusicAccent,
         onClick = onClick,
         showTopSeparator = showTopSeparator,
+        enabled = enabled,
         showDisclosure = false,
     )
 }

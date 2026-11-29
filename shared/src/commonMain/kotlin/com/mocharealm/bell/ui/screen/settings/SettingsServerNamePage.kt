@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.settings
 
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -21,7 +19,6 @@ import com.mocharealm.bell.resources.settings_add_server
 import com.mocharealm.bell.resources.settings_refresh_server
 import com.mocharealm.bell.resources.settings_server
 import com.mocharealm.bell.resources.username
-import com.mocharealm.bell.ui.composables.BellButton
 import com.mocharealm.bell.ui.composables.BellField
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.nav.MusicPage
@@ -81,28 +78,34 @@ internal fun ServerNameSettings(
                             } else null,
                     )
                 }
-                SettingsListRow(
+            }
+        }
+        item(key = "refresh-server-info") {
+            SettingsGroup(groupColor) {
+                SettingsTextActionRow(
                     title = stringResource(Res.string.settings_refresh_server),
+                    showTopSeparator = false,
                     enabled = !operation.running,
-                    showDisclosure = false,
-                    onClick = { operation.run { account.refreshServerName() } },
-                )
+                ) {
+                    operation.run { account.refreshServerName() }
+                }
             }
             if (!showInput) operation.error?.let { SettingsFooter(it.displayText()) }
         }
         item(key = "new-server") {
-            BellButton(
-                add,
-                {
+            SettingsGroup(groupColor) {
+                SettingsTextActionRow(
+                    title = add,
+                    showTopSeparator = false,
+                    enabled = !operation.running,
+                ) {
                     address = TextFieldValue()
                     username = ""
                     password = ""
                     operation.clearError()
                     showInput = true
-                },
-                Modifier.fillMaxWidth(),
-                enabled = !operation.running,
-            )
+                }
+            }
         }
     }
 
