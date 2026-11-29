@@ -1,10 +1,30 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.nav
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -13,20 +33,39 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kyant.shapes.Capsule
-import com.mocharealm.bell.resources.*
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.search
+import com.mocharealm.bell.resources.search_placeholder
+import com.mocharealm.bell.resources.voice_search
 import com.mocharealm.bell.ui.composables.IconTouch
 import com.mocharealm.bell.ui.composables.LocalMusicNavigationCompact
+import com.mocharealm.bell.ui.screen.player.composables.MiniPlayerHeight
+import com.mocharealm.bell.ui.screen.player.composables.MiniPlayerNavigationGap
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.*
+import io.github.neoruaa.glasmio.glass.BottomNavigationContact
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
+import io.github.neoruaa.glasmio.glass.LocalBottomControlContactMemberActive
 import io.github.neoruaa.glasmio.glass.render.Backdrop
-import io.github.neoruaa.glasmio.icons.*
-import io.github.neoruaa.glasmio.ui.*
+import io.github.neoruaa.glasmio.icons.SfIcon
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.ui.CompactBottomControlIconSize
+import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
+import io.github.neoruaa.glasmio.ui.NavigationBarSurfaceHeight
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -89,12 +128,13 @@ internal fun MusicBottomDock(
     val active = remember { { miniActive.value } }
     val miniProgress = miniCompact.value.coerceIn(0f, 1f)
     val browse = landing.value.coerceIn(0f, 1f)
-    // Match the visible vertical gap to the horizontal 8dp gap. The
-    // compact row has a 7dp inset inside its native 62dp allocation.
+    val compactControlInset = (NavigationBarSurfaceHeight - CompactBottomControlSize) / 2
+    // Center the taller mini-player capsule against Glasmio's 44dp compact control.
+    val compactMiniTop = compactControlInset - (MiniPlayerHeight - CompactBottomControlSize) / 2
     val height =
-        118.dp -
-            56.dp * miniProgress -
-            (NavigationBarSurfaceHeight - CompactBottomControlSize) / 2 * browse
+        NavigationBarSurfaceHeight +
+            (MiniPlayerHeight + MiniPlayerNavigationGap) * (1f - miniProgress) -
+            compactControlInset * browse
     var contactSettled by remember { mutableStateOf(false) }
     LaunchedEffect(sourceCompact, landing, focusTransition) {
         snapshotFlow { Triple(sourceCompact.value, landing.value, focusTransition.value) }
@@ -128,7 +168,7 @@ internal fun MusicBottomDock(
 
     // Default compact controls have a native inset on both outer edges. Keep the
     // entire unfocused search row on those same visible edges, not just its circles.
-    val searchOuterInset = (NavigationBarSurfaceHeight - CompactBottomControlSize) / 2 * browse
+    val searchOuterInset = compactControlInset * browse
     BottomNavigationContact(
         backdrop = backdrop,
         joinNearbyControls = true,
@@ -266,21 +306,24 @@ internal fun MusicBottomDock(
                 (rowHeight + ((width - compactLeading - gap) - rowHeight) * browse)
                     .roundToInt()
                     .coerceAtLeast(1)
-            // At rest each 48pt endpoint sits inside a 62pt native control slot.
+            // The compact mini player shares Glasmio's control center and 8dp gap.
             val inset =
-                ((NavigationBarSurfaceHeight + CompactBottomControlSize) / 2 + 8.dp).roundToPx()
+                (compactControlInset + CompactBottomControlSize + MiniPlayerNavigationGap).roundToPx()
             val miniInset = (inset * miniProgress).roundToInt()
             val mini =
                 measurables[0].measure(
-                    Constraints.fixed((width - miniInset * 2).coerceAtLeast(1), 48.dp.roundToPx())
+                    Constraints.fixed(
+                        (width - miniInset * 2).coerceAtLeast(1),
+                        MiniPlayerHeight.roundToPx(),
+                    )
                 )
             val navigation =
                 measurables[1].measure(Constraints.fixed(fullNavigationWidth, rowHeight))
             val trailing = measurables[2].measure(Constraints.fixed(trailingWidth, rowHeight))
             layout(width, constraints.maxHeight) {
-                mini.place(miniInset, (7.dp.toPx() * miniProgress).roundToInt())
-                // Glasmio adds a 7dp compact inset inside its 62dp host. Remove
-                // that inset here so the visible 48dp leading circle and the field
+                mini.place(miniInset, (compactMiniTop.toPx() * miniProgress).roundToInt())
+                // Glasmio adds a centered compact inset inside its navigation host. Remove
+                // that inset here so the visible controls and the field
                 // share the same outer gutter and retain their 8dp gap.
                 val leadingInset =
                     (((NavigationBarSurfaceHeight - CompactBottomControlSize) / 2).toPx() *

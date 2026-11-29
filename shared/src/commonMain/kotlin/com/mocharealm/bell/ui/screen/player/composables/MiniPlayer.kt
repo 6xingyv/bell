@@ -1,26 +1,39 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.player.composables
 
-import androidx.compose.animation.*
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.*
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.copy
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.style.*
-import androidx.compose.ui.unit.*
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.lyrics
+import com.mocharealm.bell.resources.more
+import com.mocharealm.bell.resources.next_track
+import com.mocharealm.bell.resources.pause
+import com.mocharealm.bell.resources.play
+import com.mocharealm.bell.resources.playback_queue
+import com.mocharealm.bell.resources.previous_track
+import com.mocharealm.bell.resources.repeat_all
+import com.mocharealm.bell.resources.repeat_one
+import com.mocharealm.bell.resources.shuffle
 import com.mocharealm.bell.ui.composables.IconTouch
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.LocalMusicNavigationCompact
@@ -28,19 +41,24 @@ import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicGlass
 import com.mocharealm.bell.ui.composables.MusicMenu
+import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.composables.MusicMenuStyle
-import com.mocharealm.bell.ui.composables.rememberMusicSharer
-import com.mocharealm.bell.ui.composables.songMenu
 import com.mocharealm.bell.ui.nav.LocalPlayerMotion
+import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.player.PlayerPanel
+import com.mocharealm.bell.ui.screen.player.PlayerState
+import com.mocharealm.bell.ui.screen.player.PlayerViewModel
 import com.mocharealm.bell.ui.utils.LocalMusicOffline
-import com.mocharealm.bell.ui.utils.rememberMenuStrings
 import org.jetbrains.compose.resources.stringResource
+
+internal val MiniPlayerHeight = 48.dp
+internal val MiniPlayerNavigationGap = 8.dp
 
 @Composable
 internal fun MusicMiniPlayer(
-    model: BellStore,
-    state: BellState,
+    state: PlayerState,
+    viewModel: PlayerViewModel,
+    trackMenu: (Item) -> List<MusicMenuAction>,
     modifier: Modifier = Modifier,
     transitionContent: Modifier = Modifier,
     tabletMode: Boolean = false,
@@ -61,12 +79,10 @@ internal fun MusicMiniPlayer(
     val dark = LocalMusicDark.current
     val color = if (dark) Color.White else Color.Black
     val activeColor = MusicAccent
-    val menuStrings = rememberMenuStrings()
-    val share = rememberMusicSharer()
     val motion = LocalPlayerMotion.current
     val reportVisualBounds = remember(motion) { motion?.let { it::updateMiniGlassVisualBounds } }
     MusicGlass(
-        modifier.fillMaxWidth().height(48.dp).onSizeChanged { motion?.miniGlassSize = it },
+        modifier.fillMaxWidth().height(MiniPlayerHeight).onSizeChanged { motion?.miniGlassSize = it },
         24.dp,
         open,
         reportVisualBounds,
@@ -82,7 +98,7 @@ internal fun MusicMiniPlayer(
                 IconTouch(
                     "shuffle",
                     text_shuffle,
-                    { model.accept(BellIntent.Shuffle) },
+                    { viewModel.accept(PlayerIntent.Shuffle) },
                     if (state.shuffle) activeColor else color,
                     18.dp,
                     32.dp,
@@ -90,7 +106,7 @@ internal fun MusicMiniPlayer(
                 IconTouch(
                     "backward",
                     text_previous_track,
-                    { model.accept(BellIntent.Previous) },
+                    { viewModel.accept(PlayerIntent.Previous) },
                     color,
                     19.dp,
                     32.dp,
@@ -99,8 +115,10 @@ internal fun MusicMiniPlayer(
                     if (state.current == null || state.audio.paused) "play" else "pause",
                     if (state.audio.paused) text_play else text_pause,
                     {
-                        if (state.current == null) model.accept(BellIntent.Play(state.songs))
-                        else model.accept(BellIntent.Toggle)
+                        viewModel.accept(
+                            if (state.current == null) PlayerIntent.Play(state.songs)
+                            else PlayerIntent.Toggle
+                        )
                     },
                     color,
                     21.dp,
@@ -109,7 +127,7 @@ internal fun MusicMiniPlayer(
                 IconTouch(
                     "forward",
                     text_next_track,
-                    { model.accept(BellIntent.Next()) },
+                    { viewModel.accept(PlayerIntent.Next()) },
                     if (state.current == null) color.copy(alpha = .45f) else color,
                     20.dp,
                     32.dp,
@@ -117,7 +135,7 @@ internal fun MusicMiniPlayer(
                 IconTouch(
                     if (state.repeatOne) "repeatOne" else "repeat",
                     if (state.repeatOne) text_repeat_one else text_repeat_all,
-                    { model.accept(BellIntent.Repeat) },
+                    { viewModel.accept(PlayerIntent.Repeat) },
                     if (state.repeat) activeColor else color,
                     18.dp,
                     32.dp,
@@ -125,39 +143,34 @@ internal fun MusicMiniPlayer(
                 Spacer(Modifier.width(6.dp))
             }
             Crossfade(
-                state.current?.let { model.artwork(it) },
+                state.current?.let {
+                    viewModel.loadArtwork(it, 500, LocalMusicOffline.current)
+                },
                 Modifier.size(30.dp),
                 animationSpec = tween(100),
             ) { cover ->
                 val coverItem = remember(cover) { state.current }
                 MusicArtwork(
-                    model,
-                    state,
+                    state.artwork,
                     coverItem,
                     Modifier.fillMaxSize(),
+                    viewModel::loadArtwork,
                     5.dp,
                     sharedKey = coverItem?.let { "playing:${it.id}" },
                 )
             }
             Spacer(Modifier.width(8.dp))
-            MusicMiniMetadata(model, state, color, Modifier.weight(1f).fillMaxHeight())
+            MusicMiniMetadata(viewModel, state, color, Modifier.weight(1f).fillMaxHeight())
             if (tabletMode) {
-                if (state.current != null)
+                state.current?.let { item ->
                     MusicMenu(
-                        songMenu(
-                            menuStrings,
-                            model,
-                            state,
-                            state.current!!,
-                            share,
-                            leavePlayer = open,
-                            offlineOnly = LocalMusicOffline.current,
-                        ),
+                        trackMenu(item),
                         Modifier.size(32.dp),
                         MusicMenuStyle.Plain,
                         anchorLabel = text_more,
                         anchorIconSize = 18.dp,
                     )
+                }
                 IconTouch(
                     "lyrics.fill",
                     text_lyrics,
@@ -179,8 +192,10 @@ internal fun MusicMiniPlayer(
                     if (state.current == null || state.audio.paused) "play" else "pause",
                     if (state.audio.paused) text_play else text_pause,
                     {
-                        if (state.current == null) model.accept(BellIntent.Play(state.songs))
-                        else model.accept(BellIntent.Toggle)
+                        viewModel.accept(
+                            if (state.current == null) PlayerIntent.Play(state.songs)
+                            else PlayerIntent.Toggle
+                        )
                     },
                     color,
                     20.dp,
@@ -189,7 +204,7 @@ internal fun MusicMiniPlayer(
                 IconTouch(
                     "forward",
                     text_next_track,
-                    { model.accept(BellIntent.Next()) },
+                    { viewModel.accept(PlayerIntent.Next()) },
                     if (state.current == null) color.copy(alpha = .45f) else color,
                     25.dp,
                     36.dp,
