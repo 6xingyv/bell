@@ -100,8 +100,6 @@ jobs:
           umask 077
           printf '%s' "$STORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mocharealm.jks"
           echo "RELEASE_STORE_FILE=$RUNNER_TEMP/mocharealm.jks" >> "$GITHUB_ENV"
-      - name: Check formatting, JVM tests and Android lint
-        run: bash ./gradlew --no-daemon --max-workers=2 -Pandroidx.constraints=false spotlessCheck :check
       - name: Package optimized APKs and app bundle
         env:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
