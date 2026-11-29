@@ -25,23 +25,19 @@ internal data class MusicLyricsTypography(
 )
 
 @Composable
-internal fun rememberMusicLyricsTypography(preferences: Map<String, String>): MusicLyricsTypography {
+internal fun rememberMusicLyricsTypography(
+    preferences: Map<String, String>
+): MusicLyricsTypography {
     val base = LocalTextStyle.current
     val family = MaterialTheme.typography.bodyLarge.fontFamily
     val contentSize =
-        preferences["lyrics.content.size"]
-            ?.toIntOrNull()
-            ?.coerceIn(12, 48)
+        preferences["lyrics.content.size"]?.toIntOrNull()?.coerceIn(12, 48)
             ?: DefaultLyricsContentSize
     val translationSize =
-        preferences["lyrics.translation.size"]
-            ?.toIntOrNull()
-            ?.coerceIn(12, 48)
+        preferences["lyrics.translation.size"]?.toIntOrNull()?.coerceIn(12, 48)
             ?: DefaultLyricsTranslationSize
     val pronunciationSize =
-        preferences["lyrics.pronunciation.size"]
-            ?.toIntOrNull()
-            ?.coerceIn(12, 48)
+        preferences["lyrics.pronunciation.size"]?.toIntOrNull()?.coerceIn(12, 48)
             ?: DefaultLyricsPronunciationSize
     val contentWeight = lyricWeight(preferences["lyrics.content.weight"])
     val translationWeight = lyricWeight(preferences["lyrics.translation.weight"])

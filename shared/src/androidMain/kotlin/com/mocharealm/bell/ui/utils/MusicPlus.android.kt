@@ -19,10 +19,7 @@ internal actual fun rememberMusicPlusPaint(): Paint {
     return remember(effect) {
         Paint().apply {
             blendMode = BlendMode.Plus
-            if (
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
-                    effect == "vibrant"
-            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && effect == "vibrant")
                 applyPerceptualPlusXfermode(nativePaint)
         }
     }

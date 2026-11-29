@@ -11,20 +11,26 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
+import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
+import com.mocharealm.accompanist.lyrics.ui.composable.list.rememberLyricsLazyListState
+import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
+import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsAnchor
+import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsFade
 import com.mocharealm.bell.domain.repository.LocalStorageUsage
 import com.mocharealm.bell.resources.*
 import com.mocharealm.bell.ui.BellState
 import com.mocharealm.bell.ui.BellStore
+import com.mocharealm.bell.ui.composables.AmbientArtwork
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.LocalMusicGroupedPage
-import com.mocharealm.bell.ui.composables.AmbientArtwork
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.composables.MusicText
@@ -37,12 +43,6 @@ import com.mocharealm.bell.ui.screen.player.composables.DefaultLyricsPronunciati
 import com.mocharealm.bell.ui.screen.player.composables.DefaultLyricsTranslationSize
 import com.mocharealm.bell.ui.screen.player.composables.rememberMusicLyricsTypography
 import com.mocharealm.bell.ui.utils.musicPlus
-import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
-import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
-import com.mocharealm.accompanist.lyrics.ui.composable.list.rememberLyricsLazyListState
-import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
-import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsAnchor
-import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsFade
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.painterResource
@@ -97,9 +97,7 @@ internal fun SettingsScreen(
                         languageCode = null,
                         scriptCode = null,
                         value =
-                            preferences[
-                                Routes.settingsPreferenceKey(route).orEmpty()
-                            ] ?: "system",
+                            preferences[Routes.settingsPreferenceKey(route).orEmpty()] ?: "system",
                         displayLocaleTag = displayLocaleTag,
                         groupColor = groupColor,
                         dark = dark,
@@ -260,7 +258,9 @@ internal fun settingsRouteTitle(
     route: String,
     displayLocaleTag: String = "system",
 ): String? {
-    settingsLocalePickerTitle(route, displayLocaleTag)?.let { return it }
+    settingsLocalePickerTitle(route, displayLocaleTag)?.let {
+        return it
+    }
     Routes.settingsPreferenceKey(route)?.let { key ->
         when (key) {
             "lyrics.style" -> return stringResource(Res.string.settings_lyrics_style)
@@ -279,14 +279,15 @@ internal fun settingsRouteTitle(
 internal fun settingsLocalePickerTitle(route: String, displayLocaleTag: String): String? {
     val picker = Routes.settingsLocalePickerRoute(route) ?: return null
     val language =
-        availableLocaleLanguages(displayLocaleTag)
-            .firstOrNull { it.code.equals(picker.language, ignoreCase = true) }
-            ?: return null
+        availableLocaleLanguages(displayLocaleTag).firstOrNull {
+            it.code.equals(picker.language, ignoreCase = true)
+        } ?: return null
     return if (picker.script == null) language.name.localized
-    else language.scripts.firstOrNull { it.code.equals(picker.script, ignoreCase = true) }
+    else
+        language.scripts
+            .firstOrNull { it.code.equals(picker.script, ignoreCase = true) }
             ?.name
-            ?.localized
-        ?: language.name.localized
+            ?.localized ?: language.name.localized
 }
 
 private data class SettingsPreferenceDefinition(
@@ -452,8 +453,7 @@ private fun LocalePickerSettings(
     val script = language?.scripts?.firstOrNull { it.code.equals(scriptCode, ignoreCase = true) }
     val title =
         when {
-            languageCode == null && isBellLanguage ->
-                stringResource(Res.string.settings_language)
+            languageCode == null && isBellLanguage -> stringResource(Res.string.settings_language)
             languageCode == null -> stringResource(Res.string.settings_translation_language)
             scriptCode == null -> language?.name?.localized.orEmpty()
             else -> script?.name?.localized.orEmpty()
@@ -586,8 +586,7 @@ private fun localeTagParts(tag: String): LocaleTagParts {
     val script = parts.drop(1).firstOrNull { it.length == 4 && it.all(Char::isLetter) }
     val region =
         parts.drop(1).firstOrNull {
-            (it.length == 2 && it.all(Char::isLetter)) ||
-                (it.length == 3 && it.all(Char::isDigit))
+            (it.length == 2 && it.all(Char::isLetter)) || (it.length == 3 && it.all(Char::isDigit))
         }
     return LocaleTagParts(language, script?.replaceFirstChar(Char::uppercase), region?.uppercase())
 }
@@ -754,7 +753,10 @@ private fun LyricsTypographySection(
                     LyricsSizeStepper(
                         dark,
                         decrease = {
-                            setPreference("$keyPrefix.size", (size - 1).coerceAtLeast(12).toString())
+                            setPreference(
+                                "$keyPrefix.size",
+                                (size - 1).coerceAtLeast(12).toString(),
+                            )
                         },
                         increase = {
                             setPreference("$keyPrefix.size", (size + 1).coerceAtMost(48).toString())
@@ -805,7 +807,8 @@ private fun LyricsSizeStepper(
             MusicIcon("minus", if (dark) Color.White else Color.Black, 17.dp)
         }
         Spacer(
-            Modifier.width(.5.dp).height(20.dp)
+            Modifier.width(.5.dp)
+                .height(20.dp)
                 .background(if (dark) Color(0xFF48484A) else Color(0xFFC7C7CC))
         )
         Box(
@@ -2069,8 +2072,7 @@ private fun SettingsLocaleChoiceRow(
     val system = stringResource(Res.string.settings_system)
     val selectedLabel =
         remember(value, displayLocaleTag, system) {
-            if (value == "system") system
-            else localeDisplayName(value, displayLocaleTag).localized
+            if (value == "system") system else localeDisplayName(value, displayLocaleTag).localized
         }
     val navigation = LocalSettingsNavigation.current
     SettingsListRow(

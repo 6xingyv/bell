@@ -21,13 +21,13 @@ import androidx.compose.ui.unit.*
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.*
 import com.mocharealm.bell.ui.composables.AmbientArtwork
-import com.mocharealm.bell.ui.composables.BellBackHandler
 import com.mocharealm.bell.ui.composables.BellAppLocale
+import com.mocharealm.bell.ui.composables.BellBackHandler
 import com.mocharealm.bell.ui.composables.BellTheme
 import com.mocharealm.bell.ui.composables.LocalMusicArtworkColors
 import com.mocharealm.bell.ui.composables.LocalMusicDark
-import com.mocharealm.bell.ui.composables.LocalMusicPlusEffect
 import com.mocharealm.bell.ui.composables.LocalMusicDownloadProgress
+import com.mocharealm.bell.ui.composables.LocalMusicPlusEffect
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicHeader
 import com.mocharealm.bell.ui.composables.MusicHeaderAction
@@ -36,9 +36,9 @@ import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.composables.MusicMenuSource
 import com.mocharealm.bell.ui.composables.MusicQueueNotice
 import com.mocharealm.bell.ui.composables.MusicSystemBars
-import com.mocharealm.bell.ui.composables.isVibrantPlusSupported
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.collectionMenu
+import com.mocharealm.bell.ui.composables.isVibrantPlusSupported
 import com.mocharealm.bell.ui.composables.musicShape
 import com.mocharealm.bell.ui.composables.rememberMusicSharer
 import com.mocharealm.bell.ui.composables.songMenu
@@ -106,8 +106,7 @@ fun BellApp(model: BellStore) {
     val initialRoute =
         if (preferences["general.firstScreen"] == "home") Routes.Home else Routes.Library
     val plusEffect =
-        if (isVibrantPlusSupported() && preferences["player.plusEffect"] == "vibrant")
-            "vibrant"
+        if (isVibrantPlusSupported() && preferences["player.plusEffect"] == "vibrant") "vibrant"
         else "plus"
 
     BellAppLocale(appLanguage) {
@@ -131,8 +130,7 @@ private fun BellAppContent(
     val displayLocaleTag = preferences["general.language"] ?: "system"
 
     val routeTitles =
-        (
-            listOf(
+        (listOf(
                 Routes.Home,
                 Routes.Library,
                 Routes.Search,
@@ -172,7 +170,10 @@ private fun BellAppContent(
                     Routes.settingsPreference(Routes.SettingsGeneral, "general.animatedArtWifi"),
                     Routes.settingsPreference(Routes.SettingsNowPlaying, "player.plusEffect"),
                     Routes.settingsPreference(Routes.SettingsNowPlaying, "lyrics.style"),
-                    Routes.settingsPreference(Routes.SettingsNowPlaying, "lyrics.translationLanguage"),
+                    Routes.settingsPreference(
+                        Routes.SettingsNowPlaying,
+                        "lyrics.translationLanguage",
+                    ),
                     Routes.settingsPreference(Routes.SettingsNowPlaying, "lyrics.phonetics"),
                     Routes.settingsInfo(Routes.SettingsAccount, "quick-connect"),
                     Routes.settingsInfo(Routes.SettingsAccount, "devices"),
@@ -184,8 +185,8 @@ private fun BellAppContent(
                     Routes.settingsInfo(Routes.SettingsAudio, "decoder"),
                     Routes.settingsInfo(Routes.SettingsAudio, "spatial-audio"),
                     Routes.settingsInfo(Routes.SettingsAudio, "output"),
-                )
-        ).associateWith { routeTitle(it, displayLocaleTag) }
+                ))
+            .associateWith { routeTitle(it, displayLocaleTag) }
 
     val menuStrings = rememberMenuStrings()
 
@@ -286,782 +287,753 @@ private fun BellAppContent(
     }
     val share = rememberMusicSharer()
     MusicSystemBars(
-            playerMotion.pastMidpoint ||
-                creditsDark ||
-                Routes.isFavoriteSongs(pageKey) ||
-                (state.album != null && state.album?.type != "MusicArtist")
-        )
-        when {
-            state.session == null -> LoginScreen(state, model)
-            else ->
-                Box {
-                    CompositionLocalProvider(
-                        LocalMusicArtworkColors provides artworkColors,
-                        LocalMusicDownloadProgress provides downloadProgress,
-                        LocalMusicPlayerBackdropHost provides playerBackdrop,
-                        LocalArtworkNavigation provides artworkNavigation,
-                        LocalPlayerMotion provides playerMotion,
-                    ) {
-                        MusicMenuSource {
-                            BoxWithConstraints(
-                                Modifier.fillMaxSize().onGloballyPositioned {
-                                    playerMotion.screenBounds = it.boundsInRoot()
-                                }
+        playerMotion.pastMidpoint ||
+            creditsDark ||
+            Routes.isFavoriteSongs(pageKey) ||
+            (state.album != null && state.album?.type != "MusicArtist")
+    )
+    when {
+        state.session == null -> LoginScreen(state, model)
+        else ->
+            Box {
+                CompositionLocalProvider(
+                    LocalMusicArtworkColors provides artworkColors,
+                    LocalMusicDownloadProgress provides downloadProgress,
+                    LocalMusicPlayerBackdropHost provides playerBackdrop,
+                    LocalArtworkNavigation provides artworkNavigation,
+                    LocalPlayerMotion provides playerMotion,
+                ) {
+                    MusicMenuSource {
+                        BoxWithConstraints(
+                            Modifier.fillMaxSize().onGloballyPositioned {
+                                playerMotion.screenBounds = it.boundsInRoot()
+                            }
+                        ) {
+                            val tabletMode = maxWidth >= 600.dp
+                            val heightPx = with(LocalDensity.current) { maxHeight.toPx() }
+                            val velocityThreshold = with(LocalDensity.current) { 700.dp.toPx() }
+                            Box(
+                                Modifier.fillMaxSize()
+                                    .drawWithContent {
+                                        // The full player is opaque. Keep navigation state and
+                                        // layout,
+                                        // but do not replay its images and glass behind every
+                                        // lyric frame.
+                                        if (playerMotion.progress < 1f) drawContent()
+                                    }
+                                    .graphicsLayer {
+                                        val scale = 1f - .1f * playerMotion.progress
+                                        scaleX = scale
+                                        scaleY = scale
+                                        shape = playerPanelShape(1f, windowCorners)
+                                        clip = playerMotion.visible
+                                    }
+                                    .onGloballyPositioned {
+                                        playerMotion.navigationCoordinates = it
+                                    }
                             ) {
-                                val tabletMode = maxWidth >= 600.dp
-                                val heightPx = with(LocalDensity.current) { maxHeight.toPx() }
-                                val velocityThreshold = with(LocalDensity.current) { 700.dp.toPx() }
-                                Box(
-                                    Modifier.fillMaxSize()
-                                        .drawWithContent {
-                                            // The full player is opaque. Keep navigation state and
-                                            // layout,
-                                            // but do not replay its images and glass behind every
-                                            // lyric frame.
-                                            if (playerMotion.progress < 1f) drawContent()
-                                        }
-                                        .graphicsLayer {
-                                            val scale = 1f - .1f * playerMotion.progress
-                                            scaleX = scale
-                                            scaleY = scale
-                                            shape = playerPanelShape(1f, windowCorners)
-                                            clip = playerMotion.visible
-                                        }
-                                        .onGloballyPositioned {
-                                            playerMotion.navigationCoordinates = it
-                                        }
-                                ) {
-                                    MusicNavigationHost(
-                                        route = pageKey,
-                                        selectedTab = tab,
-                                        model = model,
-                                        header = { key ->
-                                            val rawSnapshot = pageSnapshots[key] ?: state
-                                            val offline =
-                                                Routes.isDownloaded(key) ||
-                                                    rawSnapshot.albumOffline &&
-                                                        key.startsWith("album:")
-                                            val snapshot =
-                                                if (offline) downloadedState(rawSnapshot)
-                                                else rawSnapshot
-                                            val credit =
-                                                snapshot.creditsItem.takeIf {
-                                                    key.startsWith("credits:")
-                                                }
-                                            val album =
-                                                snapshot.album.takeIf { key.startsWith("album:") }
-                                            val tracks =
-                                                when {
-                                                    Routes.isFavoriteSongs(key) ->
-                                                        snapshot.songs.filter {
-                                                            it.userData.favorite
-                                                        }
-                                                    key.startsWith(Routes.ArtistPrefix) ->
-                                                        snapshot.songs.filter {
-                                                            key.removePrefix(Routes.ArtistPrefix) in
-                                                                it.artists
-                                                        }
-                                                    else -> snapshot.songs
-                                                }
-                                            val menu =
-                                                collectionMenus[key]
-                                                    ?: if (key == Routes.Library)
-                                                        listOf(
-                                                            MusicMenuAction(
-                                                                editPins,
-                                                                "pin",
-                                                                enabled = state.pins.isNotEmpty(),
-                                                            ) {
-                                                                libraryEditing.editPins(
-                                                                    state.pins.map { it.id }
-                                                                )
-                                                            },
-                                                            MusicMenuAction(
-                                                                editSections,
-                                                                "checklist",
-                                                            ) {
-                                                                libraryEditing.editSections(
-                                                                    state.librarySections
-                                                                )
-                                                            },
-                                                        )
-                                                    else if (
-                                                        key == Routes.Songs ||
-                                                            key == Routes.DownloadedSongs ||
-                                                            Routes.isFavoriteSongs(key) ||
-                                                            key.startsWith(Routes.ArtistPrefix)
-                                                    )
-                                                        listOf(
-                                                            MusicMenuAction(text_play_all, "play") {
-                                                                model.accept(
-                                                                    BellIntent.Play(tracks)
-                                                                )
-                                                            },
-                                                            MusicMenuAction(
-                                                                text_shuffle,
-                                                                "shuffle",
-                                                            ) {
-                                                                model.accept(
-                                                                    BellIntent.Play(
-                                                                        tracks.shuffled()
-                                                                    )
-                                                                )
-                                                            },
-                                                        )
-                                                    else
-                                                        listOf(
-                                                            MusicMenuAction(
-                                                                text_refresh_library,
-                                                                "repeat",
-                                                            ) {
-                                                                model.accept(
-                                                                    if (offline)
-                                                                        BellIntent.RefreshOffline
-                                                                    else BellIntent.Refresh()
-                                                                )
-                                                            },
-                                                            MusicMenuAction(text_songs, "songs") {
-                                                                navigate(
-                                                                    if (offline)
-                                                                        Routes.DownloadedSongs
-                                                                    else Routes.Songs
-                                                                )
-                                                            },
-                                                            MusicMenuAction(
-                                                                text_account,
-                                                                "artist",
-                                                            ) {
-                                                                navigate(Routes.Settings)
-                                                            },
-                                                        )
-                                            MusicHeader(
-                                                title =
-                                                    credit?.name
-                                                        ?: album?.let {
-                                                            if (it.type == "Mix")
-                                                                formatBellString(mixTitle, it.name)
-                                                            else it.name
-                                                        }
-                                                        ?: if (
-                                                            key.removePrefix(Routes.ArtistPrefix) ==
-                                                                Routes.Settings
+                                MusicNavigationHost(
+                                    route = pageKey,
+                                    selectedTab = tab,
+                                    model = model,
+                                    header = { key ->
+                                        val rawSnapshot = pageSnapshots[key] ?: state
+                                        val offline =
+                                            Routes.isDownloaded(key) ||
+                                                rawSnapshot.albumOffline && key.startsWith("album:")
+                                        val snapshot =
+                                            if (offline) downloadedState(rawSnapshot)
+                                            else rawSnapshot
+                                        val credit =
+                                            snapshot.creditsItem.takeIf {
+                                                key.startsWith("credits:")
+                                            }
+                                        val album =
+                                            snapshot.album.takeIf { key.startsWith("album:") }
+                                        val tracks =
+                                            when {
+                                                Routes.isFavoriteSongs(key) ->
+                                                    snapshot.songs.filter {
+                                                        it.userData.favorite
+                                                    }
+                                                key.startsWith(Routes.ArtistPrefix) ->
+                                                    snapshot.songs.filter {
+                                                        key.removePrefix(Routes.ArtistPrefix) in
+                                                            it.artists
+                                                    }
+                                                else -> snapshot.songs
+                                            }
+                                        val menu =
+                                            collectionMenus[key]
+                                                ?: if (key == Routes.Library)
+                                                    listOf(
+                                                        MusicMenuAction(
+                                                            editPins,
+                                                            "pin",
+                                                            enabled = state.pins.isNotEmpty(),
                                                         ) {
-                                                            text_settings
-                                                        } else {
-                                                            val route =
-                                                                key.removePrefix(
-                                                                    Routes.ArtistPrefix
-                                                                )
-                                                            routeTitles[route]
-                                                                ?: settingsLocalePickerTitle(
-                                                                    route,
-                                                                    displayLocaleTag,
-                                                                )
-                                                                ?: route
-                                                        },
-                                                root =
-                                                    key in
-                                                        listOf(
-                                                            Routes.Home,
-                                                            Routes.Library,
-                                                            Routes.Search,
-                                                        ),
-                                                dark =
-                                                    creditsDark ||
-                                                        Routes.isFavoriteSongs(key) ||
-                                                        (album != null &&
-                                                            album.type != "MusicArtist"),
-                                                largeTitle =
-                                                    album == null &&
-                                                        credit == null &&
-                                                        !Routes.isFavoriteSongs(key),
-                                                actions =
-                                                    if (credit != null)
-                                                        listOf(
-                                                            MusicHeaderAction(
-                                                                "more",
-                                                                "ellipsis",
-                                                                text_more,
-                                                                menu =
-                                                                    songMenu(
-                                                                            menuStrings,
-                                                                            model,
-                                                                            snapshot,
-                                                                            credit,
-                                                                            share,
-                                                                        )
-                                                                        .filterNot {
-                                                                            it.title ==
-                                                                                menuStrings[
-                                                                                    Res.string
-                                                                                        .show_credits]
-                                                                        },
+                                                            libraryEditing.editPins(
+                                                                state.pins.map { it.id }
                                                             )
-                                                        )
-                                                    else if (album?.type == "MusicArtist")
-                                                        listOf(
-                                                            MusicHeaderAction(
-                                                                "favorite",
-                                                                if (album.userData.favorite)
-                                                                    "star.fill"
-                                                                else "star",
-                                                                text_favorite_artist,
-                                                                {
-                                                                    model.accept(
-                                                                        BellIntent.Favorite(album)
-                                                                    )
-                                                                },
-                                                            ),
-                                                            MusicHeaderAction(
-                                                                "more",
-                                                                "ellipsis",
-                                                                text_more,
-                                                                menu =
-                                                                    listOf(
-                                                                        MusicMenuAction(
-                                                                            text_create_station,
-                                                                            "radio",
-                                                                        ) {
-                                                                            model.accept(
-                                                                                BellIntent.Station(
-                                                                                    album
-                                                                                )
-                                                                            )
-                                                                        },
-                                                                        MusicMenuAction(
-                                                                            text_share_artist,
-                                                                            "share",
-                                                                        ) {
-                                                                            share(
-                                                                                "${state.session?.server}/web/#/details?id=${album.id}"
-                                                                            )
-                                                                        },
-                                                                        MusicMenuAction(
-                                                                            text_suggest_less,
-                                                                            "dislike",
-                                                                        ) {
-                                                                            model.accept(
-                                                                                BellIntent
-                                                                                    .SuggestLess(
-                                                                                        album
-                                                                                    )
-                                                                            )
-                                                                        },
-                                                                    ),
-                                                            ),
-                                                        )
-                                                    else if (album != null)
-                                                        listOf(
-                                                            MusicHeaderAction(
-                                                                "share",
-                                                                "share",
-                                                                text_share,
-                                                                {
-                                                                    share(
-                                                                        "${state.session?.server}/web/#/details?id=${album.id}"
-                                                                    )
-                                                                },
-                                                            ),
-                                                            MusicHeaderAction(
-                                                                "more",
-                                                                "ellipsis",
-                                                                text_more,
-                                                                menu =
-                                                                    collectionMenu(
+                                                        },
+                                                        MusicMenuAction(
+                                                            editSections,
+                                                            "checklist",
+                                                        ) {
+                                                            libraryEditing.editSections(
+                                                                state.librarySections
+                                                            )
+                                                        },
+                                                    )
+                                                else if (
+                                                    key == Routes.Songs ||
+                                                        key == Routes.DownloadedSongs ||
+                                                        Routes.isFavoriteSongs(key) ||
+                                                        key.startsWith(Routes.ArtistPrefix)
+                                                )
+                                                    listOf(
+                                                        MusicMenuAction(text_play_all, "play") {
+                                                            model.accept(BellIntent.Play(tracks))
+                                                        },
+                                                        MusicMenuAction(
+                                                            text_shuffle,
+                                                            "shuffle",
+                                                        ) {
+                                                            model.accept(
+                                                                BellIntent.Play(tracks.shuffled())
+                                                            )
+                                                        },
+                                                    )
+                                                else
+                                                    listOf(
+                                                        MusicMenuAction(
+                                                            text_refresh_library,
+                                                            "repeat",
+                                                        ) {
+                                                            model.accept(
+                                                                if (offline)
+                                                                    BellIntent.RefreshOffline
+                                                                else BellIntent.Refresh()
+                                                            )
+                                                        },
+                                                        MusicMenuAction(text_songs, "songs") {
+                                                            navigate(
+                                                                if (offline) Routes.DownloadedSongs
+                                                                else Routes.Songs
+                                                            )
+                                                        },
+                                                        MusicMenuAction(
+                                                            text_account,
+                                                            "artist",
+                                                        ) {
+                                                            navigate(Routes.Settings)
+                                                        },
+                                                    )
+                                        MusicHeader(
+                                            title =
+                                                credit?.name
+                                                    ?: album?.let {
+                                                        if (it.type == "Mix")
+                                                            formatBellString(mixTitle, it.name)
+                                                        else it.name
+                                                    }
+                                                    ?: if (
+                                                        key.removePrefix(Routes.ArtistPrefix) ==
+                                                            Routes.Settings
+                                                    ) {
+                                                        text_settings
+                                                    } else {
+                                                        val route =
+                                                            key.removePrefix(Routes.ArtistPrefix)
+                                                        routeTitles[route]
+                                                            ?: settingsLocalePickerTitle(
+                                                                route,
+                                                                displayLocaleTag,
+                                                            )
+                                                            ?: route
+                                                    },
+                                            root =
+                                                key in
+                                                    listOf(
+                                                        Routes.Home,
+                                                        Routes.Library,
+                                                        Routes.Search,
+                                                    ),
+                                            dark =
+                                                creditsDark ||
+                                                    Routes.isFavoriteSongs(key) ||
+                                                    (album != null && album.type != "MusicArtist"),
+                                            largeTitle =
+                                                album == null &&
+                                                    credit == null &&
+                                                    !Routes.isFavoriteSongs(key),
+                                            actions =
+                                                if (credit != null)
+                                                    listOf(
+                                                        MusicHeaderAction(
+                                                            "more",
+                                                            "ellipsis",
+                                                            text_more,
+                                                            menu =
+                                                                songMenu(
                                                                         menuStrings,
                                                                         model,
-                                                                        state,
-                                                                        album,
-                                                                        snapshot.albumSongs,
+                                                                        snapshot,
+                                                                        credit,
                                                                         share,
-                                                                    ),
-                                                            ),
+                                                                    )
+                                                                    .filterNot {
+                                                                        it.title ==
+                                                                            menuStrings[
+                                                                                Res.string
+                                                                                    .show_credits]
+                                                                    },
                                                         )
-                                                    else if (
-                                                        key == Routes.Artists ||
-                                                            key == Routes.DownloadedArtists
                                                     )
-                                                        listOf(
-                                                            MusicHeaderAction(
-                                                                "sort",
-                                                                "sort",
-                                                                text_sort,
-                                                                menu =
-                                                                    listOf(
-                                                                        MusicMenuAction(
-                                                                            text_name_ascending,
-                                                                            if (
-                                                                                !state
-                                                                                    .artistDescending
-                                                                            )
-                                                                                "check"
-                                                                            else "sort",
-                                                                        ) {
-                                                                            model.accept(
-                                                                                BellIntent
-                                                                                    .ArtistSort(
-                                                                                        false
-                                                                                    )
-                                                                            )
-                                                                        },
-                                                                        MusicMenuAction(
-                                                                            text_name_descending,
-                                                                            if (
-                                                                                state
-                                                                                    .artistDescending
-                                                                            )
-                                                                                "check"
-                                                                            else "sort",
-                                                                        ) {
-                                                                            model.accept(
-                                                                                BellIntent
-                                                                                    .ArtistSort(
-                                                                                        true
-                                                                                    )
-                                                                            )
-                                                                        },
-                                                                    ),
-                                                            )
-                                                        )
-                                                    else if (
-                                                        key == Routes.Library &&
-                                                            libraryEditing.mode != null
-                                                    )
-                                                        listOf(
-                                                            MusicHeaderAction(
-                                                                "done",
-                                                                "checkmark",
-                                                                doneEditing,
-                                                                {
-                                                                    libraryEditing.finish(model)
-                                                                },
-                                                            )
-                                                        )
-                                                    else if (
-                                                        Routes.settingsPreferenceKey(key) ==
-                                                            "lyrics.style"
-                                                    )
-                                                        listOf(
-                                                            MusicHeaderAction(
-                                                                "reset-lyrics-style",
-                                                                "arrow.counterclockwise",
-                                                                text_reset,
-                                                                { model.resetLyricsStyle() },
-                                                            )
-                                                        )
-                                                    else if (
-                                                        key == Routes.Settings ||
-                                                            key.startsWith("route:settings/")
-                                                    )
-                                                        emptyList()
-                                                    else
-                                                        listOfNotNull(
-                                                            if (key == Routes.Playlists)
-                                                                MusicHeaderAction(
-                                                                    "add",
-                                                                    "plus",
-                                                                    text_create_playlist,
-                                                                    {
+                                                else if (album?.type == "MusicArtist")
+                                                    listOf(
+                                                        MusicHeaderAction(
+                                                            "favorite",
+                                                            if (album.userData.favorite) "star.fill"
+                                                            else "star",
+                                                            text_favorite_artist,
+                                                            {
+                                                                model.accept(
+                                                                    BellIntent.Favorite(album)
+                                                                )
+                                                            },
+                                                        ),
+                                                        MusicHeaderAction(
+                                                            "more",
+                                                            "ellipsis",
+                                                            text_more,
+                                                            menu =
+                                                                listOf(
+                                                                    MusicMenuAction(
+                                                                        text_create_station,
+                                                                        "radio",
+                                                                    ) {
                                                                         model.accept(
-                                                                            BellIntent.Dialog(
-                                                                                LibraryDialog
-                                                                                    .CreatePlaylist()
+                                                                            BellIntent.Station(
+                                                                                album
                                                                             )
                                                                         )
                                                                     },
-                                                                )
-                                                            else null,
-                                                            if (
-                                                                key !in
-                                                                    listOf(
-                                                                        Routes.Home,
-                                                                        Routes.Search,
-                                                                    )
-                                                            )
-                                                                MusicHeaderAction(
-                                                                    "more",
-                                                                    "ellipsis",
-                                                                    text_more,
-                                                                    menu = menu,
-                                                                )
-                                                            else null,
-                                                            if (
-                                                                key in
-                                                                    listOf(
-                                                                        Routes.Library,
-                                                                        Routes.Home,
-                                                                        Routes.Search,
-                                                                    )
-                                                            )
-                                                                MusicHeaderAction(
-                                                                    "account",
-                                                                    "artist",
-                                                                    text_account,
-                                                                    { navigate(Routes.Settings) },
-                                                                    group = "account",
-                                                                    avatarUrl =
-                                                                        state.session?.let {
-                                                                            model.repository.avatar(
-                                                                                it,
-                                                                                state.userImageTag,
+                                                                    MusicMenuAction(
+                                                                        text_share_artist,
+                                                                        "share",
+                                                                    ) {
+                                                                        share(
+                                                                            "${state.session?.server}/web/#/details?id=${album.id}"
+                                                                        )
+                                                                    },
+                                                                    MusicMenuAction(
+                                                                        text_suggest_less,
+                                                                        "dislike",
+                                                                    ) {
+                                                                        model.accept(
+                                                                            BellIntent.SuggestLess(
+                                                                                album
                                                                             )
-                                                                        },
-                                                                    avatarInitial =
-                                                                        state.session
-                                                                            ?.user
-                                                                            ?.name
-                                                                            ?.take(1)
-                                                                            .orEmpty(),
-                                                                )
-                                                            else null,
+                                                                        )
+                                                                    },
+                                                                ),
                                                         ),
-                                            )
-                                        },
-                                        onBack = { key ->
-                                            if (key.startsWith("credits:")) {
-                                                pageSnapshots[key]?.creditsItem?.let {
-                                                    model.accept(BellIntent.Credits(it))
-                                                }
-                                            } else if (key.startsWith("album:")) {
-                                                pageSnapshots[key]?.album?.let {
-                                                    model.accept(
-                                                        BellIntent.OpenAlbum(
-                                                            it,
-                                                            pageSnapshots[key]?.albumOffline ==
-                                                                true,
-                                                        )
                                                     )
-                                                }
-                                            } else navigate(key)
-                                        },
-                                        onTab = {
-                                            model.accept(BellIntent.CloseCredits)
-                                            navigator.accept(NavigationIntent.SelectTab(it))
-                                            model.accept(BellIntent.CloseAlbum)
-                                        },
-                                        onSearch = { navigate(Routes.Search) },
-                                        background = { key ->
-                                            val snapshot = pageSnapshots[key] ?: state
-                                            CompositionLocalProvider(
-                                                LocalMusicOffline provides snapshot.albumOffline
-                                            ) {
-                                                if (key.startsWith("credits:"))
-                                                    Box(
-                                                        Modifier.fillMaxSize()
-                                                            .background(
-                                                                if (creditsDark) Color.Black
-                                                                else Color(0xFFF2F2F7)
-                                                            )
-                                                    )
-                                                else if (Routes.isFavoriteSongs(key))
-                                                    Box(
-                                                        Modifier.fillMaxSize()
-                                                            .background(FavoriteSongsBackground)
+                                                else if (album != null)
+                                                    listOf(
+                                                        MusicHeaderAction(
+                                                            "share",
+                                                            "share",
+                                                            text_share,
+                                                            {
+                                                                share(
+                                                                    "${state.session?.server}/web/#/details?id=${album.id}"
+                                                                )
+                                                            },
+                                                        ),
+                                                        MusicHeaderAction(
+                                                            "more",
+                                                            "ellipsis",
+                                                            text_more,
+                                                            menu =
+                                                                collectionMenu(
+                                                                    menuStrings,
+                                                                    model,
+                                                                    state,
+                                                                    album,
+                                                                    snapshot.albumSongs,
+                                                                    share,
+                                                                ),
+                                                        ),
                                                     )
                                                 else if (
-                                                    key.startsWith("album:") &&
-                                                        snapshot.album != null &&
-                                                        snapshot.album.type != "MusicArtist"
+                                                    key == Routes.Artists ||
+                                                        key == Routes.DownloadedArtists
                                                 )
-                                                    AmbientArtwork(model, snapshot, snapshot.album)
-                                                else
-                                                    Box(
-                                                        Modifier.fillMaxSize()
-                                                            .background(
-                                                                if (creditsDark) Color.Black
-                                                                else Color.White
-                                                            )
+                                                    listOf(
+                                                        MusicHeaderAction(
+                                                            "sort",
+                                                            "sort",
+                                                            text_sort,
+                                                            menu =
+                                                                listOf(
+                                                                    MusicMenuAction(
+                                                                        text_name_ascending,
+                                                                        if (!state.artistDescending)
+                                                                            "check"
+                                                                        else "sort",
+                                                                    ) {
+                                                                        model.accept(
+                                                                            BellIntent.ArtistSort(
+                                                                                false
+                                                                            )
+                                                                        )
+                                                                    },
+                                                                    MusicMenuAction(
+                                                                        text_name_descending,
+                                                                        if (state.artistDescending)
+                                                                            "check"
+                                                                        else "sort",
+                                                                    ) {
+                                                                        model.accept(
+                                                                            BellIntent.ArtistSort(
+                                                                                true
+                                                                            )
+                                                                        )
+                                                                    },
+                                                                ),
+                                                        )
                                                     )
-                                            }
-                                        },
-                                        miniPlayer = {
-                                            CompositionLocalProvider(
-                                                LocalPlayerArtworkRole provides
-                                                    PlayerArtworkRole.Mini
-                                            ) {
-                                                MusicMiniPlayer(
-                                                    model,
-                                                    state,
-                                                    Modifier.onGloballyPositioned(
-                                                            playerMotion::updateMiniBounds
-                                                        )
-                                                        .recordPlayerSurface(
-                                                            miniLayer,
-                                                            recordWhenHidden = {
-                                                                playerMotion
-                                                                    .showMiniTransitionContent
+                                                else if (
+                                                    key == Routes.Library &&
+                                                        libraryEditing.mode != null
+                                                )
+                                                    listOf(
+                                                        MusicHeaderAction(
+                                                            "done",
+                                                            "checkmark",
+                                                            doneEditing,
+                                                            {
+                                                                libraryEditing.finish(model)
                                                             },
-                                                        ) {
-                                                            playerMotion.progress == 0f
-                                                        }
-                                                        .then(
-                                                            if (state.current != null)
-                                                                Modifier.playerDrag(
-                                                                    playerMotion,
-                                                                    heightPx,
-                                                                    velocityThreshold,
-                                                                )
-                                                            else Modifier
-                                                        ),
-                                                    transitionContent =
-                                                        Modifier.recordMiniPlayerContent(
-                                                            miniContentLayer
-                                                        ),
-                                                    tabletMode = tabletMode,
-                                                    onPanel = { panel ->
-                                                        playerViewModel.accept(
-                                                            PlayerIntent.SelectPanel(panel)
                                                         )
+                                                    )
+                                                else if (
+                                                    Routes.settingsPreferenceKey(key) ==
+                                                        "lyrics.style"
+                                                )
+                                                    listOf(
+                                                        MusicHeaderAction(
+                                                            "reset-lyrics-style",
+                                                            "arrow.counterclockwise",
+                                                            text_reset,
+                                                            { model.resetLyricsStyle() },
+                                                        )
+                                                    )
+                                                else if (
+                                                    key == Routes.Settings ||
+                                                        key.startsWith("route:settings/")
+                                                )
+                                                    emptyList()
+                                                else
+                                                    listOfNotNull(
+                                                        if (key == Routes.Playlists)
+                                                            MusicHeaderAction(
+                                                                "add",
+                                                                "plus",
+                                                                text_create_playlist,
+                                                                {
+                                                                    model.accept(
+                                                                        BellIntent.Dialog(
+                                                                            LibraryDialog
+                                                                                .CreatePlaylist()
+                                                                        )
+                                                                    )
+                                                                },
+                                                            )
+                                                        else null,
+                                                        if (
+                                                            key !in
+                                                                listOf(
+                                                                    Routes.Home,
+                                                                    Routes.Search,
+                                                                )
+                                                        )
+                                                            MusicHeaderAction(
+                                                                "more",
+                                                                "ellipsis",
+                                                                text_more,
+                                                                menu = menu,
+                                                            )
+                                                        else null,
+                                                        if (
+                                                            key in
+                                                                listOf(
+                                                                    Routes.Library,
+                                                                    Routes.Home,
+                                                                    Routes.Search,
+                                                                )
+                                                        )
+                                                            MusicHeaderAction(
+                                                                "account",
+                                                                "artist",
+                                                                text_account,
+                                                                { navigate(Routes.Settings) },
+                                                                group = "account",
+                                                                avatarUrl =
+                                                                    state.session?.let {
+                                                                        model.repository.avatar(
+                                                                            it,
+                                                                            state.userImageTag,
+                                                                        )
+                                                                    },
+                                                                avatarInitial =
+                                                                    state.session
+                                                                        ?.user
+                                                                        ?.name
+                                                                        ?.take(1)
+                                                                        .orEmpty(),
+                                                            )
+                                                        else null,
+                                                    ),
+                                        )
+                                    },
+                                    onBack = { key ->
+                                        if (key.startsWith("credits:")) {
+                                            pageSnapshots[key]?.creditsItem?.let {
+                                                model.accept(BellIntent.Credits(it))
+                                            }
+                                        } else if (key.startsWith("album:")) {
+                                            pageSnapshots[key]?.album?.let {
+                                                model.accept(
+                                                    BellIntent.OpenAlbum(
+                                                        it,
+                                                        pageSnapshots[key]?.albumOffline == true,
+                                                    )
+                                                )
+                                            }
+                                        } else navigate(key)
+                                    },
+                                    onTab = {
+                                        model.accept(BellIntent.CloseCredits)
+                                        navigator.accept(NavigationIntent.SelectTab(it))
+                                        model.accept(BellIntent.CloseAlbum)
+                                    },
+                                    onSearch = { navigate(Routes.Search) },
+                                    background = { key ->
+                                        val snapshot = pageSnapshots[key] ?: state
+                                        CompositionLocalProvider(
+                                            LocalMusicOffline provides snapshot.albumOffline
+                                        ) {
+                                            if (key.startsWith("credits:"))
+                                                Box(
+                                                    Modifier.fillMaxSize()
+                                                        .background(
+                                                            if (creditsDark) Color.Black
+                                                            else Color(0xFFF2F2F7)
+                                                        )
+                                                )
+                                            else if (Routes.isFavoriteSongs(key))
+                                                Box(
+                                                    Modifier.fillMaxSize()
+                                                        .background(FavoriteSongsBackground)
+                                                )
+                                            else if (
+                                                key.startsWith("album:") &&
+                                                    snapshot.album != null &&
+                                                    snapshot.album.type != "MusicArtist"
+                                            )
+                                                AmbientArtwork(model, snapshot, snapshot.album)
+                                            else
+                                                Box(
+                                                    Modifier.fillMaxSize()
+                                                        .background(
+                                                            if (creditsDark) Color.Black
+                                                            else Color.White
+                                                        )
+                                                )
+                                        }
+                                    },
+                                    miniPlayer = {
+                                        CompositionLocalProvider(
+                                            LocalPlayerArtworkRole provides PlayerArtworkRole.Mini
+                                        ) {
+                                            MusicMiniPlayer(
+                                                model,
+                                                state,
+                                                Modifier.onGloballyPositioned(
+                                                        playerMotion::updateMiniBounds
+                                                    )
+                                                    .recordPlayerSurface(
+                                                        miniLayer,
+                                                        recordWhenHidden = {
+                                                            playerMotion.showMiniTransitionContent
+                                                        },
+                                                    ) {
+                                                        playerMotion.progress == 0f
+                                                    }
+                                                    .then(
+                                                        if (state.current != null)
+                                                            Modifier.playerDrag(
+                                                                playerMotion,
+                                                                heightPx,
+                                                                velocityThreshold,
+                                                            )
+                                                        else Modifier
+                                                    ),
+                                                transitionContent =
+                                                    Modifier.recordMiniPlayerContent(
+                                                        miniContentLayer
+                                                    ),
+                                                tabletMode = tabletMode,
+                                                onPanel = { panel ->
+                                                    playerViewModel.accept(
+                                                        PlayerIntent.SelectPanel(panel)
+                                                    )
+                                                    playerViewModel.accept(
+                                                        PlayerIntent.RevealControls
+                                                    )
+                                                    playerMotion.settle(true)
+                                                },
+                                            ) {
+                                                if (state.current != null) playerMotion.settle(true)
+                                            }
+                                        }
+                                    },
+                                    content = { key ->
+                                        val rawPageState =
+                                            if (key == pageKey) state
+                                            else pageSnapshots[key] ?: state
+                                        val offline =
+                                            Routes.isDownloaded(key) ||
+                                                key.startsWith("album:") &&
+                                                    rawPageState.albumOffline
+                                        val pageState =
+                                            if (offline) downloadedState(rawPageState)
+                                            else rawPageState
+                                        val pageRoute = if (key.startsWith("album:")) route else key
+                                        CompositionLocalProvider(
+                                            LocalMusicOffline provides offline,
+                                            LocalMusicDark provides
+                                                (creditsDark ||
+                                                    Routes.isFavoriteSongs(key) ||
+                                                    (key.startsWith("album:") &&
+                                                        pageState.album?.type != "MusicArtist")),
+                                        ) {
+                                            when {
+                                                key.startsWith("credits:") ->
+                                                    CreditsScreen(model, pageState) {
+                                                        if (
+                                                            playerViewModel.presentation.value
+                                                                .panel != PlayerPanel.Lyrics
+                                                        )
+                                                            playerViewModel.accept(
+                                                                PlayerIntent.SelectPanel(
+                                                                    PlayerPanel.Lyrics
+                                                                )
+                                                            )
                                                         playerViewModel.accept(
                                                             PlayerIntent.RevealControls
                                                         )
                                                         playerMotion.settle(true)
-                                                    },
-                                                ) {
-                                                    if (state.current != null)
-                                                        playerMotion.settle(true)
-                                                }
-                                            }
-                                        },
-                                        content = { key ->
-                                            val rawPageState =
-                                                if (key == pageKey) state
-                                                else pageSnapshots[key] ?: state
-                                            val offline =
-                                                Routes.isDownloaded(key) ||
-                                                    key.startsWith("album:") &&
-                                                        rawPageState.albumOffline
-                                            val pageState =
-                                                if (offline) downloadedState(rawPageState)
-                                                else rawPageState
-                                            val pageRoute =
-                                                if (key.startsWith("album:")) route else key
-                                            CompositionLocalProvider(
-                                                LocalMusicOffline provides offline,
-                                                LocalMusicDark provides
-                                                    (creditsDark ||
-                                                        Routes.isFavoriteSongs(key) ||
-                                                        (key.startsWith("album:") &&
-                                                            pageState.album?.type !=
-                                                                "MusicArtist")),
-                                            ) {
-                                                when {
-                                                    key.startsWith("credits:") ->
-                                                        CreditsScreen(model, pageState) {
-                                                            if (
-                                                                playerViewModel.presentation.value
-                                                                    .panel != PlayerPanel.Lyrics
-                                                            )
-                                                                playerViewModel.accept(
-                                                                    PlayerIntent.SelectPanel(
-                                                                        PlayerPanel.Lyrics
-                                                                    )
-                                                                )
-                                                            playerViewModel.accept(
-                                                                PlayerIntent.RevealControls
-                                                            )
-                                                            playerMotion.settle(true)
-                                                        }
-                                                    key.startsWith("album:") &&
-                                                        pageState.album?.type == "MusicArtist" ->
-                                                        ArtistScreen(model, pageState)
-                                                    key.startsWith("album:") &&
-                                                        pageState.album != null ->
-                                                        AlbumScreen(
-                                                            model,
-                                                            pageState,
-                                                            { model.accept(BellIntent.CloseAlbum) },
-                                                        )
-                                                    Routes.isFavoriteSongs(key) ->
-                                                        AlbumScreen(
-                                                            model,
-                                                            pageState,
-                                                            {
-                                                                navigate(
-                                                                    if (offline)
-                                                                        Routes.DownloadedPlaylists
-                                                                    else Routes.Playlists
-                                                                )
-                                                            },
-                                                            favoriteSongs = true,
-                                                        )
-                                                    pageRoute == Routes.Library ->
-                                                        LibraryScreen(
-                                                            model,
-                                                            pageState,
-                                                            albums,
-                                                            ::navigate,
-                                                            editing = libraryEditing,
-                                                        )
-                                                    pageRoute == Routes.Downloaded ->
-                                                        DownloadedScreen(
-                                                            model,
-                                                            rawPageState,
-                                                            ::navigate,
-                                                        )
-                                                    pageRoute == Routes.Albums ||
-                                                        pageRoute == Routes.DownloadedAlbums ->
-                                                        AlbumsScreen(
-                                                            model,
-                                                            pageState,
-                                                            if (offline) pageState.albums
-                                                            else albums,
-                                                            { navigate(Routes.Library) },
-                                                            collections.getValue(pageRoute),
-                                                        )
-                                                    pageRoute == Routes.Playlists ||
-                                                        pageRoute == Routes.DownloadedPlaylists ->
-                                                        PlaylistsScreen(
-                                                            model,
-                                                            pageState,
-                                                            {
-                                                                navigate(
-                                                                    if (offline) Routes.Downloaded
-                                                                    else Routes.Library
-                                                                )
-                                                            },
-                                                            collections.getValue(pageRoute),
-                                                            {
-                                                                navigate(
-                                                                    if (offline)
-                                                                        Routes.downloaded(it)
-                                                                    else it
-                                                                )
-                                                            },
-                                                        )
-                                                    pageRoute == Routes.Artists ||
-                                                        pageRoute == Routes.DownloadedArtists ->
-                                                        ArtistsScreen(model, pageState)
-                                                    pageRoute == Routes.Search ->
-                                                        SearchScreen(model, pageState)
-                                                    pageRoute == Routes.Settings ||
-                                                        pageRoute.startsWith("route:settings/") ->
-                                                        SettingsScreen(
-                                                            model,
-                                                            pageState,
-                                                            pageRoute,
-                                                            ::navigate,
-                                                        )
-                                                    pageRoute == Routes.Home ||
-                                                        pageRoute == Routes.Recent ->
-                                                        HomeScreen(
-                                                            model,
-                                                            pageState,
-                                                            albums,
-                                                            routeTitle(pageRoute, displayLocaleTag),
-                                                            ::navigate,
-                                                        )
-                                                    else -> {
-                                                        val songs =
-                                                            when {
-                                                                pageRoute.startsWith(
-                                                                    Routes.ArtistPrefix
-                                                                ) ->
-                                                                    pageState.songs.filter {
-                                                                        pageRoute.removePrefix(
-                                                                            Routes.ArtistPrefix
-                                                                        ) in it.artists
-                                                                    }
-                                                                else -> pageState.songs
-                                                            }
-                                                        SongsScreen(
-                                                            model,
-                                                            pageState,
-                                                            collections[pageRoute]?.sorted(songs)
-                                                                ?: songs,
-                                                            routeTitle(
-                                                                pageRoute.removePrefix(
-                                                                    Routes.ArtistPrefix
-                                                                ),
-                                                                displayLocaleTag,
-                                                            ),
-                                                            null,
-                                                        )
                                                     }
+                                                key.startsWith("album:") &&
+                                                    pageState.album?.type == "MusicArtist" ->
+                                                    ArtistScreen(model, pageState)
+                                                key.startsWith("album:") &&
+                                                    pageState.album != null ->
+                                                    AlbumScreen(
+                                                        model,
+                                                        pageState,
+                                                        { model.accept(BellIntent.CloseAlbum) },
+                                                    )
+                                                Routes.isFavoriteSongs(key) ->
+                                                    AlbumScreen(
+                                                        model,
+                                                        pageState,
+                                                        {
+                                                            navigate(
+                                                                if (offline)
+                                                                    Routes.DownloadedPlaylists
+                                                                else Routes.Playlists
+                                                            )
+                                                        },
+                                                        favoriteSongs = true,
+                                                    )
+                                                pageRoute == Routes.Library ->
+                                                    LibraryScreen(
+                                                        model,
+                                                        pageState,
+                                                        albums,
+                                                        ::navigate,
+                                                        editing = libraryEditing,
+                                                    )
+                                                pageRoute == Routes.Downloaded ->
+                                                    DownloadedScreen(
+                                                        model,
+                                                        rawPageState,
+                                                        ::navigate,
+                                                    )
+                                                pageRoute == Routes.Albums ||
+                                                    pageRoute == Routes.DownloadedAlbums ->
+                                                    AlbumsScreen(
+                                                        model,
+                                                        pageState,
+                                                        if (offline) pageState.albums else albums,
+                                                        { navigate(Routes.Library) },
+                                                        collections.getValue(pageRoute),
+                                                    )
+                                                pageRoute == Routes.Playlists ||
+                                                    pageRoute == Routes.DownloadedPlaylists ->
+                                                    PlaylistsScreen(
+                                                        model,
+                                                        pageState,
+                                                        {
+                                                            navigate(
+                                                                if (offline) Routes.Downloaded
+                                                                else Routes.Library
+                                                            )
+                                                        },
+                                                        collections.getValue(pageRoute),
+                                                        {
+                                                            navigate(
+                                                                if (offline) Routes.downloaded(it)
+                                                                else it
+                                                            )
+                                                        },
+                                                    )
+                                                pageRoute == Routes.Artists ||
+                                                    pageRoute == Routes.DownloadedArtists ->
+                                                    ArtistsScreen(model, pageState)
+                                                pageRoute == Routes.Search ->
+                                                    SearchScreen(model, pageState)
+                                                pageRoute == Routes.Settings ||
+                                                    pageRoute.startsWith("route:settings/") ->
+                                                    SettingsScreen(
+                                                        model,
+                                                        pageState,
+                                                        pageRoute,
+                                                        ::navigate,
+                                                    )
+                                                pageRoute == Routes.Home ||
+                                                    pageRoute == Routes.Recent ->
+                                                    HomeScreen(
+                                                        model,
+                                                        pageState,
+                                                        albums,
+                                                        routeTitle(pageRoute, displayLocaleTag),
+                                                        ::navigate,
+                                                    )
+                                                else -> {
+                                                    val songs =
+                                                        when {
+                                                            pageRoute.startsWith(
+                                                                Routes.ArtistPrefix
+                                                            ) ->
+                                                                pageState.songs.filter {
+                                                                    pageRoute.removePrefix(
+                                                                        Routes.ArtistPrefix
+                                                                    ) in it.artists
+                                                                }
+                                                            else -> pageState.songs
+                                                        }
+                                                    SongsScreen(
+                                                        model,
+                                                        pageState,
+                                                        collections[pageRoute]?.sorted(songs)
+                                                            ?: songs,
+                                                        routeTitle(
+                                                            pageRoute.removePrefix(
+                                                                Routes.ArtistPrefix
+                                                            ),
+                                                            displayLocaleTag,
+                                                        ),
+                                                        null,
+                                                    )
                                                 }
                                             }
-                                        },
-                                    )
-                                }
-                                if (playerMotion.visible && state.current != null) {
-                                    CompositionLocalProvider(
-                                        LocalPlayerArtworkRole provides PlayerArtworkRole.Expanded
-                                    ) {
-                                        Box(
-                                            Modifier.fillMaxSize().recordPlayerSurface(
-                                                playerLayer
-                                            ) {
-                                                playerMotion.progress == 1f
-                                            }
-                                        ) {
-                                            PlayerScreen(
-                                                model,
-                                                state,
-                                                { playerMotion.settle(false) },
-                                                playerViewModel,
-                                                Modifier.playerDrag(
-                                                    playerMotion,
-                                                    heightPx,
-                                                    velocityThreshold,
-                                                ),
-                                            )
                                         }
-                                    }
-                                    MusicPlayerSurface(
-                                        playerMotion,
-                                        miniContentLayer,
-                                        playerLayer,
-                                        windowCorners,
-                                    )
-                                    MusicPlayingArtworkOverlay(
-                                        state.session,
-                                        state.current?.id,
-                                        playerMotion,
-                                    )
-                                }
-                                BellBackHandler(
-                                    pageKey == Routes.Library && libraryEditing.mode != null
-                                ) {
-                                    libraryEditing.finish(model)
-                                }
-                                BellBackHandler(playerMotion.visible) {
-                                    playerMotion.settle(false)
-                                }
+                                    },
+                                )
+                            }
+                            if (playerMotion.visible && state.current != null) {
                                 CompositionLocalProvider(
-                                    LocalMusicDark provides playerMotion.pastMidpoint
+                                    LocalPlayerArtworkRole provides PlayerArtworkRole.Expanded
                                 ) {
-                                    MusicLibraryDialog(model, state)
-                                }
-                                MusicQueueNotice(
-                                    model,
-                                    Modifier.align(Alignment.BottomCenter)
-                                        .navigationBarsPadding()
-                                        .padding(bottom = 190.dp),
-                                )
-                                if (
-                                    state.error != null &&
-                                        !Routes.isDownloaded(route) &&
-                                        !state.albumOffline
-                                )
                                     Box(
-                                        Modifier.align(Alignment.TopCenter)
-                                            .statusBarsPadding()
-                                            .padding(20.dp)
-                                            .clip(musicShape(12.dp))
-                                            .background(Color(0xFFFFE8EC))
-                                            .clickable { model.accept(BellIntent.ClearError) }
-                                            .padding(12.dp)
+                                        Modifier.fillMaxSize().recordPlayerSurface(playerLayer) {
+                                            playerMotion.progress == 1f
+                                        }
                                     ) {
-                                        MusicText(
-                                            state.error?.displayText().orEmpty(),
-                                            14,
-                                            MusicAccent,
-                                            lines = 3,
+                                        PlayerScreen(
+                                            model,
+                                            state,
+                                            { playerMotion.settle(false) },
+                                            playerViewModel,
+                                            Modifier.playerDrag(
+                                                playerMotion,
+                                                heightPx,
+                                                velocityThreshold,
+                                            ),
                                         )
                                     }
+                                }
+                                MusicPlayerSurface(
+                                    playerMotion,
+                                    miniContentLayer,
+                                    playerLayer,
+                                    windowCorners,
+                                )
+                                MusicPlayingArtworkOverlay(
+                                    state.session,
+                                    state.current?.id,
+                                    playerMotion,
+                                )
                             }
+                            BellBackHandler(
+                                pageKey == Routes.Library && libraryEditing.mode != null
+                            ) {
+                                libraryEditing.finish(model)
+                            }
+                            BellBackHandler(playerMotion.visible) {
+                                playerMotion.settle(false)
+                            }
+                            CompositionLocalProvider(
+                                LocalMusicDark provides playerMotion.pastMidpoint
+                            ) {
+                                MusicLibraryDialog(model, state)
+                            }
+                            MusicQueueNotice(
+                                model,
+                                Modifier.align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 190.dp),
+                            )
+                            if (
+                                state.error != null &&
+                                    !Routes.isDownloaded(route) &&
+                                    !state.albumOffline
+                            )
+                                Box(
+                                    Modifier.align(Alignment.TopCenter)
+                                        .statusBarsPadding()
+                                        .padding(20.dp)
+                                        .clip(musicShape(12.dp))
+                                        .background(Color(0xFFFFE8EC))
+                                        .clickable { model.accept(BellIntent.ClearError) }
+                                        .padding(12.dp)
+                                ) {
+                                    MusicText(
+                                        state.error?.displayText().orEmpty(),
+                                        14,
+                                        MusicAccent,
+                                        lines = 3,
+                                    )
+                                }
                         }
                     }
                 }
-        }
+            }
+    }
 }

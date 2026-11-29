@@ -86,8 +86,8 @@ import com.mocharealm.bell.ui.utils.musicPlus
 import com.mocharealm.bell.ui.utils.needsMusicPhonetics
 import com.mocharealm.bell.ui.utils.rememberMenuStrings
 import com.mocharealm.bell.ui.utils.rememberMusicPhoneticProvider
-import com.mocharealm.bell.ui.utils.shouldShowAutomaticMusicPhonetics
 import com.mocharealm.bell.ui.utils.rememberPlaybackPosition
+import com.mocharealm.bell.ui.utils.shouldShowAutomaticMusicPhonetics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -105,8 +105,7 @@ internal fun PlayerScreen(
     val clientPreferences by model.clientPreferences.collectAsState()
     val plusEffectEnabled = true
     val showTranslation = clientPreferences["lyrics.showTranslation"] != "false"
-    val showPronunciationPreference =
-        clientPreferences["lyrics.showPronunciation"] != "false"
+    val showPronunciationPreference = clientPreferences["lyrics.showPronunciation"] != "false"
     val dynamicBackgroundEnabled = clientPreferences["player.dynamicBackground"] != "false"
     val audioReactiveBackground = clientPreferences["player.audioReactiveBackground"] == "true"
 
@@ -220,8 +219,7 @@ internal fun PlayerScreen(
     val appLanguageTag =
         when (configuredLanguage) {
             "system" -> systemLanguage
-            "zh" ->
-                if (deviceRegion in setOf("HK", "MO", "TW")) "zh-$deviceRegion" else "zh-CN"
+            "zh" -> if (deviceRegion in setOf("HK", "MO", "TW")) "zh-$deviceRegion" else "zh-CN"
             else -> configuredLanguage
         }
     val phoneticsPreference = clientPreferences["lyrics.phonetics"] ?: "automatic"
@@ -271,8 +269,8 @@ internal fun PlayerScreen(
                                         phoneticProvider
                                             .getPhonetic(row.first, lyricsLanguageTag)
                                             .takeIf {
-                                            it.isMusicPhoneticCaption()
-                                        }
+                                                it.isMusicPhoneticCaption()
+                                            }
                                     else null
                         }
                     display.copy(timed = timed, phonetics = phonetics)
@@ -358,8 +356,7 @@ internal fun PlayerScreen(
         if (phoneticsAllowed)
             add(
                 MusicMenuAction(
-                    if (showPronunciation) text_hide_pronunciation
-                    else text_show_pronunciation,
+                    if (showPronunciation) text_hide_pronunciation else text_show_pronunciation,
                     "pronunciation",
                     enabled = hasPronunciation,
                 ) {

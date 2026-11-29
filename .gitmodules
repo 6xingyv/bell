@@ -1,0 +1,8 @@
+[submodule "Glasmio"]
+	path = vendor/Glasmio
+	url = https://github.com/6xingyv/Glasmio.git
+	branch = main
+[submodule "foundation-audio"]
+	path = vendor/foundation-audio
+	url = https://github.com/6xingyv/foundation.audio.git
+	branch = bell/zig-audio

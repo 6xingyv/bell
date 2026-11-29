@@ -296,12 +296,10 @@ actual fun MusicNavigationHost(
                         val dockModifier =
                             Modifier.align(Alignment.BottomCenter)
                                 .then(
-                                    if (tabletMode) Modifier.glasmioAdaptiveContent()
-                                    else Modifier
+                                    if (tabletMode) Modifier.glasmioAdaptiveContent() else Modifier
                                 )
                                 .then(
-                                    if (tabletMode)
-                                        Modifier.fillMaxWidth(.8f).widthIn(max = 560.dp)
+                                    if (tabletMode) Modifier.fillMaxWidth(.8f).widthIn(max = 560.dp)
                                     else Modifier.fillMaxWidth()
                                 )
                                 .padding(horizontal = 20.dp)
