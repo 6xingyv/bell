@@ -15,7 +15,7 @@
 
 The music client, for Jellyfin.
 
-## Screenshots
+## 👓 Screenshots
 
 <p>
   <img src="./docs/img/screenshots/home-phone.png" width="185" alt="Music recommendations and recently played albums on Home">
@@ -40,12 +40,17 @@ You are free to use, study, modify, and redistribute the unmodified software, as
 
 ## 🤝 Contributing
 
-### Compose UI source checkout
+Contributions are welcome! Please see our [Contributing Guidelines](./CONTRIBUTING.md).
 
-Bell builds Compose UI and UI Graphics from the AndroidX fork at `vendor/androidx`.
-Glasmio uses the same checkout when built from its directory under `vendor`.
-To prepare a fresh Bell checkout, run these commands from the repository root in
-Bash or Git Bash:
+[![Translation progress](https://locus.mocharealm.com/api/projects/7b4dcb35025a4126/progress.svg)](https://locus.mocharealm.com/p/7b4dcb35025a4126)
+
+Plus, you can help translate this project on [Locus](https://locus.mocharealm.com/p/7b4dcb35025a4126).
+
+If you find this project useful, consider sponsoring its continued development.
+
+## 🧑‍💻 Dev, Build
+
+To build Bell, run these commands after clone the repository:
 
 ```sh
 git submodule update --init vendor/Glasmio vendor/foundation-audio
@@ -61,13 +66,7 @@ export OUT_DIR="$(pwd)/build/androidx"
 ```
 
 Set `ANDROID_HOME` to an installed Android SDK with NDK `27.0.12077973` for
-AndroidX. On Linux and macOS, set `COMPOSE_DESKTOP_GITHUB_BUILD=true` to use that
+AndroidX.
+
+On Linux and macOS, set `COMPOSE_DESKTOP_GITHUB_BUILD=true` to use that
 SDK in place of the AOSP prebuilts checkout.
-
-Contributions are welcome! Please see our [Contributing Guidelines](./CONTRIBUTING.md).
-
-[![Translation progress](https://locus.mocharealm.com/api/projects/7b4dcb35025a4126/progress.svg)](https://locus.mocharealm.com/p/7b4dcb35025a4126)
-
-Plus, you can help translate this project on [Locus](https://locus.mocharealm.com/p/7b4dcb35025a4126).
-
-If you find this project useful, consider sponsoring its continued development.
