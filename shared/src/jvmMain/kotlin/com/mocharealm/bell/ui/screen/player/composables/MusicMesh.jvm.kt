@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.player.composables
 
-import androidx.compose.runtime.*
-import kotlinx.coroutines.*
-import org.jetbrains.skia.*
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.RuntimeShaderBuilder
 
 internal class DesktopMeshAlbum(
     val builder: RuntimeShaderBuilder,

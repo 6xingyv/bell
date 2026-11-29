@@ -2,7 +2,9 @@
 package com.mocharealm.bell
 
 import com.mocharealm.bell.ui.utils.musicColorGlyphRanges
-import kotlin.test.*
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ColorGlyphTest {
     @Test

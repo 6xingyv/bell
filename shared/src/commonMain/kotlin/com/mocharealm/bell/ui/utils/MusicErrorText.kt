@@ -4,7 +4,19 @@ package com.mocharealm.bell.ui.utils
 import androidx.compose.runtime.Composable
 import com.mocharealm.bell.domain.model.MusicError
 import com.mocharealm.bell.domain.model.MusicErrorKind
-import com.mocharealm.bell.resources.*
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.error_connection
+import com.mocharealm.bell.resources.error_delete_forbidden
+import com.mocharealm.bell.resources.error_empty_station
+import com.mocharealm.bell.resources.error_invalid_argument
+import com.mocharealm.bell.resources.error_invalid_server
+import com.mocharealm.bell.resources.error_missing_artist
+import com.mocharealm.bell.resources.error_playlist_name
+import com.mocharealm.bell.resources.error_request
+import com.mocharealm.bell.resources.error_server_scheme
+import com.mocharealm.bell.resources.error_storage_insufficient
+import com.mocharealm.bell.resources.error_timeout
+import com.mocharealm.bell.resources.error_unauthorized
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -21,4 +33,5 @@ fun MusicError.displayText(): String =
         MusicErrorKind.MissingArtist -> stringResource(Res.string.error_missing_artist)
         MusicErrorKind.PlaylistNameRequired -> stringResource(Res.string.error_playlist_name)
         MusicErrorKind.DeleteForbidden -> stringResource(Res.string.error_delete_forbidden)
+        MusicErrorKind.InsufficientStorage -> stringResource(Res.string.error_storage_insufficient)
     }

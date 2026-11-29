@@ -3,23 +3,35 @@ package com.mocharealm.bell
 
 import com.mocharealm.bell.data.network.JellyfinApi
 import com.mocharealm.bell.data.network.configureClient
-import com.mocharealm.bell.domain.model.AudioPlayer
-import com.mocharealm.bell.domain.model.AudioSnapshot
+import com.mocharealm.bell.data.network.repositories
+import com.mocharealm.bell.data.storage.PersistentActiveSessionRepository
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.SessionStore
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellStore
-import io.ktor.client.*
-import io.ktor.client.engine.mock.*
-import io.ktor.http.*
-import kotlin.test.*
-import kotlinx.coroutines.*
+import com.mocharealm.bell.domain.model.defaultMusicError
+import com.mocharealm.bell.domain.usecase.AuthenticateSession
+import com.mocharealm.bell.ui.screen.login.LoginIntent
+import com.mocharealm.bell.ui.screen.login.LoginViewModel
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.headersOf
+import kotlin.test.Test
+import kotlin.test.assertNull
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 
 class SessionRaceTest {
     @Test
-    fun logoutCancelsPendingLoginBeforeItCanRestoreSession() = runTest {
+    fun closingLoginFeatureCancelsPendingAuthenticationBeforeSessionCommit() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val entered = CompletableDeferred<Unit>()
         val response = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
@@ -43,7 +55,7 @@ class SessionRaceTest {
             }
         val store =
             object : SessionStore {
-                var session: Session? = null
+                var session: com.mocharealm.bell.domain.model.Session? = null
                 override val deviceId = "test"
 
                 override fun load() = session
@@ -52,30 +64,31 @@ class SessionRaceTest {
                     this.session = session
                 }
             }
-        val player =
-            object : AudioPlayer {
-                override suspend fun play(url: String, durationMs: Long) {}
-
-                override fun pause(paused: Boolean) {}
-
-                override fun seek(positionMs: Long) {}
-
-                override fun snapshot() = AudioSnapshot()
-
-                override fun stop() {}
-
-                override fun close() {}
-            }
-        val model = BellStore(JellyfinApi(client), store, player, backgroundScope)
-        model.accept(BellIntent.Login("http://localhost", "user", "password"))
-        entered.await()
-        model.accept(BellIntent.Logout)
-        response.complete(Unit)
-        runCurrent()
-        assertTrue(cancelled.isCompleted)
-        assertNull(model.state.value.session)
-        assertNull(store.session)
-        model.close()
-        client.close()
+        val sessions = PersistentActiveSessionRepository(store)
+        val apiRepositories = JellyfinApi(client).repositories()
+        val authenticate = AuthenticateSession(apiRepositories.account, sessions)
+        val login =
+            LoginViewModel(
+                login = { server, user, password ->
+                    authenticate(server, user, password, store.deviceId)
+                },
+                mapError = ::defaultMusicError,
+            )
+        try {
+            login.accept(LoginIntent.Login("http://localhost", "user", "password"))
+            runCurrent()
+            entered.await()
+            login.close()
+            runCurrent()
+            withTimeout(5_000) { cancelled.await() }
+            response.complete(Unit)
+            runCurrent()
+            assertNull(sessions.current.value)
+            assertNull(store.session)
+        } finally {
+            login.close()
+            Dispatchers.resetMain()
+            client.close()
+        }
     }
 }

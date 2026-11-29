@@ -1,28 +1,50 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.nav
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.unit.*
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellStore
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.app_name
+import com.mocharealm.bell.resources.back
+import com.mocharealm.bell.resources.search
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.LocalMusicGroupedPage
 import com.mocharealm.bell.ui.composables.MusicHeader
 import com.mocharealm.bell.ui.composables.MusicText
-import kotlinx.coroutines.*
+import com.mocharealm.bell.ui.screen.search.SearchViewModel
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
 actual fun MusicNavigationHost(
     route: String,
+    backStack: List<String>,
     selectedTab: String,
-    model: BellStore,
+    @Suppress("UNUSED_PARAMETER") searchModel: SearchViewModel,
     header: (String) -> MusicHeader,
     onBack: (String) -> Unit,
     onTab: (String) -> Unit,
@@ -47,7 +69,8 @@ actual fun MusicNavigationHost(
                     TextButton({ onTab(label) }) { Text(routeTitle(label)) }
                 }
                 TextButton(onSearch) { Text(text_search) }
-                if (!header(route).root) TextButton({ onBack(selectedTab) }) { Text(text_back) }
+                if (backStack.size > 1)
+                    TextButton({ onBack(backStack[backStack.lastIndex - 1]) }) { Text(text_back) }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 content(route)

@@ -3,9 +3,9 @@ package com.mocharealm.bell.ui.screen.home
 
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.MusicMix
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellStore
-import com.mocharealm.bell.ui.mvi.ScreenViewModel
+import com.mocharealm.bell.ui.composables.MusicArtworkState
+import com.mocharealm.bell.ui.mvi.FeatureViewModel
+import kotlinx.coroutines.flow.StateFlow
 
 data class HomeState(
     val recommendations: List<Item>,
@@ -15,35 +15,43 @@ data class HomeState(
     val genres: List<Item>,
     val albums: List<Item>,
     val loading: Boolean,
+    val refreshing: Boolean,
+    val artwork: MusicArtworkState = MusicArtworkState(sessionAvailable = false),
 )
 
 sealed interface HomeIntent {
     data class OpenItem(val item: Item, val rememberSearch: Boolean = false) : HomeIntent
 
     data class OpenMix(val mix: MusicMix) : HomeIntent
+
+    data object Refresh : HomeIntent
+
+    data class SetVisible(val visible: Boolean) : HomeIntent
 }
 
-class HomeViewModel(private val store: BellStore) :
-    ScreenViewModel<HomeState, HomeIntent>(
-        store,
-        { s ->
-            HomeState(
-                s.recommendations,
-                s.recentlyPlayed,
-                s.mixes,
-                s.latest,
-                s.genres,
-                s.albums,
-                s.loading,
-            )
-        },
-    ) {
+internal data class HomeActions(
+    val openItem: (Item, Boolean) -> Unit,
+    val openMix: (MusicMix) -> Unit,
+    val refresh: () -> Unit,
+    val loadArtwork: (Item, Int, Boolean) -> String?,
+    val setVisible: (Boolean) -> Unit = {},
+)
+
+class HomeViewModel
+internal constructor(
+    val state: StateFlow<HomeState>,
+    private val actions: HomeActions,
+) : FeatureViewModel<HomeIntent>() {
+
     override fun accept(intent: HomeIntent) {
-        store.accept(
-            when (intent) {
-                is HomeIntent.OpenItem -> BellIntent.OpenItem(intent.item, intent.rememberSearch)
-                is HomeIntent.OpenMix -> BellIntent.OpenMix(intent.mix)
-            }
-        )
+        when (intent) {
+            is HomeIntent.OpenItem -> actions.openItem(intent.item, intent.rememberSearch)
+            is HomeIntent.OpenMix -> actions.openMix(intent.mix)
+            HomeIntent.Refresh -> actions.refresh()
+            is HomeIntent.SetVisible -> actions.setVisible(intent.visible)
+        }
     }
+
+    fun loadArtwork(item: Item, width: Int, offlineOnly: Boolean) =
+        actions.loadArtwork(item, width, offlineOnly)
 }

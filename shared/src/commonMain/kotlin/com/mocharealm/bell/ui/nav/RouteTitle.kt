@@ -2,7 +2,28 @@
 package com.mocharealm.bell.ui.nav
 
 import androidx.compose.runtime.Composable
-import com.mocharealm.bell.resources.*
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.about_bell
+import com.mocharealm.bell.resources.account
+import com.mocharealm.bell.resources.albums
+import com.mocharealm.bell.resources.artists
+import com.mocharealm.bell.resources.downloaded
+import com.mocharealm.bell.resources.favorite_songs
+import com.mocharealm.bell.resources.favorites
+import com.mocharealm.bell.resources.home
+import com.mocharealm.bell.resources.library
+import com.mocharealm.bell.resources.playlists
+import com.mocharealm.bell.resources.recent
+import com.mocharealm.bell.resources.search
+import com.mocharealm.bell.resources.settings
+import com.mocharealm.bell.resources.settings_audio
+import com.mocharealm.bell.resources.settings_data
+import com.mocharealm.bell.resources.settings_feedback
+import com.mocharealm.bell.resources.settings_general
+import com.mocharealm.bell.resources.settings_now_playing
+import com.mocharealm.bell.resources.settings_personal_information
+import com.mocharealm.bell.resources.songs
+import com.mocharealm.bell.resources.sound_check
 import com.mocharealm.bell.ui.screen.settings.settingsRouteTitle
 import org.jetbrains.compose.resources.stringResource
 
@@ -34,6 +55,7 @@ fun routeTitle(route: String, displayLocaleTag: String = "system"): String =
         Routes.SettingsNowPlaying -> stringResource(Res.string.settings_now_playing)
         Routes.SettingsSoundCheck -> stringResource(Res.string.sound_check)
         Routes.SettingsAbout -> stringResource(Res.string.about_bell)
+        Routes.SettingsFeedback -> stringResource(Res.string.settings_feedback)
         Routes.Recent -> stringResource(Res.string.recent)
         else -> settingsRouteTitle(route, displayLocaleTag) ?: route
     }

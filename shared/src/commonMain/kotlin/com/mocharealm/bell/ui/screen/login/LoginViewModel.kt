@@ -2,11 +2,15 @@
 package com.mocharealm.bell.ui.screen.login
 
 import com.mocharealm.bell.domain.model.MusicError
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellStore
-import com.mocharealm.bell.ui.mvi.ScreenViewModel
+import com.mocharealm.bell.ui.mvi.FeatureViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
-data class LoginState(val loading: Boolean, val error: MusicError?)
+data class LoginState(val loading: Boolean = false, val error: MusicError? = null)
 
 data class LoginForm(val server: String = "", val user: String = "", val password: String = "")
 
@@ -22,10 +26,16 @@ sealed interface LoginIntent {
     data class Login(val server: String, val user: String, val password: String) : LoginIntent
 }
 
-class LoginViewModel(private val store: BellStore) :
-    ScreenViewModel<LoginState, LoginIntent>(store, { s -> LoginState(s.loading, s.error) }) {
-    private val formMutable = kotlinx.coroutines.flow.MutableStateFlow(LoginForm())
-    val form: kotlinx.coroutines.flow.StateFlow<LoginForm> = formMutable
+class LoginViewModel(
+    private val login: suspend (String, String, String) -> Unit,
+    private val mapError: (Exception) -> MusicError,
+) : FeatureViewModel<LoginIntent>() {
+    private val formMutable = MutableStateFlow(LoginForm())
+    val form: StateFlow<LoginForm> = formMutable
+    private val stateMutable = MutableStateFlow(LoginState())
+    val state = stateMutable.asStateFlow()
+    private var loginJob: Job? = null
+    private var requestId = 0L
 
     override fun accept(intent: LoginIntent) {
         val current = formMutable.value
@@ -43,18 +53,31 @@ class LoginViewModel(private val store: BellStore) :
                 return
             }
             LoginIntent.Submit -> {
-                store.accept(BellIntent.Login(current.server, current.user, current.password))
+                submit(current.server, current.user, current.password)
                 formMutable.value = current.copy(password = "")
                 return
             }
             else -> Unit
         }
-        store.accept(
-            when (intent) {
-                is LoginIntent.Login ->
-                    BellIntent.Login(intent.server, intent.user, intent.password)
-                else -> return
+        if (intent is LoginIntent.Login) submit(intent.server, intent.user, intent.password)
+    }
+
+    private fun submit(server: String, user: String, password: String) {
+        val request = ++requestId
+        loginJob?.cancel()
+        loginJob = scope.launch {
+            stateMutable.value = LoginState(loading = true)
+            try {
+                login(server, user, password)
+                if (request == requestId) stateMutable.value = LoginState()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (request == requestId) stateMutable.value = LoginState(error = mapError(e))
+            } finally {
+                if (request == requestId)
+                    stateMutable.value = stateMutable.value.copy(loading = false)
             }
-        )
+        }
     }
 }

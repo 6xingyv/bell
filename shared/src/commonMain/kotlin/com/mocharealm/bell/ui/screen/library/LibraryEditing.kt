@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.library
 
-import androidx.compose.runtime.*
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellStore
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.MusicError
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.albums
+import com.mocharealm.bell.resources.artists
+import com.mocharealm.bell.resources.downloaded
+import com.mocharealm.bell.resources.playlists
+import com.mocharealm.bell.resources.songs
+import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.nav.Routes
 import org.jetbrains.compose.resources.StringResource
 
@@ -21,6 +29,23 @@ internal enum class LibrarySection(
 }
 
 internal data class LibrarySectionOption(val section: LibrarySection, val shown: Boolean = true)
+
+data class LibraryScreenState(
+    val pins: List<Item>,
+    val latest: List<Item>,
+    val error: MusicError?,
+    val librarySections: List<String>,
+    val artwork: MusicArtworkState,
+)
+
+internal data class LibraryActions(
+    val editPins: (List<String>, Set<String>) -> Unit,
+    val setSections: (List<String>) -> Unit,
+    val openItem: (Item, Boolean) -> Unit,
+    val loadArtwork: (Item, Int, Boolean) -> String?,
+    val refresh: (Boolean) -> Unit = {},
+    val clearError: () -> Unit = {},
+)
 
 internal fun librarySectionOptions(saved: List<String>): List<LibrarySectionOption> {
     val entries = LibrarySection.entries.associateBy { it.route }
@@ -78,16 +103,14 @@ internal class LibraryEditing {
         return true
     }
 
-    fun finish(model: BellStore) {
+    fun finish(actions: LibraryActions) {
         when (mode) {
-            LibraryEditMode.Pins -> model.accept(BellIntent.EditPins(pinOrder, removedPins))
+            LibraryEditMode.Pins -> actions.editPins(pinOrder, removedPins)
             LibraryEditMode.Sections ->
-                model.accept(
-                    BellIntent.SetLibrarySections(
-                        sections.map {
-                            if (it.shown) it.section.route else "-" + it.section.route
-                        }
-                    )
+                actions.setSections(
+                    sections.map {
+                        if (it.shown) it.section.route else "-" + it.section.route
+                    }
                 )
             null -> Unit
         }

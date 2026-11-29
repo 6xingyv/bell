@@ -1,24 +1,21 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.nav
 
-import androidx.compose.animation.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.*
-import androidx.compose.ui.platform.*
-import androidx.compose.ui.unit.*
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.scene.Scene
 import com.mocharealm.bell.ui.composables.MusicMenuAction
-import io.github.neoruaa.glasmio.core.*
-import io.github.neoruaa.glasmio.glass.*
-import io.github.neoruaa.glasmio.icons.*
-import io.github.neoruaa.glasmio.scaffold.*
-import io.github.neoruaa.glasmio.scaffold.navigation.*
-import io.github.neoruaa.glasmio.ui.*
+import io.github.neoruaa.glasmio.glass.GlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderScrollState
 
 internal val rootPages = setOf(Routes.Home, Routes.Library, Routes.Search)
 

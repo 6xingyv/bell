@@ -1,23 +1,29 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.login
 
-import androidx.compose.animation.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.semantics.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.password
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.*
-import androidx.compose.ui.unit.*
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.app_name
+import com.mocharealm.bell.resources.connect_library
+import com.mocharealm.bell.resources.connecting
+import com.mocharealm.bell.resources.login_subtitle
+import com.mocharealm.bell.resources.password
+import com.mocharealm.bell.resources.server_address
+import com.mocharealm.bell.resources.username
 import com.mocharealm.bell.ui.composables.BellButton
 import com.mocharealm.bell.ui.composables.BellField
 import com.mocharealm.bell.ui.composables.BellFormSurface
@@ -25,12 +31,11 @@ import com.mocharealm.bell.ui.composables.BellGroup
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.referenceTopInset
-import com.mocharealm.bell.ui.mvi.rememberScreenViewModel
 import com.mocharealm.bell.ui.utils.displayText
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun LoginScreen(state: BellState, model: BellStore) {
+internal fun LoginScreen(viewModel: LoginViewModel) {
     val text_app_name = stringResource(Res.string.app_name)
     val text_connect_library = stringResource(Res.string.connect_library)
     val text_connecting = stringResource(Res.string.connecting)
@@ -39,10 +44,8 @@ internal fun LoginScreen(state: BellState, model: BellStore) {
     val text_server_address = stringResource(Res.string.server_address)
     val text_username = stringResource(Res.string.username)
 
-    val viewModel = rememberScreenViewModel(model) { LoginViewModel(model) }
     val observedState by viewModel.state.collectAsState()
-    val screenState = if (state === model.state.value) observedState else viewModel.snapshot(state)
-    val errorText = screenState.error?.displayText()
+    val errorText = observedState.error?.displayText()
 
     val form by viewModel.form.collectAsState()
     val server = form.server
@@ -80,10 +83,10 @@ internal fun LoginScreen(state: BellState, model: BellStore) {
             errorText?.let { item { MusicText(it, 15, MusicAccent, lines = 3) } }
             item {
                 BellButton(
-                    if (screenState.loading) text_connecting else text_connect_library,
+                    if (observedState.loading) text_connecting else text_connect_library,
                     { viewModel.accept(LoginIntent.Submit) },
                     Modifier.fillMaxWidth(),
-                    !screenState.loading && user.isNotBlank() && server.isNotBlank(),
+                    !observedState.loading && user.isNotBlank() && server.isNotBlank(),
                 )
             }
         }

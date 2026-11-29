@@ -4,35 +4,44 @@ package com.mocharealm.bell.ui.composables
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.domain.playback.MusicSpectrum
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
 import com.mocharealm.bell.ui.screen.player.mesh.MeshAlbum
 import com.mocharealm.bell.ui.screen.player.mesh.MeshGradientRenderer
 import com.mocharealm.bell.ui.screen.player.mesh.runMeshFrames
 import com.mocharealm.bell.ui.utils.rememberMusicSpectrum
 import java.io.File
 import java.net.URI
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal actual fun MusicMeshBackground(
-    model: BellStore,
-    state: BellState,
-    item: Item,
+    itemId: String,
+    source: String?,
+    audio: AudioSnapshot,
     audioReactive: Boolean,
+    readSpectrumPower: (FloatArray) -> Boolean,
+    loadArtworkPixels: suspend (String) -> ByteArray,
     modifier: Modifier,
 ) {
     val renderer = remember { MeshGradientRenderer().apply { audioStrength = 1f } }
     val layer = rememberGraphicsLayer()
-    val source = model.artwork(item, 600)
     var frame by remember { mutableIntStateOf(0) }
     var album by remember { mutableStateOf<MeshAlbum?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -49,9 +58,9 @@ internal actual fun MusicMeshBackground(
     }
     val spectrum =
         rememberMusicSpectrum(
-            model.player,
-            audioReactive && !state.audio.paused && visible,
-            item.id to state.audio.revision,
+            readSpectrumPower,
+            audioReactive && !audio.paused && visible,
+            itemId to audio.revision,
         )
     LaunchedEffect(source) {
         val prepared =
@@ -60,7 +69,7 @@ internal actual fun MusicMeshBackground(
                     val bytes =
                         if (source?.startsWith("file:") == true)
                             File(URI(source.substringBefore('#'))).readBytes()
-                        else source?.let { model.repository.artworkBytes(it) }
+                        else source?.let { loadArtworkPixels(it) }
                     val bitmap =
                         bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                             ?: return@withContext null
@@ -81,8 +90,8 @@ internal actual fun MusicMeshBackground(
             frame++
         }
     }
-    LaunchedEffect(album, state.audio.paused, visible, audioReactive) {
-        renderer.isPlaying = !state.audio.paused && visible
+    LaunchedEffect(album, audio.paused, visible, audioReactive) {
+        renderer.isPlaying = !audio.paused && visible
         renderer.audioStrength = if (audioReactive) 1f else 0f
         if (!renderer.isPlaying) renderer.spectrum = MusicSpectrum.Zero
         renderer.resetFrameClock()

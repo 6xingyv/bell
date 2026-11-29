@@ -1,17 +1,48 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.composables
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.copy
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.plus
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.*
-import androidx.compose.ui.graphics.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.translate
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.copy
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -21,16 +52,30 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.unit.plus
 import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.*
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.delete_from_library
+import com.mocharealm.bell.resources.download
+import com.mocharealm.bell.resources.play_last
+import com.mocharealm.bell.resources.play_next
 import com.mocharealm.bell.ui.utils.LocalMusicPlayerPlus
 import com.mocharealm.bell.ui.utils.drawWithMusicPlus
 import com.mocharealm.bell.ui.utils.rememberMusicPlusPaint
 import kotlin.math.abs
-import kotlinx.coroutines.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import org.jetbrains.compose.resources.stringResource
 
 @Stable
@@ -49,6 +94,19 @@ private val ApplePurple = Color(0xFFAF52DE)
 private val AppleYellow = Color(0xFFFFCC00)
 private val DownloadBlue = Color(0xFF0092FF)
 
+internal data class MusicSwipeRowState(
+    val downloaded: Boolean,
+    val hasManualQueue: Boolean,
+    val canDelete: Boolean,
+)
+
+internal data class MusicSwipeRowActions(
+    val playNext: (Item) -> Unit,
+    val playLast: (Item) -> Unit,
+    val download: (Item) -> Unit,
+    val delete: (Item) -> Unit,
+)
+
 @Composable
 internal fun Modifier.musicSwipeDivider(
     beforeId: String? = null,
@@ -66,9 +124,9 @@ internal fun Modifier.musicSwipeDivider(
 /** The page gutter opens first; action circles grow in the space left behind it. */
 @Composable
 internal fun MusicSwipeRow(
-    model: BellStore,
-    state: BellState,
     item: Item,
+    state: MusicSwipeRowState,
+    actions: MusicSwipeRowActions,
     content: @Composable () -> Unit,
 ) {
     val owner = LocalOpenMusicSwipe.current
@@ -82,8 +140,8 @@ internal fun MusicSwipeRow(
     var dragging by remember { mutableStateOf(false) }
     var armed by remember { mutableStateOf(false) }
     var dimensions by remember { mutableStateOf(IntSize(1, 1)) }
-    val downloaded = item.id in state.downloaded
-    val hasManualQueue = state.manualQueueCount > 0
+    val downloaded = state.downloaded
+    val hasManualQueue = state.hasManualQueue
     val nextLabel = stringResource(Res.string.play_next)
     val lastLabel = stringResource(Res.string.play_last)
     val downloadLabel = stringResource(Res.string.download)
@@ -115,21 +173,21 @@ internal fun MusicSwipeRow(
         settle(0f)
     }
     fun next() {
-        model.accept(BellIntent.PlayNext(item))
+        actions.playNext(item)
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         close()
     }
     fun last() {
-        model.accept(BellIntent.Enqueue(item))
+        actions.playLast(item)
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         close()
     }
     fun download() {
-        model.accept(BellIntent.Download(item))
+        actions.download(item)
         close()
     }
     fun delete() {
-        model.accept(BellIntent.Dialog(LibraryDialog.Delete(item)))
+        actions.delete(item)
         close()
     }
     if (swipeVisible || dragging) {
@@ -294,7 +352,7 @@ internal fun MusicSwipeRow(
                                 if (offset > 0) {
                                     if (hasManualQueue) last() else next()
                                 } else if (downloaded) {
-                                    if (model.canDelete(item)) delete() else close()
+                                    if (state.canDelete) delete() else close()
                                 } else download()
                             } else {
                                 val gutter = if (offset > 0) startGutter else endGutter

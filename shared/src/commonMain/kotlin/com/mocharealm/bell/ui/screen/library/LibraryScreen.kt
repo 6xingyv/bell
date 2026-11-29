@@ -1,24 +1,64 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.library
 
-import androidx.compose.animation.*
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.visible
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.copy
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.*
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.*
-import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.downloads_empty_description
+import com.mocharealm.bell.resources.downloads_empty_title
+import com.mocharealm.bell.resources.library
+import com.mocharealm.bell.resources.library_empty_description
+import com.mocharealm.bell.resources.library_empty_title
+import com.mocharealm.bell.resources.move_song_down
+import com.mocharealm.bell.resources.move_song_up
+import com.mocharealm.bell.resources.recently_added
+import com.mocharealm.bell.resources.reorder_section
 import com.mocharealm.bell.ui.composables.AlbumTile
 import com.mocharealm.bell.ui.composables.EmptyMusic
 import com.mocharealm.bell.ui.composables.LocalMusicDark
@@ -26,17 +66,16 @@ import com.mocharealm.bell.ui.composables.LocalMusicGridColumns
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicText
-import com.mocharealm.bell.ui.mvi.rememberScreenViewModel
 import com.mocharealm.bell.ui.nav.MusicPage
+import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import com.mocharealm.bell.ui.utils.displayText
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableColumn
 
 @Composable
 internal fun LibraryScreen(
-    model: BellStore,
-    state: BellState,
-    albums: List<Item>,
+    state: LibraryScreenState,
+    actions: LibraryActions,
     navigate: (String) -> Unit,
     title: String? = null,
     showDownloadedEntry: Boolean = true,
@@ -51,11 +90,11 @@ internal fun LibraryScreen(
     val emptyDownloadedDescription = stringResource(Res.string.downloads_empty_description)
     val gridColumns = LocalMusicGridColumns.current
     val pinGridColumns = maxOf(gridColumns, 3)
+    val offline = LocalMusicOffline.current
 
-    val viewModel = rememberScreenViewModel(model) { LibraryViewModel(model) }
-    val observedState by viewModel.state.collectAsState()
-    val screenState = if (state === model.state.value) observedState else viewModel.snapshot(state)
-    val errorText = screenState.error?.displayText()
+    val pins = state.pins
+    val latest = state.latest
+    val errorText = state.error?.displayText()
     val editingSections = editing?.mode == LibraryEditMode.Sections
     val sections =
         if (showDownloadedEntry) {
@@ -67,7 +106,14 @@ internal fun LibraryScreen(
     MusicPage(title ?: text_library, scrollToTopKey = editing?.mode) {
         item("library-pins") {
             LibraryBrowseContent(!editingSections) {
-                LibraryPinGrid(model, state, screenState.pins, pinGridColumns, editing)
+                LibraryPinGrid(
+                    artworkState = state.artwork,
+                    loadArtwork = actions.loadArtwork,
+                    onOpen = { actions.openItem(it, offline) },
+                    pins = pins,
+                    columns = pinGridColumns,
+                    editing = editing,
+                )
             }
         }
         item("library-sections") {
@@ -110,7 +156,7 @@ internal fun LibraryScreen(
                 }
             }
         }
-        if (screenState.latest.isEmpty())
+        if (latest.isEmpty())
             item("library-latest-empty") {
                 LibraryBrowseContent(!editingSections) {
                     EmptyMusic(
@@ -120,14 +166,21 @@ internal fun LibraryScreen(
                     )
                 }
             }
-        items(screenState.latest.chunked(gridColumns), key = { "latest:${it.first().id}" }) { row ->
+        items(latest.chunked(gridColumns), key = { "latest:${it.first().id}" }) { row ->
             LibraryBrowseContent(!editingSections) {
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 22.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     row.forEach {
-                        AlbumTile(model, state, it, Modifier.weight(1f), enabled = !editingSections)
+                        AlbumTile(
+                            artworkState = state.artwork,
+                            loadArtwork = actions.loadArtwork,
+                            item = it,
+                            modifier = Modifier.weight(1f),
+                            onOpen = { actions.openItem(it, offline) },
+                            enabled = !editingSections,
+                        )
                     }
                     if (preserveLatestGridCellSize)
                         repeat(gridColumns - row.size) { Spacer(Modifier.weight(1f)) }

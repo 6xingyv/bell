@@ -2,24 +2,48 @@
 package com.mocharealm.bell.ui.screen.artist
 
 import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellStore
-import com.mocharealm.bell.ui.mvi.ScreenViewModel
+import com.mocharealm.bell.ui.composables.MusicArtworkState
+import com.mocharealm.bell.ui.mvi.FeatureViewModel
+import kotlinx.coroutines.flow.StateFlow
 
-data class ArtistState(val artist: Item?, val albums: List<Item>, val songs: List<Item>)
+data class ArtistState(
+    val artist: Item?,
+    val albums: List<Item>,
+    val songs: List<Item>,
+    val loading: Boolean,
+    val downloaded: Set<String>,
+    val artwork: MusicArtworkState,
+)
 
 sealed interface ArtistIntent {
     data class Play(val items: List<Item>, val index: Int = 0) : ArtistIntent
+
+    data class OpenAlbum(val item: Item, val offlineOnly: Boolean) : ArtistIntent
+
+    data class Favorite(val item: Item) : ArtistIntent
 }
 
-class ArtistViewModel(private val store: BellStore) :
-    ScreenViewModel<ArtistState, ArtistIntent>(
-        store,
-        { ArtistState(it.album, it.artistAlbums, it.albumSongs) },
-    ) {
+internal data class ArtistActions(
+    val play: (List<Item>, Int) -> Unit,
+    val openAlbum: (Item, Boolean) -> Unit,
+    val favorite: (Item) -> Unit,
+    val loadArtwork: (Item, Int, Boolean) -> String?,
+)
+
+class ArtistViewModel
+internal constructor(
+    val state: StateFlow<ArtistState>,
+    private val actions: ArtistActions,
+) : FeatureViewModel<ArtistIntent>() {
+
     override fun accept(intent: ArtistIntent) {
         when (intent) {
-            is ArtistIntent.Play -> store.accept(BellIntent.Play(intent.items, intent.index))
+            is ArtistIntent.Play -> actions.play(intent.items, intent.index)
+            is ArtistIntent.OpenAlbum -> actions.openAlbum(intent.item, intent.offlineOnly)
+            is ArtistIntent.Favorite -> actions.favorite(intent.item)
         }
     }
+
+    fun loadArtwork(item: Item, width: Int, offlineOnly: Boolean): String? =
+        actions.loadArtwork(item, width, offlineOnly)
 }

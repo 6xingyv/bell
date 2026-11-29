@@ -10,32 +10,72 @@ import android.media.RouteDiscoveryPreference
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.*
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.*
-import io.github.neoruaa.glasmio.core.*
-import io.github.neoruaa.glasmio.glass.*
-import io.github.neoruaa.glasmio.ui.*
+import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.audio_output
+import com.mocharealm.bell.resources.collapsed
+import com.mocharealm.bell.resources.expanded
+import com.mocharealm.bell.resources.listen_together
+import com.mocharealm.bell.resources.output_transfer_failed
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
+import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
+import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenu
+import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
 actual fun MusicOutputMenu(
-    model: BellStore,
-    state: BellState,
+    current: Item?,
+    artworkState: MusicArtworkState,
+    loadArtwork: (Item, Int, Boolean) -> String?,
     modifier: Modifier,
     centerHorizontally: Boolean,
     onGroups: () -> Unit,
@@ -195,22 +235,22 @@ actual fun MusicOutputMenu(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 MusicArtwork(
-                                    model,
-                                    state,
-                                    state.current,
+                                    artworkState,
+                                    current,
                                     Modifier.size(60.dp),
+                                    loadArtwork,
                                     8.dp,
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     MusicText(
-                                        state.current?.name.orEmpty(),
+                                        current?.name.orEmpty(),
                                         17,
                                         Color.White,
                                         FontWeight.SemiBold,
                                     )
                                     MusicText(
-                                        state.current?.artist.orEmpty(),
+                                        current?.artist.orEmpty(),
                                         15,
                                         Color.White.copy(alpha = .65f),
                                     )

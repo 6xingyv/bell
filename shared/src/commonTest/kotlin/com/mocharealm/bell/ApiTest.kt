@@ -5,10 +5,18 @@ import com.mocharealm.bell.data.network.JellyfinApi
 import com.mocharealm.bell.data.network.configureClient
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.User
-import io.ktor.client.*
-import io.ktor.client.engine.mock.*
-import io.ktor.http.*
-import kotlin.test.*
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.decodeURLQueryComponent
+import io.ktor.http.headers
+import io.ktor.http.headersOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 class ApiTest {
@@ -62,7 +70,7 @@ class ApiTest {
             }
         val api = JellyfinApi(client, deviceName = { name })
         val session = api.login("https://music.example", "listener", "password", "device")
-        api.listeningGroups(session)
+        api.groups(session)
         assertEquals(2, calls)
         client.close()
     }

@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: LicenseRef-Mocha-1.0
+package com.mocharealm.bell.ui.screen.player
+
+import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.ListeningState
+import com.mocharealm.bell.domain.model.LyricDocument
+import com.mocharealm.bell.domain.model.PlaybackHistoryEntry
+import com.mocharealm.bell.domain.playback.AudioSnapshot
+
+/** Playback-only projection composed from the queue, engine, session and SyncPlay owners. */
+data class PlaybackUiState(
+    val queue: List<Item> = emptyList(),
+    val queueKeys: List<Long> = emptyList(),
+    val queueIndex: Int = -1,
+    val manualQueueCount: Int = 0,
+    val history: List<PlaybackHistoryEntry> = emptyList(),
+    val queueContext: String? = null,
+    val autoPlay: Boolean = false,
+    val autoMix: Boolean = false,
+    val audio: AudioSnapshot = AudioSnapshot(),
+    val buffering: Boolean = false,
+    val lyrics: LyricDocument = LyricDocument(),
+    val repeat: Boolean = false,
+    val repeatOne: Boolean = false,
+    val shuffle: Boolean = false,
+    val listening: ListeningState = ListeningState(),
+) {
+    val current: Item?
+        get() = queue.getOrNull(queueIndex)
+}

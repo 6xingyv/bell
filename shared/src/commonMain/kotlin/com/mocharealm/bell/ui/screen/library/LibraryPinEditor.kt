@@ -4,15 +4,39 @@ package com.mocharealm.bell.ui.screen.library
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateBounds
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateTo
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.columns
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.rows
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.visible
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,13 +50,24 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.move_pin_earlier
+import com.mocharealm.bell.resources.move_pin_later
+import com.mocharealm.bell.resources.unpin
 import com.mocharealm.bell.ui.composables.AlbumTile
+import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.composables.MusicIcon
 import kotlin.math.PI
 import kotlin.math.sin
@@ -43,8 +78,9 @@ import org.jetbrains.compose.resources.stringResource
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun LibraryPinGrid(
-    model: BellStore,
-    state: BellState,
+    artworkState: MusicArtworkState,
+    loadArtwork: (Item, Int, Boolean) -> String?,
+    onOpen: (Item) -> Unit,
     pins: List<Item>,
     columns: Int,
     editing: LibraryEditing?,
@@ -187,15 +223,17 @@ internal fun LibraryPinGrid(
                                 )
                         ) {
                             AlbumTile(
-                                model,
-                                state,
-                                byId.getValue(id),
-                                Modifier.fillMaxWidth().graphicsLayer {
-                                    rotationZ =
-                                        wiggleAmplitude *
-                                            sin((wigglePhase.value + wiggleOffset) * 2.0 * PI)
-                                                .toFloat()
-                                },
+                                artworkState = artworkState,
+                                loadArtwork = loadArtwork,
+                                item = byId.getValue(id),
+                                modifier =
+                                    Modifier.fillMaxWidth().graphicsLayer {
+                                        rotationZ =
+                                            wiggleAmplitude *
+                                                sin((wigglePhase.value + wiggleOffset) * 2.0 * PI)
+                                                    .toFloat()
+                                    },
+                                onOpen = { onOpen(byId.getValue(id)) },
                                 compact = true,
                                 enabled = !editable,
                             )

@@ -3,46 +3,47 @@ package com.mocharealm.bell.ui.utils
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.mocharealm.bell.domain.repository.SavedLibrary
-import com.mocharealm.bell.ui.BellState
+import com.mocharealm.bell.ui.screen.downloaded.DownloadState
+import com.mocharealm.bell.ui.screen.library.LibraryFeatureState
+import com.mocharealm.bell.ui.screen.library.LibraryPreferencesUiState
 
 val LocalMusicOffline = staticCompositionLocalOf { false }
 
-fun downloadedState(state: BellState): BellState {
-    val catalog =
-        state.offlineLibrary
-            ?: SavedLibrary(
-                state.albums.filter { album ->
-                    state.songs.any { it.id in state.downloaded && it.albumId == album.id }
-                },
-                state.songs.filter { it.id in state.downloaded },
-                state.playlists.filter { it.id in state.downloaded },
-                state.artists.filter { artist ->
-                    state.songs.any {
-                        it.id in state.downloaded &&
-                            (artist.name in it.artists || it.artistItems.any { it.id == artist.id })
-                    }
-                },
-            )
+fun downloadedCatalog(state: DownloadState, catalog: LibraryFeatureState): SavedLibrary {
+    state.library?.let {
+        return it
+    }
+    val songs = catalog.songs.filter { it.id in state.downloaded }
+    val albums = catalog.albums.filter { album -> songs.any { it.albumId == album.id } }
+    return SavedLibrary(
+        albums = albums,
+        songs = songs,
+        playlists = catalog.playlists.filter { it.id in state.downloaded },
+        artists =
+            catalog.artists.filter { artist ->
+                songs.any { song ->
+                    artist.name in song.artists || song.artistItems.any { it.id == artist.id }
+                }
+            },
+        pins = emptyList(),
+        latest = albums.sortedByDescending { it.created },
+    )
+}
+
+internal fun downloadedLibraryPreferences(
+    preferences: LibraryPreferencesUiState,
+    downloads: DownloadState,
+    catalogState: LibraryFeatureState,
+): LibraryPreferencesUiState {
+    val catalog = downloadedCatalog(downloads, catalogState)
     val songs = catalog.songs.map { it.id }.toSet()
     val albums = catalog.albums.map { it.id }.toSet()
     val playlists = catalog.playlists.map { it.id }.toSet()
     val artists = catalog.artists.map { it.id }.toSet()
-    return state.copy(
-        albums = catalog.albums,
-        songs = catalog.songs,
-        playlists = catalog.playlists,
-        artists = catalog.artists,
+    return preferences.copy(
         pins =
-            state.pins.filter {
+            preferences.pins.filter {
                 it.id in songs || it.id in albums || it.id in playlists || it.id in artists
-            },
-        latest =
-            state.latest
-                .filter { it.id in albums }
-                .ifEmpty { catalog.albums.sortedByDescending { it.created } },
-        albumSongs = state.albumSongs.filter { it.id in songs },
-        artistAlbums = state.artistAlbums.filter { it.id in albums },
-        loading = false,
-        error = null,
+            }
     )
 }

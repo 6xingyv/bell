@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell
 
-import com.mocharealm.bell.domain.model.AudioSnapshot
+import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.ui.utils.PlaybackPositionCursor
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -1,23 +1,33 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.playlists
 
-import androidx.compose.animation.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.style.*
-import androidx.compose.ui.unit.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.columns
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.favorite_songs
+import com.mocharealm.bell.resources.playlists
 import com.mocharealm.bell.ui.composables.AlbumTile
 import com.mocharealm.bell.ui.composables.CoverListRow
 import com.mocharealm.bell.ui.composables.DetailList
@@ -28,7 +38,6 @@ import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.musicShape
-import com.mocharealm.bell.ui.mvi.rememberScreenViewModel
 import com.mocharealm.bell.ui.nav.Routes
 import com.mocharealm.bell.ui.nav.musicSharedArtwork
 import com.mocharealm.bell.ui.nav.rememberArtworkLink
@@ -39,21 +48,19 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun PlaylistsScreen(
-    model: BellStore,
-    state: BellState,
+    state: PlaylistsState,
     back: () -> Unit,
     collection: LibraryCollection,
     navigate: (String) -> Unit,
+    viewModel: PlaylistsViewModel,
 ) {
     val offline = LocalMusicOffline.current
 
     val text_favorite_songs = stringResource(Res.string.favorite_songs)
     val text_playlists = stringResource(Res.string.playlists)
 
-    val viewModel = rememberScreenViewModel(model) { PlaylistsViewModel(model) }
-    val observedState by viewModel.state.collectAsState()
-    val screenState = if (state === model.state.value) observedState else viewModel.snapshot(state)
-    val playlists = collection.sorted(screenState.playlists)
+    val loadArtwork = remember(viewModel) { viewModel::loadArtwork }
+    val playlists = collection.sorted(state.playlists)
     val grid = collection.grid
     val columns = LocalMusicGridColumns.current
     val favorites =
@@ -79,7 +86,16 @@ internal fun PlaylistsScreen(
                         }
                     }
                 } else {
-                    AlbumTile(model, state, item, modifier, showArtist = false)
+                    AlbumTile(
+                        artworkState = state.artwork,
+                        loadArtwork = loadArtwork,
+                        item = item,
+                        modifier = modifier,
+                        onOpen = {
+                            viewModel.accept(PlaylistsIntent.OpenAlbum(item, offline))
+                        },
+                        showArtist = false,
+                    )
                 }
             }
             return@DetailList
@@ -106,10 +122,10 @@ internal fun PlaylistsScreen(
                 null,
                 {
                     MusicArtwork(
-                        model,
-                        state,
+                        state.artwork,
                         item,
                         Modifier.size(64.dp),
+                        loadArtwork,
                         5.dp,
                         sharedKey = link.key,
                     )

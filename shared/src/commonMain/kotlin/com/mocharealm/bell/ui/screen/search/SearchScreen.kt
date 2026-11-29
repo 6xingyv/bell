@@ -1,23 +1,43 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.search
 
-import androidx.compose.animation.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.semantics.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.copy
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.*
-import androidx.compose.ui.unit.*
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.browse_music
+import com.mocharealm.bell.resources.clear
+import com.mocharealm.bell.resources.genres_empty_description
+import com.mocharealm.bell.resources.recent_searches
+import com.mocharealm.bell.resources.search
+import com.mocharealm.bell.resources.search_history_empty
+import com.mocharealm.bell.resources.search_placeholder
 import com.mocharealm.bell.ui.composables.BellField
 import com.mocharealm.bell.ui.composables.BellGroup
 import com.mocharealm.bell.ui.composables.EmptyMusic
@@ -32,13 +52,13 @@ import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicSearchFieldGroup
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.musicShape
-import com.mocharealm.bell.ui.mvi.rememberScreenViewModel
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.screen.search.composables.MusicSearchRow
+import com.mocharealm.bell.ui.screen.search.composables.toMusicArtworkState
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun SearchScreen(model: BellStore, state: BellState) {
+internal fun SearchScreen(viewModel: SearchViewModel) {
     val text_clear = stringResource(Res.string.clear)
     val text_genres_empty_description = stringResource(Res.string.genres_empty_description)
     val text_browse_music = stringResource(Res.string.browse_music)
@@ -47,16 +67,16 @@ internal fun SearchScreen(model: BellStore, state: BellState) {
     val text_search = stringResource(Res.string.search)
     val text_search_placeholder = stringResource(Res.string.search_placeholder)
     val gridColumns = LocalMusicGridColumns.current
-    val viewModel = rememberScreenViewModel(model) { SearchViewModel(model) }
-    val observedState by viewModel.state.collectAsState()
-    val screenState = if (state === model.state.value) observedState else viewModel.snapshot(state)
+    val screenState by viewModel.state.collectAsState()
+    val artworkState = screenState.toMusicArtworkState()
+    val loadArtwork = remember(viewModel) { viewModel::loadArtwork }
 
     var localQuery by remember { mutableStateOf("") }
     val tabletMode = LocalMusicTabletMode.current
     val query = if (tabletMode) LocalMusicSearchQuery.current else localQuery
     val nativeSearch = LocalMusicNativeSearch.current
     val onSearchFocusChanged = LocalMusicSearchFocusChange.current
-    LaunchedEffect(model) { model.accept(com.mocharealm.bell.ui.BellIntent.RefreshHome) }
+    LaunchedEffect(viewModel) { viewModel.accept(SearchIntent.RefreshHome) }
     val focused = LocalMusicSearchFocused.current
     MusicPage(text_search, largeTitle = !focused && !tabletMode) {
         if (!nativeSearch && !tabletMode)
@@ -101,7 +121,17 @@ internal fun SearchScreen(model: BellStore, state: BellState) {
                 }
             }
             items(screenState.searchHistory, key = { it.id }) { item ->
-                MusicSearchRow(model, state, item, true)
+                MusicSearchRow(
+                    artworkState = artworkState,
+                    loadArtwork = loadArtwork,
+                    item = item,
+                    downloaded = item.id in screenState.library.downloaded,
+                    onOpen = {
+                        viewModel.accept(SearchIntent.OpenItem(item, rememberSearch = true))
+                    },
+                    onFavorite = { viewModel.accept(SearchIntent.Favorite(item)) },
+                    onEnqueue = { viewModel.accept(SearchIntent.Enqueue(item)) },
+                )
             }
             if (screenState.searchHistory.isEmpty())
                 item { EmptyMusic(text_recent_searches, text_search_history_empty) }
@@ -122,10 +152,10 @@ internal fun SearchScreen(model: BellStore, state: BellState) {
                             )
                         val color = colors[(genre.name.hashCode() and Int.MAX_VALUE) % colors.size]
                         val art =
-                            state.albums.firstOrNull {
+                            screenState.library.albums.firstOrNull {
                                 it.genres.any { tag -> tag.equals(genre.name, true) }
                             }
-                                ?: state.songs.firstOrNull {
+                                ?: screenState.library.songs.firstOrNull {
                                     it.genres.any { tag -> tag.equals(genre.name, true) }
                                 }
                                 ?: genre
@@ -137,11 +167,11 @@ internal fun SearchScreen(model: BellStore, state: BellState) {
                                 .clickable { viewModel.accept(SearchIntent.OpenItem(genre)) }
                         ) {
                             MusicArtwork(
-                                model,
-                                state,
-                                art,
-                                Modifier.fillMaxSize(),
-                                14.dp,
+                                artworkState = artworkState,
+                                item = art,
+                                modifier = Modifier.fillMaxSize(),
+                                loadArtwork = loadArtwork,
+                                radius = 14.dp,
                                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                             )
                             Box(
@@ -172,6 +202,18 @@ internal fun SearchScreen(model: BellStore, state: BellState) {
                 item { EmptyMusic(text_browse_music, text_genres_empty_description) }
         }
         if (!nativeSearch && query.isNotBlank())
-            items(screenState.results, key = { it.id }) { MusicSearchRow(model, state, it, true) }
+            items(screenState.results, key = { it.id }) { item ->
+                MusicSearchRow(
+                    artworkState = artworkState,
+                    loadArtwork = loadArtwork,
+                    item = item,
+                    downloaded = item.id in screenState.library.downloaded,
+                    onOpen = {
+                        viewModel.accept(SearchIntent.OpenItem(item, rememberSearch = true))
+                    },
+                    onFavorite = { viewModel.accept(SearchIntent.Favorite(item)) },
+                    onEnqueue = { viewModel.accept(SearchIntent.Enqueue(item)) },
+                )
+            }
     }
 }

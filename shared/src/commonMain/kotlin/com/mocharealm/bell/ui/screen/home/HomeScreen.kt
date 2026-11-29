@@ -1,33 +1,69 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.home
 
-import androidx.compose.animation.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.gestures.snapping.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.copy
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.*
-import androidx.compose.ui.unit.*
-import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.home_empty_description
+import com.mocharealm.bell.resources.made_for_you
+import com.mocharealm.bell.resources.mix_description
+import com.mocharealm.bell.resources.mix_title
+import com.mocharealm.bell.resources.music_recommendations
+import com.mocharealm.bell.resources.no_music
+import com.mocharealm.bell.resources.recently_added
+import com.mocharealm.bell.resources.recently_played
+import com.mocharealm.bell.resources.recommended_for_you
 import com.mocharealm.bell.ui.composables.EmptyMusic
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.musicShape
-import com.mocharealm.bell.ui.mvi.rememberScreenViewModel
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.nav.musicCorners
 import com.mocharealm.bell.ui.nav.musicSharedContainer
@@ -39,11 +75,8 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun HomeScreen(
-    model: BellStore,
-    state: BellState,
-    albums: List<Item>,
     title: String,
-    navigate: (String) -> Unit,
+    viewModel: HomeViewModel,
 ) {
     val text_made_for_you = stringResource(Res.string.made_for_you)
     val text_home_empty_description = stringResource(Res.string.home_empty_description)
@@ -55,9 +88,9 @@ internal fun HomeScreen(
     val mixTitle = stringResource(Res.string.mix_title)
     val mixDescription = stringResource(Res.string.mix_description)
 
-    val viewModel = rememberScreenViewModel(model) { HomeViewModel(model) }
     val observedState by viewModel.state.collectAsState()
-    val screenState = if (state === model.state.value) observedState else viewModel.snapshot(state)
+    val screenState = observedState
+    val loadArtwork = remember(viewModel) { viewModel::loadArtwork }
     val genreShelves =
         remember(screenState.genres, screenState.albums) {
             screenState.genres
@@ -84,8 +117,8 @@ internal fun HomeScreen(
     MusicPage(
         title,
         horizontalInset = 0.dp,
-        refreshing = state.refreshingHome,
-        onRefresh = { model.accept(BellIntent.PullToRefreshHome) },
+        refreshing = screenState.refreshing,
+        onRefresh = { viewModel.accept(HomeIntent.Refresh) },
     ) {
         if (screenState.recommendations.isNotEmpty())
             item(key = "recommendations", contentType = "recommendations") {
@@ -157,12 +190,12 @@ internal fun HomeScreen(
                                         .clickable(onClick = link.open)
                                 ) {
                                     MusicArtwork(
-                                        model,
-                                        state,
+                                        screenState.artwork,
                                         item,
                                         Modifier.align(Alignment.TopCenter)
                                             .fillMaxWidth()
                                             .height(240.dp),
+                                        loadArtwork,
                                         0.dp,
                                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                         showBorder = false,
@@ -199,8 +232,7 @@ internal fun HomeScreen(
                                             }
                                     ) {
                                         MusicArtwork(
-                                            model,
-                                            state,
+                                            screenState.artwork,
                                             item,
                                             Modifier.align(Alignment.TopCenter)
                                                 .offset(y = 40.dp)
@@ -211,6 +243,7 @@ internal fun HomeScreen(
                                                     colorFilter = reflectionColorFilter
                                                 }
                                                 .blur(48.dp),
+                                            loadArtwork,
                                             0.dp,
                                             contentScale =
                                                 androidx.compose.ui.layout.ContentScale.Crop,
@@ -253,7 +286,13 @@ internal fun HomeScreen(
             }
         if (screenState.recentlyPlayed.isNotEmpty())
             item(key = "recently-played", contentType = "album-shelf") {
-                MusicShelf(text_recently_played, model, state, screenState.recentlyPlayed)
+                MusicShelf(
+                    text_recently_played,
+                    screenState.artwork,
+                    loadArtwork,
+                    screenState.recentlyPlayed,
+                    onOpen = { viewModel.accept(HomeIntent.OpenItem(it)) },
+                )
             }
         if (screenState.mixes.isNotEmpty())
             item(key = "mixes", contentType = "mixes") {
@@ -286,10 +325,10 @@ internal fun HomeScreen(
                                     .clip(musicShape(12.dp))
                             ) {
                                 MusicArtwork(
-                                    model,
-                                    state,
+                                    screenState.artwork,
                                     mix.seed,
                                     Modifier.fillMaxSize(),
+                                    loadArtwork,
                                     12.dp,
                                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                 )
@@ -329,11 +368,23 @@ internal fun HomeScreen(
             }
         if (screenState.latest.isNotEmpty())
             item(key = "recently-added", contentType = "album-shelf") {
-                MusicShelf(text_recently_added, model, state, screenState.latest)
+                MusicShelf(
+                    text_recently_added,
+                    screenState.artwork,
+                    loadArtwork,
+                    screenState.latest,
+                    onOpen = { viewModel.accept(HomeIntent.OpenItem(it)) },
+                )
             }
         genreShelves.forEach { (genre, matching) ->
             item(key = "genre:${genre.id}", contentType = "album-shelf") {
-                MusicShelf(genre.name, model, state, matching)
+                MusicShelf(
+                    genre.name,
+                    screenState.artwork,
+                    loadArtwork,
+                    matching,
+                    onOpen = { viewModel.accept(HomeIntent.OpenItem(it)) },
+                )
             }
         }
         if (

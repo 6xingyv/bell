@@ -5,13 +5,17 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.ui.screen.player.composables.DesktopMeshAlbum
 import com.mocharealm.bell.ui.screen.player.mesh.AlbumTextureProcessor
 import com.mocharealm.bell.ui.screen.player.mesh.BHPMesh
@@ -22,26 +26,36 @@ import com.mocharealm.bell.ui.screen.player.mesh.runMeshFrames
 import com.mocharealm.bell.ui.utils.rememberMusicSpectrum
 import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
-import kotlinx.coroutines.*
-import org.jetbrains.skia.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jetbrains.skia.BlendMode
+import org.jetbrains.skia.Canvas
+import org.jetbrains.skia.Color
+import org.jetbrains.skia.FilterTileMode
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.RuntimeEffect
+import org.jetbrains.skia.RuntimeShaderBuilder
+import org.jetbrains.skia.SamplingMode
+import org.jetbrains.skia.VertexMode
 
 @Composable
 internal actual fun MusicMeshBackground(
-    model: BellStore,
-    state: BellState,
-    item: Item,
+    itemId: String,
+    source: String?,
+    audio: AudioSnapshot,
     audioReactive: Boolean,
+    readSpectrumPower: (FloatArray) -> Boolean,
+    loadArtworkPixels: suspend (String) -> ByteArray,
     modifier: Modifier,
 ) {
-    val source = model.artwork(item, 600)
     val album by
         produceState<DesktopMeshAlbum?>(null, source) {
             value =
                 withContext(Dispatchers.IO) {
                     try {
-                        val bytes =
-                            source?.let { model.repository.artworkBytes(it) }
-                                ?: return@withContext null
+                        val bytes = source?.let { loadArtworkPixels(it) } ?: return@withContext null
                         val bitmap =
                             ImageIO.read(ByteArrayInputStream(bytes)) ?: return@withContext null
                         val processed = AlbumTextureProcessor.process(DesktopMeshBitmap(bitmap))
@@ -92,14 +106,14 @@ internal actual fun MusicMeshBackground(
         }
     val spectrum =
         rememberMusicSpectrum(
-            model.player,
-            audioReactive && !state.audio.paused,
-            item.id to state.audio.revision,
+            readSpectrumPower,
+            audioReactive && !audio.paused,
+            itemId to audio.revision,
         )
     var elapsed by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(state.audio.paused) {
+    LaunchedEffect(audio.paused) {
         var previous = 0L
-        if (!state.audio.paused)
+        if (!audio.paused)
             runMeshFrames(33_333_333L, { true }) { now ->
                 if (previous != 0L) elapsed += now - previous
                 previous = now

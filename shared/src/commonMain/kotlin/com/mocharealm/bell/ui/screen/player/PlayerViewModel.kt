@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.player
 
-import com.mocharealm.bell.domain.model.AudioSnapshot
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.ListeningState
 import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.PlaybackHistoryEntry
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellStore
-import com.mocharealm.bell.ui.mvi.ScreenViewModel
+import com.mocharealm.bell.domain.playback.AudioSnapshot
+import com.mocharealm.bell.ui.composables.MusicArtworkState
+import com.mocharealm.bell.ui.mvi.FeatureViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 data class PlayerState(
     val current: Item?,
@@ -20,6 +25,17 @@ data class PlayerState(
     val repeatOne: Boolean,
     val buffering: Boolean,
     val history: List<PlaybackHistoryEntry>,
+    val queueKeys: List<Long> = emptyList(),
+    val manualQueueCount: Int = 0,
+    val queueContext: String? = null,
+    val autoPlay: Boolean = false,
+    val autoMix: Boolean = false,
+    val listening: ListeningState = ListeningState(),
+    val currentUserId: String? = null,
+    val currentUserName: String? = null,
+    val artwork: MusicArtworkState = MusicArtworkState(sessionAvailable = false),
+    val songs: List<Item> = emptyList(),
+    val clientPreferences: Map<String, String> = emptyMap(),
 )
 
 enum class PlayerPanel {
@@ -83,26 +99,84 @@ sealed interface PlayerIntent {
     data class Remove(val index: Int) : PlayerIntent
 
     data class Enqueue(val item: Item) : PlayerIntent
+
+    data class PlayNext(val item: Item) : PlayerIntent
+
+    data object ResetLyricsStyle : PlayerIntent
 }
 
-class PlayerViewModel(private val store: BellStore) :
-    ScreenViewModel<PlayerState, PlayerIntent>(
-        store,
-        { s ->
-            PlayerState(
-                s.current,
-                s.queue,
-                s.queueIndex,
-                s.audio,
-                s.lyrics,
-                s.shuffle,
-                s.repeat,
-                s.repeatOne,
-                s.buffering || s.audio.buffering,
-                s.history,
-            )
-        },
-    ) {
+internal data class PlayerActions(
+    val clearHistory: () -> Unit,
+    val clearQueue: () -> Unit,
+    val ensureLyrics: () -> Unit,
+    val moveQueue: (Long, Long) -> Unit,
+    val playHistory: (Long) -> Unit,
+    val toggleAutoPlay: () -> Unit,
+    val toggleAutoMix: () -> Unit,
+    val play: (List<Item>, Int, Long) -> Unit,
+    val toggle: () -> Unit,
+    val seek: (Long) -> Unit,
+    val next: (Boolean) -> Unit,
+    val previous: () -> Unit,
+    val shuffle: () -> Unit,
+    val repeat: () -> Unit,
+    val remove: (Int) -> Unit,
+    val enqueue: (Item) -> Unit,
+    val playNext: (Item) -> Unit = {},
+    val readSpectrumPower: (FloatArray) -> Boolean = {
+        it.fill(0f)
+        false
+    },
+    val loadArtwork: (Item, Int, Boolean) -> String? = { _, _, _ -> null },
+    val loadArtworkPixels: suspend (String) -> ByteArray = { ByteArray(0) },
+    val listeningAvatar: (String?) -> String? = { null },
+    val miniSwipeIndex: (Boolean) -> Int? = { null },
+    val favorite: (Item) -> Unit = {},
+    val setClientPreference: (String, String) -> Unit = { _, _ -> },
+    val resetLyricsStyle: () -> Unit = {},
+)
+
+class PlayerViewModel
+internal constructor(
+    val state: StateFlow<PlayerState>,
+    private val actions: PlayerActions,
+    private val syncPlayGroups: SyncPlayGroupViewModel? = null,
+) : FeatureViewModel<PlayerIntent>() {
+
+    val playback: StateFlow<AudioSnapshot> =
+        state
+            .map { playerState -> playerState.audio }
+            .distinctUntilChanged()
+            .stateIn(scope, SharingStarted.Eagerly, state.value.audio)
+
+    fun loadArtwork(item: Item, width: Int, offlineOnly: Boolean): String? =
+        actions.loadArtwork(item, width, offlineOnly)
+
+    fun readSpectrumPower(output: FloatArray): Boolean = actions.readSpectrumPower(output)
+
+    suspend fun loadArtworkPixels(url: String): ByteArray = actions.loadArtworkPixels(url)
+
+    fun listeningAvatar(userId: String?): String? = actions.listeningAvatar(userId)
+
+    fun miniSwipeIndex(forward: Boolean): Int? = actions.miniSwipeIndex(forward)
+
+    fun favorite(item: Item) = actions.favorite(item)
+
+    fun setClientPreference(key: String, value: String) = actions.setClientPreference(key, value)
+
+    fun loadListeningGroups() = syncPlayGroups?.refreshGroups()
+
+    fun createListeningGroup(name: String) = syncPlayGroups?.create(name)
+
+    fun joinListeningGroup(id: String) = syncPlayGroups?.join(id)
+
+    fun leaveListeningGroup() = syncPlayGroups?.leave()
+
+    override fun close() {
+        super.close()
+        syncPlayGroups?.close()
+    }
+
     private val presentationMutable = kotlinx.coroutines.flow.MutableStateFlow(PlayerPresentation())
     val presentation: kotlinx.coroutines.flow.StateFlow<PlayerPresentation> = presentationMutable
 
@@ -123,10 +197,8 @@ class PlayerViewModel(private val store: BellStore) :
             }
             PlayerIntent.ClearConfirmed -> {
                 current.queueConfirmation?.let {
-                    store.accept(
-                        if (it == QueueConfirmation.History) BellIntent.ClearHistory
-                        else BellIntent.ClearQueue
-                    )
+                    if (it == QueueConfirmation.History) actions.clearHistory()
+                    else actions.clearQueue()
                 }
                 presentationMutable.value = current.copy(queueConfirmation = null)
                 return
@@ -134,7 +206,7 @@ class PlayerViewModel(private val store: BellStore) :
             is PlayerIntent.SelectPanel -> {
                 val nextPanel =
                     if (current.panel == intent.panel) PlayerPanel.Cover else intent.panel
-                if (nextPanel == PlayerPanel.Lyrics) store.ensureLyricsForCurrent()
+                if (nextPanel == PlayerPanel.Lyrics) actions.ensureLyrics()
                 presentationMutable.value =
                     current.copy(
                         panel = nextPanel,
@@ -156,24 +228,23 @@ class PlayerViewModel(private val store: BellStore) :
             }
             else -> Unit
         }
-        store.accept(
-            when (intent) {
-                is PlayerIntent.MoveQueue -> BellIntent.MoveQueue(intent.fromKey, intent.toKey)
-                is PlayerIntent.PlayHistory -> BellIntent.PlayHistory(intent.key)
-                PlayerIntent.AutoPlay -> BellIntent.AutoPlay
-                PlayerIntent.AutoMix -> BellIntent.AutoMix
-                is PlayerIntent.Play ->
-                    BellIntent.Play(intent.items, intent.index, intent.positionMs)
-                PlayerIntent.Toggle -> BellIntent.Toggle
-                is PlayerIntent.Seek -> BellIntent.Seek(intent.ms)
-                is PlayerIntent.Next -> BellIntent.Next(intent.automatic)
-                PlayerIntent.Previous -> BellIntent.Previous
-                PlayerIntent.Shuffle -> BellIntent.Shuffle
-                PlayerIntent.Repeat -> BellIntent.Repeat
-                is PlayerIntent.Remove -> BellIntent.Remove(intent.index)
-                is PlayerIntent.Enqueue -> BellIntent.Enqueue(intent.item)
-                else -> return
-            }
-        )
+        when (intent) {
+            PlayerIntent.ResetLyricsStyle -> actions.resetLyricsStyle()
+            is PlayerIntent.MoveQueue -> actions.moveQueue(intent.fromKey, intent.toKey)
+            is PlayerIntent.PlayHistory -> actions.playHistory(intent.key)
+            PlayerIntent.AutoPlay -> actions.toggleAutoPlay()
+            PlayerIntent.AutoMix -> actions.toggleAutoMix()
+            is PlayerIntent.Play -> actions.play(intent.items, intent.index, intent.positionMs)
+            PlayerIntent.Toggle -> actions.toggle()
+            is PlayerIntent.Seek -> actions.seek(intent.ms)
+            is PlayerIntent.Next -> actions.next(intent.automatic)
+            PlayerIntent.Previous -> actions.previous()
+            PlayerIntent.Shuffle -> actions.shuffle()
+            PlayerIntent.Repeat -> actions.repeat()
+            is PlayerIntent.Remove -> actions.remove(intent.index)
+            is PlayerIntent.Enqueue -> actions.enqueue(intent.item)
+            is PlayerIntent.PlayNext -> actions.playNext(intent.item)
+            else -> Unit
+        }
     }
 }

@@ -1,25 +1,38 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.search.composables
 
-import androidx.compose.animation.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.style.*
-import androidx.compose.ui.unit.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.copy
+import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.add_to_queue
+import com.mocharealm.bell.resources.albums
+import com.mocharealm.bell.resources.artists
+import com.mocharealm.bell.resources.favorites
+import com.mocharealm.bell.resources.genre
+import com.mocharealm.bell.resources.music
+import com.mocharealm.bell.resources.open
+import com.mocharealm.bell.resources.playlists
+import com.mocharealm.bell.resources.songs
+import com.mocharealm.bell.resources.unfavorite
 import com.mocharealm.bell.ui.composables.MusicArtwork
+import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.composables.MusicDownloadMarker
 import com.mocharealm.bell.ui.composables.MusicMenu
 import com.mocharealm.bell.ui.composables.MusicMenuAction
@@ -29,7 +42,15 @@ import com.mocharealm.bell.ui.nav.rememberArtworkLink
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun MusicSearchRow(model: BellStore, state: BellState, item: Item, history: Boolean) {
+internal fun MusicSearchRow(
+    artworkState: MusicArtworkState,
+    loadArtwork: (Item, Int, Boolean) -> String?,
+    item: Item,
+    downloaded: Boolean,
+    onOpen: () -> Unit,
+    onFavorite: () -> Unit,
+    onEnqueue: () -> Unit,
+) {
     val text_add_to_queue = stringResource(Res.string.add_to_queue)
     val text_albums = stringResource(Res.string.albums)
     val text_artists = stringResource(Res.string.artists)
@@ -41,7 +62,7 @@ internal fun MusicSearchRow(model: BellStore, state: BellState, item: Item, hist
     val text_songs = stringResource(Res.string.songs)
     val text_unfavorite = stringResource(Res.string.unfavorite)
 
-    val link = rememberArtworkLink(item.id) { model.accept(BellIntent.OpenItem(item, history)) }
+    val link = rememberArtworkLink(item.id, open = onOpen)
     val label =
         when (item.type) {
             "Audio" -> text_songs
@@ -56,10 +77,10 @@ internal fun MusicSearchRow(model: BellStore, state: BellState, item: Item, hist
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MusicArtwork(
-            model,
-            state,
+            artworkState,
             item,
             Modifier.size(56.dp),
+            loadArtwork,
             if (item.type == "MusicArtist") 28.dp else 5.dp,
             sharedKey = link.key,
         )
@@ -72,12 +93,12 @@ internal fun MusicSearchRow(model: BellStore, state: BellState, item: Item, hist
                 Color.Gray,
             )
         }
-        if (item.type == "Audio") MusicDownloadMarker(model, state, item, Color.Gray)
+        if (item.type == "Audio") MusicDownloadMarker(item, downloaded, Color.Gray)
         MusicMenu(
             buildList {
                 add(
                     MusicMenuAction(text_open, "play") {
-                        model.accept(BellIntent.OpenItem(item, history))
+                        onOpen()
                     }
                 )
                 add(
@@ -85,13 +106,13 @@ internal fun MusicSearchRow(model: BellStore, state: BellState, item: Item, hist
                         if (item.userData.favorite) text_unfavorite else text_favorites,
                         if (item.userData.favorite) "star.fill" else "star",
                     ) {
-                        model.accept(BellIntent.Favorite(item))
+                        onFavorite()
                     }
                 )
                 if (item.type == "Audio")
                     add(
                         MusicMenuAction(text_add_to_queue, "queue") {
-                            model.accept(BellIntent.Enqueue(item))
+                            onEnqueue()
                         }
                     )
             },

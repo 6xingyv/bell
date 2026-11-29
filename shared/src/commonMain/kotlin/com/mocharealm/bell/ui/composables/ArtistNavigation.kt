@@ -4,22 +4,25 @@ package com.mocharealm.bell.ui.composables
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import com.mocharealm.bell.domain.model.*
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.*
+import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.NamedItem
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.go_to_album
+import com.mocharealm.bell.resources.go_to_artist
+import com.mocharealm.bell.ui.screen.library.LibraryMenuActions
+import com.mocharealm.bell.ui.screen.library.LibraryMenuState
 import com.mocharealm.bell.ui.utils.BellStrings
-import com.mocharealm.bell.ui.utils.LocalMusicOffline
 
 /** Artist identities come from server relations; group names containing & are never split. */
 internal fun artistChoices(
     item: Item,
-    state: BellState,
+    state: LibraryMenuState,
     albumArtists: Boolean,
     offline: Boolean = false,
 ): List<NamedItem> {
     val relations = if (albumArtists) item.albumArtists else item.artistItems
     val names = if (albumArtists) item.albumArtistNames else item.artists
-    val known = if (offline) state.offlineLibrary?.artists.orEmpty() else state.artists
+    val known = if (offline) state.offlineArtists else state.artists
     return (relations.ifEmpty {
             names.map { name ->
                 NamedItem(known.firstOrNull { it.name.equals(name, true) }?.id.orEmpty(), name)
@@ -29,29 +32,11 @@ internal fun artistChoices(
         .distinctBy { it.id.ifBlank { it.name.lowercase() } }
 }
 
-private fun openArtist(
-    model: BellStore,
-    choice: NamedItem,
-    offline: Boolean,
-    leave: () -> Unit = {},
-) {
-    leave()
-    if (choice.id.isNotBlank())
-        model.accept(BellIntent.OpenAlbum(Item(choice.id, choice.name, "MusicArtist"), offline))
-    else
-        model.accept(
-            BellIntent.GoToArtist(
-                Item("artist-name:${choice.name}", artists = listOf(choice.name)),
-                offline,
-            )
-        )
-}
-
 internal fun artistChoiceMenu(
-    model: BellStore,
     choices: List<NamedItem>,
-    offline: Boolean = false,
-    leave: () -> Unit = {},
+    offline: Boolean,
+    loadArtwork: (Item, Int, Boolean) -> String?,
+    onOpenArtist: (NamedItem, Boolean) -> Unit,
 ): List<MusicMenuAction> = choices.map { choice ->
     MusicMenuAction(
         choice.name,
@@ -60,28 +45,31 @@ internal fun artistChoiceMenu(
         avatarUrl =
             choice.id
                 .takeIf { it.isNotBlank() }
-                ?.let { model.artwork(Item(it, choice.name, "MusicArtist"), 96, offline) },
+                ?.let { loadArtwork(Item(it, choice.name, "MusicArtist"), 96, offline) },
     ) {
-        openArtist(model, choice, offline, leave)
+        onOpenArtist(choice, offline)
     }
 }
 
 @Composable
 internal fun AlbumArtistLink(
-    model: BellStore,
-    state: BellState,
-    album: Item,
+    choices: List<NamedItem>,
+    offline: Boolean,
+    loadArtwork: (Item, Int, Boolean) -> String?,
+    onOpenArtist: (NamedItem, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val offline = LocalMusicOffline.current
-    val choices = artistChoices(album, state, true, offline)
     if (choices.size > 1)
-        MusicTextMenu(artistChoiceMenu(model, choices, offline), modifier, content)
+        MusicTextMenu(
+            artistChoiceMenu(choices, offline, loadArtwork, onOpenArtist),
+            modifier,
+            content,
+        )
     else
         androidx.compose.foundation.layout.Box(
             modifier.clickable(enabled = choices.isNotEmpty()) {
-                choices.firstOrNull()?.let { openArtist(model, it, offline) }
+                choices.firstOrNull()?.let { onOpenArtist(it, offline) }
             }
         ) {
             content()
@@ -90,18 +78,25 @@ internal fun AlbumArtistLink(
 
 internal fun playerArtistMenu(
     strings: BellStrings,
-    model: BellStore,
-    state: BellState,
+    state: LibraryMenuState,
+    actions: LibraryMenuActions,
     item: Item,
     leave: () -> Unit,
     offlineOnly: Boolean = false,
 ): List<MusicMenuAction> {
-    val choices = artistChoices(item, state, false, offlineOnly)
-    val selection = artistChoiceMenu(model, choices, offlineOnly, leave)
-    val album =
-        (if (offlineOnly) state.offlineLibrary?.albums.orEmpty() else state.albums).firstOrNull {
-            it.id == item.albumId
+    val choices = artistChoices(item, state, albumArtists = false, offline = offlineOnly)
+    val selection =
+        artistChoiceMenu(
+            choices,
+            offlineOnly,
+            actions.loadArtwork,
+        ) { choice, offline ->
+            leave()
+            actions.openArtist(choice, offline)
         }
+    val albums = if (offlineOnly) state.offlineAlbums else state.albums
+    val album =
+        albums.firstOrNull { it.id == item.albumId }
             ?: item.albumId?.let {
                 Item(
                     it,
@@ -119,7 +114,10 @@ internal fun playerArtistMenu(
             subtitle = item.artist.takeIf { it.isNotBlank() },
             children = if (choices.size > 1) selection else emptyList(),
         ) {
-            choices.firstOrNull()?.let { openArtist(model, it, offlineOnly, leave) }
+            choices.firstOrNull()?.let {
+                leave()
+                actions.openArtist(it, offlineOnly)
+            }
         },
         MusicMenuAction(
             strings[Res.string.go_to_album],
@@ -129,7 +127,7 @@ internal fun playerArtistMenu(
         ) {
             album?.let {
                 leave()
-                model.accept(BellIntent.OpenAlbum(it, offlineOnly))
+                actions.openAlbum(it, offlineOnly)
             }
         },
     )

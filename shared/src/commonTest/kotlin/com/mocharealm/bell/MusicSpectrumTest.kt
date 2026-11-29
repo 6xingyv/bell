@@ -3,7 +3,9 @@ package com.mocharealm.bell
 
 import com.mocharealm.bell.domain.playback.MusicSpectrum
 import com.mocharealm.bell.domain.playback.MusicSpectrumEnvelope
-import kotlin.test.*
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class MusicSpectrumTest {
     @Test

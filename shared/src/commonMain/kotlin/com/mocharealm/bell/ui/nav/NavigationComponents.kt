@@ -5,14 +5,15 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.mocharealm.bell.ui.BellStore
 import com.mocharealm.bell.ui.composables.MusicHeader
+import com.mocharealm.bell.ui.screen.search.SearchViewModel
 
 @Composable
 expect fun MusicNavigationHost(
     route: String,
+    backStack: List<String>,
     selectedTab: String,
-    model: BellStore,
+    searchModel: SearchViewModel,
     header: (String) -> MusicHeader,
     onBack: (String) -> Unit,
     onTab: (String) -> Unit,

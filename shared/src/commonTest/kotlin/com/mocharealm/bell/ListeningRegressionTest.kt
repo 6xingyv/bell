@@ -1,94 +1,63 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell
 
-import com.mocharealm.bell.data.network.*
-import com.mocharealm.bell.domain.model.*
+import com.mocharealm.bell.domain.model.ListeningEntry
+import com.mocharealm.bell.domain.model.ListeningGroup
+import com.mocharealm.bell.domain.model.Session
+import com.mocharealm.bell.domain.model.SyncPlayAction
+import com.mocharealm.bell.domain.model.SyncPlayEvent
+import com.mocharealm.bell.domain.model.SyncPlayGroupEvent
+import com.mocharealm.bell.domain.model.SyncPlayQueue
+import com.mocharealm.bell.domain.model.SyncPlayQueueReason
+import com.mocharealm.bell.domain.model.SyncPlayRepeatMode
+import com.mocharealm.bell.domain.model.SyncPlayRequest
+import com.mocharealm.bell.domain.model.SyncPlayResponse
+import com.mocharealm.bell.domain.model.SyncPlayServerTime
+import com.mocharealm.bell.domain.model.SyncPlayShuffleMode
+import com.mocharealm.bell.domain.model.User
+import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.domain.playback.ListeningSession
-import com.mocharealm.bell.domain.repository.MusicRepository
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.*
-import io.ktor.http.*
-import kotlin.test.*
+import com.mocharealm.bell.domain.repository.SyncPlayRepository
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.test.*
-import kotlinx.serialization.json.*
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ListeningRegressionTest {
     private val session = Session("http://server", "fixture-token", User("user"), "device")
 
     @Test
-    fun largeQueuesUseBoundedMetadataRequests() = runTest {
-        val sizes = mutableListOf<Int>()
-        val client =
-            HttpClient(
-                MockEngine { request ->
-                    assertTrue(request.url.toString().length < 6000)
-                    val ids = request.url.parameters["Ids"]!!.split(',')
-                    sizes += ids.size
-                    respond(
-                        buildJsonObject {
-                            put(
-                                "Items",
-                                JsonArray(
-                                    ids.map { id ->
-                                        buildJsonObject {
-                                            put("Id", id)
-                                            put("Name", id)
-                                        }
-                                    }
-                                ),
-                            )
-                            put("TotalRecordCount", ids.size)
-                        }
-                            .toString(),
-                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
-                    )
-                }
-            ) {
-                configureClient(this)
-            }
-        try {
-            val ids = (0 until 453).map { it.toString().padStart(32, '0') }
-            assertEquals(453, JellyfinApi(client).byIds(session, ids).size)
-            assertEquals(listOf(80, 80, 80, 80, 80, 53), sizes)
-        } finally {
-            client.close()
-        }
-    }
-
-    @Test
     fun queueLookupFailureDoesNotDisconnectOrLeaveGroup() = runTest {
-        val events = MutableSharedFlow<JsonObject>()
-        val requests = mutableListOf<String>()
+        val events = MutableSharedFlow<SyncPlayEvent>()
+        val requests = mutableListOf<SyncPlayAction>()
         val errors = mutableListOf<Exception>()
         var attempts = 0
-        val client =
-            HttpClient(
-                MockEngine {
-                    respond("{}", headers = headersOf(HttpHeaders.ContentType, "application/json"))
-                }
-            ) {
-                configureClient(this)
-            }
         val repository =
-            object : MusicRepository by JellyfinApi(client) {
-                override fun listeningEvents(s: Session) = events
+            object : SyncPlayRepository {
+                override suspend fun users(session: Session) = listOf(User("user", "Listener"))
 
-                override suspend fun serverTime(s: Session) = buildJsonObject {
-                    put("RequestReceptionTime", Clock.System.now().toString())
-                    put("ResponseTransmissionTime", Clock.System.now().toString())
+                override suspend fun groups(session: Session) = listOf(group)
+
+                override suspend fun serverTime(session: Session) =
+                    SyncPlayServerTime(
+                        Clock.System.now().toEpochMilliseconds(),
+                        Clock.System.now().toEpochMilliseconds(),
+                    )
+
+                override suspend fun request(
+                    session: Session,
+                    request: SyncPlayRequest,
+                ): SyncPlayResponse {
+                    requests += request.action
+                    return SyncPlayResponse()
                 }
 
-                override suspend fun listeningRequest(
-                    s: Session,
-                    operation: String,
-                    body: JsonObject,
-                ): JsonObject {
-                    requests += operation
-                    return JsonObject(emptyMap())
-                }
+                override fun events(session: Session) = events
             }
         val listening =
             ListeningSession(
@@ -102,72 +71,41 @@ class ListeningRegressionTest {
                 { AudioSnapshot() },
                 errors::add,
             )
-        fun message(type: String, data: JsonObject) = buildJsonObject {
-            put("MessageType", type)
-            put("Data", data)
-        }
-        val group = buildJsonObject {
-            put("GroupId", "group")
-            put("GroupName", "Test")
-            put("Participants", JsonArray(listOf(JsonPrimitive("Listener"))))
-            put("State", "Waiting")
-        }
-        val update = buildJsonObject {
-            put("GroupId", "group")
-            put("Type", "PlayQueue")
-            put(
-                "Data",
-                buildJsonObject {
-                    put(
-                        "Playlist",
-                        JsonArray(
-                            listOf(
-                                buildJsonObject {
-                                    put("ItemId", "song")
-                                    put("PlaylistItemId", "entry")
-                                    put("AddedByUserId", "user")
-                                    put("AddedByUserName", "Listener")
-                                }
-                            )
-                        ),
-                    )
-                    put("PlayingItemIndex", 0)
-                    put("StartPositionTicks", 0)
-                    put("IsPlaying", false)
-                    put("Reason", "NewPlaylist")
-                },
-            )
-        }
+
         try {
             listening.connect(session)
             runCurrent()
-            events.emit(buildJsonObject { put("MessageType", "BellConnected") })
+            events.emit(SyncPlayEvent.Connected)
             runCurrent()
-            events.emit(
-                message(
-                    "SyncPlayGroupUpdate",
-                    buildJsonObject {
-                        put("GroupId", "group")
-                        put("Type", "GroupJoined")
-                        put("Data", group)
-                    },
-                )
-            )
+            events.emit(SyncPlayEvent.GroupChanged(SyncPlayGroupEvent.Joined(group)))
             runCurrent()
-            events.emit(message("SyncPlayGroupUpdate", update))
+            events.emit(SyncPlayEvent.GroupChanged(SyncPlayGroupEvent.QueueChanged(queue)))
             runCurrent()
             assertEquals(1, errors.size)
             assertTrue(listening.state.value.connected)
             assertEquals("group", listening.state.value.group?.id)
-            events.emit(message("SyncPlayGroupUpdate", update))
+            events.emit(SyncPlayEvent.GroupChanged(SyncPlayGroupEvent.QueueChanged(queue)))
             runCurrent()
             assertEquals(2, attempts)
-            assertTrue("Ready" in requests)
-            assertFalse("Leave" in requests)
+            assertTrue(SyncPlayAction.Ready in requests)
+            assertFalse(SyncPlayAction.Leave in requests)
             assertEquals("Listener", listening.state.value.entries.single().userName)
         } finally {
             listening.connect(null)
-            client.close()
         }
     }
+
+    private val group = ListeningGroup("group", "Test", listOf("Listener"))
+
+    private val queue =
+        SyncPlayQueue(
+            groupId = "group",
+            entries = listOf(ListeningEntry("song", "entry", "user", "Listener")),
+            playingIndex = 0,
+            positionMs = 0,
+            isPlaying = false,
+            shuffleMode = SyncPlayShuffleMode.Sorted,
+            repeatMode = SyncPlayRepeatMode.RepeatNone,
+            reason = SyncPlayQueueReason.NewPlaylist,
+        )
 }

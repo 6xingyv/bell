@@ -1,54 +1,81 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.artist
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.copy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.BellIntent
-import com.mocharealm.bell.ui.BellState
-import com.mocharealm.bell.ui.BellStore
+import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.albums
+import com.mocharealm.bell.resources.artist_music_empty
+import com.mocharealm.bell.resources.latest_album
+import com.mocharealm.bell.resources.no_music
+import com.mocharealm.bell.resources.popular_songs
 import com.mocharealm.bell.ui.composables.AlbumTile
 import com.mocharealm.bell.ui.composables.EmptyMusic
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicIcon
+import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.MusicTrackRow
-import com.mocharealm.bell.ui.mvi.rememberScreenViewModel
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.nav.rememberArtworkLink
 import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun ArtistScreen(model: BellStore, state: BellState) {
+fun ArtistScreen(
+    state: ArtistState,
+    viewModel: ArtistViewModel,
+    trackMenu: (Item) -> List<MusicMenuAction>,
+) {
     val offline = LocalMusicOffline.current
-
-    val viewModel = rememberScreenViewModel(model) { ArtistViewModel(model) }
-    val observedState by viewModel.state.collectAsState()
-    val screenState = if (state === model.state.value) observedState else viewModel.snapshot(state)
-
     val text_albums = stringResource(Res.string.albums)
     val text_latest_album = stringResource(Res.string.latest_album)
     val text_no_music = stringResource(Res.string.no_music)
     val text_popular_songs = stringResource(Res.string.popular_songs)
     val text_artist_music_empty = stringResource(Res.string.artist_music_empty)
 
-    val artist = screenState.artist ?: return
-    val tracks = screenState.songs
-    val albums = screenState.albums
+    val artist = state.artist ?: return
+    val tracks = state.songs
+    val albums = state.albums
+    val loadArtwork = viewModel::loadArtwork
     MusicPage(artist.name, largeTitle = false, horizontalInset = 0.dp, underHeader = true) {
         item(key = "artist-hero") {
             BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                MusicArtwork(model, state, artist, Modifier.fillMaxSize(), 0.dp)
+                MusicArtwork(
+                    state.artwork,
+                    artist,
+                    Modifier.fillMaxSize(),
+                    loadArtwork,
+                    0.dp,
+                )
                 Box(
                     Modifier.fillMaxSize()
                         .background(
@@ -86,7 +113,7 @@ fun ArtistScreen(model: BellStore, state: BellState) {
             item(key = "artist-latest") {
                 val link =
                     rememberArtworkLink(latest.id) {
-                        model.accept(BellIntent.OpenAlbum(latest, offline))
+                        viewModel.accept(ArtistIntent.OpenAlbum(latest, offline))
                     }
                 Row(
                     Modifier.fillMaxWidth()
@@ -95,10 +122,10 @@ fun ArtistScreen(model: BellStore, state: BellState) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MusicArtwork(
-                        model,
-                        state,
+                        state.artwork,
                         latest,
                         Modifier.size(96.dp),
+                        loadArtwork,
                         7.dp,
                         sharedKey = link.key,
                     )
@@ -119,7 +146,9 @@ fun ArtistScreen(model: BellStore, state: BellState) {
                             Modifier.size(32.dp)
                                 .clip(CircleShape)
                                 .background(Color(0xFFF1F1F3))
-                                .clickable { model.accept(BellIntent.Favorite(latest)) },
+                                .clickable {
+                                    viewModel.accept(ArtistIntent.Favorite(latest))
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             MusicIcon(
@@ -148,13 +177,18 @@ fun ArtistScreen(model: BellStore, state: BellState) {
                     items(tracks.take(30).chunked(3)) { page ->
                         Column(Modifier.width(325.dp)) {
                             page.forEach { track ->
+                                val index = tracks.indexOfFirst { it.id == track.id }
                                 MusicTrackRow(
-                                    model,
-                                    state,
-                                    track,
-                                    tracks.indexOfFirst { it.id == track.id },
-                                    tracks,
-                                    swipeEnabled = false,
+                                    artworkState = state.artwork,
+                                    loadArtwork = loadArtwork,
+                                    item = track,
+                                    index = index,
+                                    tracks = tracks,
+                                    downloaded = track.id in state.downloaded,
+                                    onPlay = {
+                                        viewModel.accept(ArtistIntent.Play(tracks, index))
+                                    },
+                                    menuActions = trackMenu(track),
                                     subtitle =
                                         listOfNotNull(track.album, track.year?.toString())
                                             .joinToString(" · "),
@@ -179,7 +213,15 @@ fun ArtistScreen(model: BellStore, state: BellState) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(albums, key = { it.id }) { album ->
-                        AlbumTile(model, state, album, Modifier.width(156.dp))
+                        AlbumTile(
+                            artworkState = state.artwork,
+                            loadArtwork = loadArtwork,
+                            item = album,
+                            modifier = Modifier.width(156.dp),
+                            onOpen = {
+                                viewModel.accept(ArtistIntent.OpenAlbum(album, offline))
+                            },
+                        )
                     }
                 }
             }

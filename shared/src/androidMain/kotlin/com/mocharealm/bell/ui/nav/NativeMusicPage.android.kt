@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: LicenseRef-Mocha-1.0
+package com.mocharealm.bell.ui.nav
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
+import com.mocharealm.bell.ui.composables.LocalMusicDark
+import com.mocharealm.bell.ui.composables.LocalMusicGroupedPage
+import com.mocharealm.bell.ui.composables.LocalMusicSearchFocused
+import com.mocharealm.bell.ui.composables.LocalMusicTabletMode
+import com.mocharealm.bell.ui.composables.MusicAccent
+import com.mocharealm.bell.ui.composables.MusicText
+import io.github.neoruaa.glasmio.core.IosTypography
+import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderScrollState
+import io.github.neoruaa.glasmio.scaffold.GlasmioPageBody
+import io.github.neoruaa.glasmio.scaffold.GlasmioPullToRefreshBox
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderCollapse
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
+import kotlinx.coroutines.launch
+
+@Composable
+actual fun MusicPage(
+    title: String,
+    largeTitle: Boolean,
+    horizontalInset: Dp,
+    underHeader: Boolean,
+    refreshing: Boolean,
+    onRefresh: (() -> Unit)?,
+    scrollToTopKey: Any?,
+    alwaysShowTopBarTitle: Boolean,
+    content: LazyListScope.() -> Unit,
+) {
+    val page = LocalNativeMusicEntry.current
+    val list = page?.list ?: rememberLazyListState()
+    LaunchedEffect(scrollToTopKey) {
+        if (
+            scrollToTopKey != null &&
+                (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)
+        )
+            list.animateScrollToItem(0)
+    }
+    val collapse = rememberGlasmioHeaderCollapse(list)
+    val edge = rememberGlasmioHeaderScrollEdge(list)
+    val currentCollapse = rememberUpdatedState(if (alwaysShowTopBarTitle) 1f else collapse)
+    val currentEdge = rememberUpdatedState(edge)
+    val scroll =
+        remember(alwaysShowTopBarTitle) {
+            GlasmioHeaderScrollState({ currentCollapse.value }, { currentEdge.value })
+        }
+    SideEffect { page?.scroll = scroll }
+    val host = LocalNativeMusicPadding.current
+    val groupedPage = LocalMusicGroupedPage.current
+    val background = LocalNativeMusicBackground.current
+    val pageBackground: (@Composable BoxScope.() -> Unit)? =
+        if (groupedPage) null else ({ background() })
+    val pageBackdrop = rememberLayerBackdrop()
+    val searchLanding = title == Routes.Search && !LocalMusicSearchFocused.current
+    val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val padding =
+        PaddingValues(
+            start = horizontalInset,
+            end = horizontalInset,
+            top =
+                if (underHeader) 0.dp
+                else if (searchLanding && !LocalMusicTabletMode.current) status + 9.dp
+                else host.calculateTopPadding(),
+            bottom = LocalNativeMusicBottom.current,
+        )
+    CompositionLocalProvider(LocalBlurBackdrop provides pageBackdrop) {
+        GlasmioPageBody(
+            contentPadding = padding,
+            backdrop = pageBackdrop,
+            backgroundColor =
+                if (groupedPage)
+                    defaultGlassColors(LocalMusicDark.current, MusicAccent).groupedBackground
+                else if (LocalMusicDark.current) Color.Transparent else Color.White,
+            topBarBlurProgress = edge,
+            background = pageBackground,
+        ) { bodyPadding ->
+            val pageList: @Composable () -> Unit = {
+                LazyColumn(
+                    state = list,
+                    modifier = Modifier.fillMaxSize().consumeWindowInsets(bodyPadding),
+                    contentPadding = bodyPadding,
+                ) {
+                    if (largeTitle)
+                        item(key = "native-large-title") {
+                            androidx.compose.material3.Text(
+                                title,
+                                style = IosTypography.largeTitle,
+                                fontWeight = FontWeight.Bold,
+                                color = if (LocalMusicDark.current) Color.White else Color.Black,
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .graphicsLayer {
+                                            alpha = 1f - collapse
+                                            scaleX = 1f - .04f * collapse
+                                            scaleY = scaleX
+                                            transformOrigin = TransformOrigin(0f, .5f)
+                                        }
+                                        .blur(6.dp * collapse)
+                                        .offset(y = if (searchLanding) 0.dp else (-10).dp)
+                                        .padding(
+                                            horizontal =
+                                                (20.dp - horizontalInset).coerceAtLeast(0.dp),
+                                            vertical = 6.dp,
+                                        ),
+                            )
+                        }
+                    content()
+                }
+            }
+            if (onRefresh != null) {
+                io.github.neoruaa.glasmio.scaffold.GlasmioPullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.fillMaxSize(),
+                    indicatorPadding = PaddingValues(top = bodyPadding.calculateTopPadding()),
+                ) {
+                    pageList()
+                }
+            } else pageList()
+        }
+    }
+}
+
+@Composable
+actual fun MusicAlphabetIndex(sections: List<Pair<String, Int>>) {
+    val list = LocalNativeMusicEntry.current?.list ?: return
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+        Column(
+            Modifier.width(20.dp)
+                .padding(end = 2.dp)
+                .pointerInput(sections) {
+                    fun jump(y: Float) {
+                        if (sections.isNotEmpty()) {
+                            val index =
+                                (y / size.height * sections.size).toInt().coerceIn(sections.indices)
+                            scope.launch { list.scrollToItem(sections[index].second) }
+                        }
+                    }
+                    detectTapGestures { jump(it.y) }
+                }
+                .pointerInput(sections) {
+                    detectDragGestures(
+                        onDragStart = { position ->
+                            if (sections.isNotEmpty()) {
+                                val index =
+                                    (position.y / size.height * sections.size)
+                                        .toInt()
+                                        .coerceIn(sections.indices)
+                                scope.launch { list.scrollToItem(sections[index].second) }
+                            }
+                        }
+                    ) { change, _ ->
+                        change.consume()
+                        if (sections.isNotEmpty()) {
+                            val index =
+                                (change.position.y / size.height * sections.size)
+                                    .toInt()
+                                    .coerceIn(sections.indices)
+                            scope.launch { list.scrollToItem(sections[index].second) }
+                        }
+                    }
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            sections.forEach { (letter, _) ->
+                MusicText(letter, 10, MusicAccent, FontWeight.SemiBold, Modifier.height(14.dp))
+            }
+        }
+    }
+}

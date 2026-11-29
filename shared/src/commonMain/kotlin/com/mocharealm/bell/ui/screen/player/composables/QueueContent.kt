@@ -1,29 +1,102 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.player.composables
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.gestures.snapping.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.copy
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.copy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.*
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.*
-import com.mocharealm.bell.ui.composables.*
-import com.mocharealm.bell.ui.screen.player.*
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.add_songs_to_queue
+import com.mocharealm.bell.resources.automix
+import com.mocharealm.bell.resources.autoplay
+import com.mocharealm.bell.resources.cancel
+import com.mocharealm.bell.resources.clear
+import com.mocharealm.bell.resources.clear_history_confirmation
+import com.mocharealm.bell.resources.clear_queue_confirmation
+import com.mocharealm.bell.resources.continue_playing
+import com.mocharealm.bell.resources.move_song_down
+import com.mocharealm.bell.resources.move_song_up
+import com.mocharealm.bell.resources.playback_history
+import com.mocharealm.bell.resources.queue_source
+import com.mocharealm.bell.resources.queue_title
+import com.mocharealm.bell.resources.recommended_continuation
+import com.mocharealm.bell.resources.reorder_song
+import com.mocharealm.bell.resources.repeat_all
+import com.mocharealm.bell.resources.repeat_one
+import com.mocharealm.bell.resources.shuffle
+import com.mocharealm.bell.ui.composables.MusicIcon
+import com.mocharealm.bell.ui.composables.MusicText
+import com.mocharealm.bell.ui.composables.musicShape
+import com.mocharealm.bell.ui.screen.player.PlayerIntent
+import com.mocharealm.bell.ui.screen.player.PlayerState
+import com.mocharealm.bell.ui.screen.player.PlayerViewModel
+import com.mocharealm.bell.ui.screen.player.QueueConfirmation
 import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.stringResource
 
@@ -46,14 +119,14 @@ internal fun queueHistoryHeaderOffset(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MusicPlayerQueue(
-    model: BellStore,
-    state: BellState,
+    state: PlayerState,
     viewModel: PlayerViewModel,
     list: LazyListState,
     modifier: Modifier,
     collapsedHeight: Dp,
     drag: QueueDragState,
     tabletLayout: Boolean = false,
+    onAddSongs: () -> Unit,
 ) {
     val historyLabel = stringResource(Res.string.playback_history)
     val queueLabel = stringResource(Res.string.queue_title)
@@ -172,9 +245,11 @@ internal fun MusicPlayerQueue(
                 items(state.history, key = { "history:${it.key}" }) { entry ->
                     if (historyExpanded)
                         PlayerQueueRow(
-                            model,
-                            state,
+                            state.artwork,
+                            viewModel::loadArtwork,
                             entry.item,
+                            listeningActive = false,
+                            loadListeningAvatar = viewModel::listeningAvatar,
                             Modifier.animateItem().queueEdgeFade(list, "history:${entry.key}") {
                                 showHistory
                             },
@@ -267,9 +342,11 @@ internal fun MusicPlayerQueue(
                                     )
                             }
                     PlayerQueueRow(
-                        model,
-                        state,
+                        state.artwork,
+                        viewModel::loadArtwork,
                         item,
+                        state.listening.active,
+                        viewModel::listeningAvatar,
                         Modifier.animateItem(
                                 placementSpec = spring(dampingRatio = 1f, stiffness = 420f)
                             )
@@ -299,7 +376,7 @@ internal fun MusicPlayerQueue(
                             .height(56.dp)
                             .queueEdgeFade(list, "queue-add-songs") { showHistory }
                             .clickable {
-                                model.accept(BellIntent.Dialog(LibraryDialog.AddToQueue))
+                                onAddSongs()
                             },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -361,8 +438,8 @@ internal fun MusicPlayerQueue(
 
 @Composable
 internal fun QueueDragOverlay(
-    model: BellStore,
-    state: BellState,
+    state: PlayerState,
+    viewModel: PlayerViewModel,
     drag: QueueDragState,
     viewportTop: Dp,
     viewportStart: Dp = 0.dp,
@@ -396,9 +473,11 @@ internal fun QueueDragOverlay(
                 lift,
             ) {
                 PlayerQueueRow(
-                    model,
-                    state,
+                    state.artwork,
+                    viewModel::loadArtwork,
                     item,
+                    state.listening.active,
+                    viewModel::listeningAvatar,
                     Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = inset),
                     handle = Modifier,
                     entry = state.listening.entries.getOrNull(state.queueKeys.indexOf(drag.key)),

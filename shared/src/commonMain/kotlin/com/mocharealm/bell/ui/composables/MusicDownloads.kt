@@ -1,22 +1,49 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.composables
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.copy
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.plus
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.copy
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.plus
 import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.resources.*
-import com.mocharealm.bell.ui.*
+import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.cancel_download
+import com.mocharealm.bell.resources.download
+import com.mocharealm.bell.resources.downloaded
 import com.mocharealm.bell.ui.utils.LocalMusicPlayerPlus
 import com.mocharealm.bell.ui.utils.musicBackground
 import com.mocharealm.bell.ui.utils.musicPlus
@@ -26,8 +53,9 @@ internal val LocalMusicDownloadProgress =
     staticCompositionLocalOf<State<Map<String, Float>>?> { null }
 
 @Composable
-private fun downloadProgress(model: BellStore, id: String): State<Float?> {
-    val progress = LocalMusicDownloadProgress.current ?: model.downloadProgress.collectAsState()
+private fun downloadProgress(progress: State<Map<String, Float>>?, id: String): State<Float?> {
+    if (progress == null)
+        return remember(id) { androidx.compose.runtime.mutableStateOf<Float?>(null) }
     return remember(progress, id) {
         derivedStateOf(structuralEqualityPolicy()) { progress.value[id] }
     }
@@ -65,13 +93,13 @@ private fun DownloadRing(progress: Float, color: Color, modifier: Modifier) {
 }
 
 @Composable
-internal fun MusicDownloadMarker(model: BellStore, state: BellState, item: Item, color: Color) {
-    val progress by downloadProgress(model, item.id)
+internal fun MusicDownloadMarker(item: Item, downloaded: Boolean, color: Color) {
+    val progress by downloadProgress(LocalMusicDownloadProgress.current, item.id)
     if (progress != null)
         Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
             DownloadRing(progress!!, color, Modifier.size(12.dp))
         }
-    else if (item.id in state.downloaded)
+    else if (downloaded)
         Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
             MusicIcon("download", color, 13.dp, stringResource(Res.string.downloaded))
         }
@@ -79,18 +107,19 @@ internal fun MusicDownloadMarker(model: BellStore, state: BellState, item: Item,
 
 @Composable
 internal fun AlbumDownloadButton(
-    model: BellStore,
-    state: BellState,
     item: Item,
-    tracks: List<Item>,
+    downloading: Boolean,
+    downloaded: Boolean,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onRemove: () -> Unit,
 ) {
-    val progress by downloadProgress(model, item.id)
-    val downloading = progress != null || item.id in state.downloading
-    val complete = item.id in state.downloadedCollections
+    val progress by downloadProgress(LocalMusicDownloadProgress.current, item.id)
+    val active = progress != null || downloading
     val label =
         stringResource(
-            if (downloading) Res.string.cancel_download
-            else if (complete) Res.string.downloaded else Res.string.download
+            if (active) Res.string.cancel_download
+            else if (downloaded) Res.string.downloaded else Res.string.download
         )
     Box(
         Modifier.size(48.dp)
@@ -98,17 +127,13 @@ internal fun AlbumDownloadButton(
             .musicBackground(Color.White.copy(alpha = .12f))
             .semantics { contentDescription = label }
             .clickable {
-                model.accept(
-                    if (downloading) BellIntent.CancelDownload(item)
-                    else if (complete) BellIntent.RemoveDownload(item)
-                    else BellIntent.Download(item, tracks)
-                )
+                if (active) onCancel() else if (downloaded) onRemove() else onDownload()
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (downloading) {
+        if (active) {
             DownloadRing(progress ?: 0f, Color.White, Modifier.size(26.dp))
             MusicIcon("stop.fill", Color.White, 10.dp)
-        } else MusicIcon(if (complete) "check" else "arrowDown", Color.White, 25.dp)
+        } else MusicIcon(if (downloaded) "check" else "arrowDown", Color.White, 25.dp)
     }
 }
