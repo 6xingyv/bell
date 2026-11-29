@@ -17,6 +17,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
+import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 
@@ -121,5 +122,19 @@ actual fun SettingsAlertDialog(
                 )
             },
         content = content,
+    )
+}
+
+@Composable
+internal actual fun SettingsPopupSelector(
+    selected: String,
+    options: Map<String, String>,
+    onSelected: (String) -> Unit,
+) {
+    GlasmioPopUpButton(
+        selected = selected,
+        items = options.keys.toList(),
+        onSelected = onSelected,
+        label = { options.getValue(it) },
     )
 }

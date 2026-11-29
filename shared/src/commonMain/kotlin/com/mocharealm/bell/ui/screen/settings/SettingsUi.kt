@@ -56,6 +56,13 @@ expect fun SettingsListRow(
     titleAlignment: TextAlign = TextAlign.Start,
 )
 
+@Composable
+internal expect fun SettingsPopupSelector(
+    selected: String,
+    options: Map<String, String>,
+    onSelected: (String) -> Unit,
+)
+
 @Composable expect fun SettingsSectionTitle(title: String, modifier: Modifier = Modifier)
 
 @Composable expect fun SettingsTableFooter(text: String, modifier: Modifier = Modifier)
