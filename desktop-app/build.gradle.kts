@@ -18,10 +18,17 @@ dependencies {
     implementation(libs.coroutines.swing)
 }
 
-compose.desktop { application { mainClass = "com.mocharealm.bell.desktop.MainKt" } }
+val releaseVersion = providers.gradleProperty("releaseVersion").orElse("0.2.0")
+
+compose.desktop {
+    application {
+        mainClass = "com.mocharealm.bell.desktop.MainKt"
+        jvmArgs += "-Djellify.version=${releaseVersion.get()}"
+    }
+}
 
 tasks.withType<JavaExec>().configureEach {
-    systemProperty("jellify.version", providers.gradleProperty("releaseVersion").getOrElse("0.1.0"))
+    systemProperty("jellify.version", releaseVersion.get())
     val audioDir =
         rootProject.file(
             providers.gradleProperty("desktopAudioDir").getOrElse("vendor/foundation-audio")

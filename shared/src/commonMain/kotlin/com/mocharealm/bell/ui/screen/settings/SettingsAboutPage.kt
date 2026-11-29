@@ -44,6 +44,8 @@ import com.mocharealm.bell.ui.nav.MusicPage
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
+@Composable internal expect fun installedBellVersion(): String?
+
 @Composable
 internal fun AboutSettings(
     foreground: Color,
@@ -54,7 +56,7 @@ internal fun AboutSettings(
 ) {
     val title = stringResource(Res.string.about_bell)
     val appName = stringResource(Res.string.app_name)
-    val version = stringResource(Res.string.settings_version, "0.1.3")
+    val version = installedBellVersion()?.let { stringResource(Res.string.settings_version, it) }
     val contributors = stringResource(Res.string.settings_contributors)
     val contributorsFooter = stringResource(Res.string.settings_contributors_footer)
     val developer = stringResource(Res.string.settings_developer)
@@ -84,7 +86,7 @@ internal fun AboutSettings(
                     )
                     Spacer(Modifier.height(12.dp))
                     MusicText(appName, 34, foreground, FontWeight.Bold)
-                    MusicText(version, 16, secondary)
+                    if (version != null) MusicText(version, 16, secondary)
                 }
                 Column {
                     SettingsSection(contributors, secondary) {
