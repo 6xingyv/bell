@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui
 
-import android.app.*
-import android.content.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.*
+import android.app.Application
+import android.content.Intent
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -14,7 +12,9 @@ import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import com.mocharealm.bell.data.network.JellyfinApi
+import com.mocharealm.bell.data.network.repositories
 import com.mocharealm.bell.data.platform.AndroidAudio
+import com.mocharealm.bell.data.platform.AndroidDiagnosticReporter
 import com.mocharealm.bell.data.platform.AndroidSessionStore
 import com.mocharealm.bell.data.platform.androidClient
 import com.mocharealm.bell.data.storage.MetadataRefreshJob
@@ -30,17 +30,29 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         client = androidClient()
-        val media = androidMediaLibrary(this, client)
-        startBell(
+        val diagnostics = AndroidDiagnosticReporter(this)
+        diagnostics.initialize()
+        val api =
             JellyfinApi(
                 client,
                 deviceName = { com.mocharealm.bell.data.platform.androidDeviceName(this) },
-            ),
-            AndroidSessionStore(this),
-            AndroidAudio(this, client, media.audioCache) {
+            )
+        val media = androidMediaLibrary(this, client, api, diagnostics)
+        val sessionStore = AndroidSessionStore(this)
+        startBell(
+            api.repositories(),
+            sessionStore,
+            sessionStore,
+            AndroidAudio(
+                this,
+                client,
+                media.audioCache,
+                diagnostics = diagnostics,
+            ) {
                 startForegroundService(Intent(this, PlaybackService::class.java))
             },
             media,
+            diagnostics,
         )
         MetadataRefreshJob.schedule(this)
     }
