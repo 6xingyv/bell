@@ -2,21 +2,12 @@
 package com.mocharealm.bell.data.platform
 
 import android.content.Context
-import android.os.Handler
-import android.os.HandlerThread
-import android.os.ParcelFileDescriptor
-import android.os.ProxyFileDescriptorCallback
-import android.os.storage.StorageManager
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.system.ErrnoException
-import android.system.OsConstants
 import android.util.Base64
 import com.mocharealm.bell.data.network.configureClient
 import com.mocharealm.bell.data.network.wireJson
-import com.mocharealm.bell.data.playback.AudioRangeReader
 import com.mocharealm.bell.data.playback.StreamingAudioCache
-import com.mocharealm.bell.data.playback.readCompleteFileRange
 import com.mocharealm.bell.data.storage.decodeStoredSessions
 import com.mocharealm.bell.domain.model.PlaybackSource
 import com.mocharealm.bell.domain.model.Session
@@ -32,6 +23,9 @@ import com.mocharealm.bell.domain.time.monotonicMillis
 import com.mocharealm.foundation.audio.AudioEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import java.io.File
+import java.net.URI
+import java.nio.ByteBuffer
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -122,68 +116,6 @@ class AndroidSessionStore(context: Context) : SessionStore, ClientPreferencesSto
 /**
  * A seekable, bounded-memory HTTP range reader. Native pread calls execute on a dedicated handler.
  */
-class RangeFile(
-    private val client: HttpClient,
-    private val url: String,
-    private val length: Long,
-    private val disk: StreamingAudioCache.Entry? = null,
-    private val diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
-) : ProxyFileDescriptorCallback() {
-    private val reader = AudioRangeReader(client, url, length)
-    private val released = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val fallbackReported = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    init {
-        disk?.acquire()
-    }
-
-    fun cancel() {
-        if (released.compareAndSet(false, true)) {
-            reader.close()
-            disk?.release()
-        }
-    }
-
-    override fun onGetSize(): Long {
-        return length
-    }
-
-    override fun onRead(offset: Long, size: Int, data: ByteArray): Int {
-        if (released.get()) throw ErrnoException("read", OsConstants.EBADF)
-        if (offset < 0 || size < 0 || size > data.size)
-            throw ErrnoException("read", OsConstants.EINVAL)
-        val before = monotonicMillis()
-        return try {
-            val result = runBlocking {
-                readCompleteFileRange(offset, size, length) { position, count, destination ->
-                    val cached = disk?.prefixRead(position, count, data, destination) ?: 0
-                    if (cached > 0) cached
-                    else {
-                        val awaited = disk?.awaitPrefix(position, count, data, destination) ?: 0
-                        if (awaited > 0) awaited
-                        else {
-                            if (disk != null && fallbackReported.compareAndSet(false, true))
-                                diagnostics.record(DiagnosticCode.AudioCacheNetworkFallback)
-                            reader.read(position, count, data, destination)
-                        }
-                    }
-                }
-            }
-            val elapsed = monotonicMillis() - before
-            if (elapsed > 150) diagnostics.record(DiagnosticCode.AudioRangeReadSlow)
-            result
-        } catch (e: Exception) {
-            if (!released.get())
-                diagnostics.record(DiagnosticCode.AudioRangeReadFailure, e::class.simpleName)
-            throw ErrnoException("http range read", OsConstants.EIO)
-        }
-    }
-
-    override fun onRelease() {
-        cancel()
-    }
-}
-
 class AndroidAudio(
     private val context: Context,
     private val client: HttpClient,
@@ -192,14 +124,12 @@ class AndroidAudio(
     private val diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
     private val onStart: () -> Unit,
 ) : AudioPlayer {
-    private val thread = HandlerThread("Bell range reader").apply { start() }
     private val lock = Mutex()
-    private var descriptor: ParcelFileDescriptor? = null
     private val controlScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val playGeneration = java.util.concurrent.atomic.AtomicLong(0)
-    @Volatile private var activeRange: RangeFile? = null
-    private var pendingRange: RangeFile? = null
+    private var activeSource: PlaybackSource? = null
     @Volatile private var desiredAutoMix = false
+    private var appliedAutoMix = false
     @Volatile private var desiredSoundCheck = false
     private val transitionLock = Any()
     @Volatile private var generation = 0L
@@ -225,15 +155,13 @@ class AndroidAudio(
         play(PlaybackSource(url, url.substringBefore('?')), durationMs)
 
     override suspend fun play(source: PlaybackSource, durationMs: Long) =
+        play(source, durationMs, 0)
+
+    override suspend fun play(source: PlaybackSource, durationMs: Long, positionMs: Long) =
         withContext(Dispatchers.IO) {
             val expected = playGeneration.incrementAndGet()
-            // Closing the Java read scope wakes a worker blocked in native pread/probing.
-            // Do this before taking the command mutex or waiting for AudioEngine.stop().
-            activeRange?.cancel()
             synchronized(transitionLock) {
                 generation++
-                pendingRange?.cancel()
-                pendingRange = null
                 pendingKey = null
                 pendingSource = null
             }
@@ -248,52 +176,60 @@ class AndroidAudio(
                 wasBuffering = false
                 failureLogged = false
                 AudioEngine.stop()
-                descriptor?.close()
-                descriptor = null
                 cache.prioritize(source)
-                val fd =
-                    if (source.url.startsWith("file:")) {
-                        activeRange = null
-                        ParcelFileDescriptor.open(
-                            java.io.File(java.net.URI(source.url)),
-                            ParcelFileDescriptor.MODE_READ_ONLY,
-                        )
-                    } else {
-                        val entry = cache.entry(source)
-                        entry.start()
-                        val length = entry.length()
-                        ensureActive()
-                        if (expected != playGeneration.get()) return@withLock
-                        val callback = RangeFile(client, source.url, length, entry, diagnostics)
-                        activeRange = callback
-                        context
-                            .getSystemService(StorageManager::class.java)
-                            .openProxyFileDescriptor(
-                                ParcelFileDescriptor.MODE_READ_ONLY,
-                                callback,
-                                Handler(thread.looper),
-                            )
-                    }
-                descriptor = fd
                 duration = durationMs
+                activeSource = null
                 try {
-                    check(AudioEngine.playFd(fd.fd)) { "foundation.audio could not open audio" }
+                    val accepted =
+                        if (source.url.startsWith("file:"))
+                            AudioEngine.play(File(URI(source.url)).absolutePath)
+                        else playRemote(source, boundedPosition(positionMs), paused = false)
+                    check(accepted) { "foundation.audio could not open audio" }
+                    if (positionMs > 0 && source.url.startsWith("file:"))
+                        AudioEngine.seekTo(boundedPosition(positionMs))
                     ensureActive()
                     if (expected != playGeneration.get()) return@withLock
                     transitionCount = 0
                     nativeEntryKey = null
+                    activeSource = source
                     explicitlyPaused = false
                     started = true
                     onStart()
                 } catch (e: Exception) {
-                    activeRange?.cancel()
                     AudioEngine.stop()
-                    fd.close()
-                    descriptor = null
+                    cache.stopPlayback()
                     throw e
                 }
             }
         }
+
+    private fun playRemote(source: PlaybackSource, positionMs: Long, paused: Boolean): Boolean {
+        val input = cache.open(source, positionMs)
+        var accepted = false
+        try {
+            accepted =
+                AudioEngine.playSource(
+                    object : AudioEngine.Source {
+                        override fun readAt(offset: Long, buffer: ByteBuffer) =
+                            input.readAt(offset, buffer)
+
+                        override fun getSize() = input.getSize()
+
+                        override fun cancel() = input.cancel()
+
+                        override fun close() = input.close()
+                    },
+                    input.seekable,
+                    input.positionMs,
+                    input.seekMs,
+                    duration,
+                    paused,
+                )
+            return accepted
+        } finally {
+            if (!accepted) input.close()
+        }
+    }
 
     private fun acceptNativeTransition() {
         if (pendingKey != null && AudioEngine.getQueueIndex() >= 0) {
@@ -301,11 +237,7 @@ class AndroidAudio(
             pendingKey = null
             transitionCount++
             duration = pendingDuration
-            activeRange?.cancel()
-            activeRange = pendingRange
-            pendingRange = null
-            descriptor?.close()
-            descriptor = null
+            activeSource = pendingSource
             pendingSource?.let { cache.prioritize(it) }
             pendingSource = null
         }
@@ -314,54 +246,25 @@ class AndroidAudio(
     override suspend fun prepareTransition(source: PlaybackSource, key: Long, durationMs: Long) =
         withContext(Dispatchers.IO) {
             val expected = generation
-            var callback: RangeFile? = null
-            val fd =
-                if (source.url.startsWith("file:"))
-                    ParcelFileDescriptor.open(
-                        java.io.File(java.net.URI(source.url)),
-                        ParcelFileDescriptor.MODE_READ_ONLY,
-                    )
-                else {
-                    val entry = cache.entry(source)
-                    entry.start()
-                    val length = entry.length()
-                    ensureActive()
-                    RangeFile(client, source.url, length, entry, diagnostics).let {
-                        callback = it
-                        context
-                            .getSystemService(StorageManager::class.java)
-                            .openProxyFileDescriptor(
-                                ParcelFileDescriptor.MODE_READ_ONLY,
-                                it,
-                                Handler(thread.looper),
-                            )
+            val file =
+                if (source.url.startsWith("file:")) File(URI(source.url))
+                else cache.entry(source).awaitComplete()
+            lock.withLock {
+                ensureActive()
+                if (expected != generation || !started) return@withLock
+                synchronized(transitionLock) { acceptNativeTransition() }
+                if (pendingKey == key) return@withLock
+                AudioEngine.clearQueue()
+                ensureActive()
+                if (expected != generation) return@withLock
+                if (AudioEngine.addToQueue(file.absolutePath))
+                    synchronized(transitionLock) {
+                        if (expected == generation) {
+                            pendingKey = key
+                            pendingDuration = durationMs
+                            pendingSource = PlaybackSource(file.toURI().toString(), source.cacheKey)
+                        }
                     }
-                }
-            var installed = false
-            try {
-                fd.use {
-                    lock.withLock {
-                        ensureActive()
-                        if (expected != generation || !started) return@withLock
-                        synchronized(transitionLock) { acceptNativeTransition() }
-                        if (pendingKey == key) return@withLock
-                        AudioEngine.clearQueue()
-                        ensureActive()
-                        if (expected != generation) return@withLock
-                        if (AudioEngine.addToQueueFd(fd.fd))
-                            synchronized(transitionLock) {
-                                if (expected == generation) {
-                                    pendingKey = key
-                                    pendingDuration = durationMs
-                                    pendingSource = source
-                                    pendingRange = callback
-                                    installed = true
-                                }
-                            }
-                    }
-                }
-            } finally {
-                if (!installed) callback?.cancel()
             }
         }
 
@@ -373,8 +276,6 @@ class AndroidAudio(
             expected = generation
             acceptNativeTransition()
             clear = pendingKey != null
-            pendingRange?.cancel()
-            pendingRange = null
             pendingKey = null
             pendingSource = null
         }
@@ -388,8 +289,18 @@ class AndroidAudio(
         desiredAutoMix = enabled
         controlScope.launch {
             lock.withLock {
-                AudioEngine.setCrossfadeDuration(if (desiredAutoMix) 4000 else 0)
-                AudioEngine.setSoundstageCrossfade(desiredAutoMix)
+                val requested = desiredAutoMix
+                if (requested == appliedAutoMix) return@withLock
+                if (!AudioEngine.setCrossfadeDuration(if (requested) 4000 else 0)) return@withLock
+                AudioEngine.setSoundstageCrossfade(requested)
+                appliedAutoMix = requested
+                synchronized(transitionLock) {
+                    acceptNativeTransition()
+                    val source = activeSource ?: return@synchronized
+                    if (!started || source.url.startsWith("file:")) return@synchronized
+                    val position = AudioEngine.getPlaybackStatus()?.currentMs ?: return@synchronized
+                    playRemote(source, boundedPosition(position), explicitlyPaused)
+                }
             }
         }
     }
@@ -409,14 +320,38 @@ class AndroidAudio(
         }
     }
 
-    override fun pause(paused: Boolean) {
-        explicitlyPaused = paused
-        if (paused) AudioEngine.pause() else AudioEngine.resume()
+    override fun pause(paused: Boolean) =
+        synchronized(transitionLock) {
+            explicitlyPaused = paused
+            if (paused) AudioEngine.pause() else AudioEngine.resume()
+        }
+
+    override fun seek(positionMs: Long) = runBlocking { seekTo(positionMs) }
+
+    override suspend fun seekTo(positionMs: Long) {
+        val expected = playGeneration.get()
+        lock.withLock {
+            if (expected != playGeneration.get() || !started) return@withLock
+            synchronized(transitionLock) {
+                acceptNativeTransition()
+                val source = activeSource
+                val target = boundedPosition(positionMs)
+                if (source != null && !source.url.startsWith("file:")) {
+                    check(playRemote(source, target, explicitlyPaused)) {
+                        "foundation.audio could not seek audio"
+                    }
+                    lastSample = lastSample.copy(positionMs = target, durationMs = duration)
+                    nativePosition = -1
+                    lastAdvanceAt = monotonicMillis()
+                } else {
+                    AudioEngine.seekTo(target)
+                }
+            }
+        }
     }
 
-    override fun seek(positionMs: Long) {
-        AudioEngine.seekTo(positionMs)
-    }
+    private fun boundedPosition(positionMs: Long): Long =
+        if (duration > 0) positionMs.coerceIn(0, duration) else positionMs.coerceAtLeast(0)
 
     override fun readSpectrumPower(output: FloatArray): Boolean {
         if (!started || explicitlyPaused) {
@@ -454,7 +389,11 @@ class AndroidAudio(
             // foundation.audio's JNI returns null for State.stopped, including a fully drained EOF.
             // Only an explicit app stop clears ownership; a natural EOF is a completion event.
             val total = lastSample.durationMs.takeIf { it > 0 } ?: duration
-            if (started && total > 0 && lastSample.positionMs < total - 1500) {
+            if (
+                started &&
+                    (AudioEngine.sourceFailed() ||
+                        (total > 0 && lastSample.positionMs < total - 1500))
+            ) {
                 if (!explicitlyPaused && !failureLogged) {
                     failureLogged = true
                     diagnostics.record(DiagnosticCode.AudioEngineStoppedEarly)
@@ -485,11 +424,8 @@ class AndroidAudio(
 
     override fun stop() {
         val expected = playGeneration.incrementAndGet()
-        activeRange?.cancel()
         synchronized(transitionLock) {
             generation++
-            pendingRange?.cancel()
-            pendingRange = null
             pendingKey = null
             pendingSource = null
             started = false
@@ -500,8 +436,8 @@ class AndroidAudio(
             lock.withLock {
                 if (expected == playGeneration.get()) {
                     AudioEngine.stop()
-                    descriptor?.close()
-                    descriptor = null
+                    activeSource = null
+                    cache.stopPlayback()
                 }
             }
         }
@@ -513,10 +449,9 @@ class AndroidAudio(
             .launch {
                 lock.withLock {
                     AudioEngine.stop()
-                    descriptor?.close()
-                    descriptor = null
+                    activeSource = null
+                    cache.stopPlayback()
                 }
-                thread.quitSafely()
             }
             .invokeOnCompletion { controlScope.cancel() }
     }

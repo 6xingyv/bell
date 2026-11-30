@@ -62,7 +62,8 @@ class PlaybackRuntimeController(
         mutableAudio.value = snapshot
     }
 
-    suspend fun play(source: PlaybackSource, durationMs: Long) = engine.play(source, durationMs)
+    suspend fun play(source: PlaybackSource, durationMs: Long, positionMs: Long = 0) =
+        engine.play(source, durationMs, positionMs)
 
     suspend fun play(url: String, durationMs: Long) = engine.play(url, durationMs)
 
@@ -81,7 +82,7 @@ class PlaybackRuntimeController(
 
     fun pauseEngine(paused: Boolean) = engine.pause(paused)
 
-    fun seekEngine(positionMs: Long) = engine.seek(positionMs)
+    suspend fun seekEngine(positionMs: Long) = engine.seekTo(positionMs)
 
     fun stopEngine() = engine.stop()
 

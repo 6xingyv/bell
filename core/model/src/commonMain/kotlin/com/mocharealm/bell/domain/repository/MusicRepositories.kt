@@ -132,6 +132,8 @@ interface StreamRepository {
     fun stream(session: Session, id: String): String
 
     fun stream(session: Session, id: String, quality: AudioQuality): String = stream(session, id)
+
+    fun timeSeekUrl(session: Session, id: String, quality: AudioQuality): ((Long) -> String)? = null
 }
 
 interface ArtworkRepository {

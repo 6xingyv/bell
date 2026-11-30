@@ -22,6 +22,9 @@ import com.mocharealm.bell.domain.repository.LocalStorageUsage
 import com.mocharealm.bell.domain.repository.NoopDiagnosticReporter
 import com.mocharealm.bell.domain.repository.SavedLibrary
 import com.mocharealm.bell.domain.repository.StreamRepository
+import java.io.File
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,9 +48,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
-import java.io.File
-import java.time.Instant
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Account-scoped, durable media/metadata. Stream cache eviction never deletes explicit downloads.
@@ -155,7 +155,11 @@ class FileMediaLibrary(
     ): PlaybackSource {
         val originalKey = mediaScope(session) + "/" + item.id
         val key = quality.bitrate?.let { "$originalKey/aac-$it" } ?: originalKey
-        return PlaybackSource(streams.stream(session, item.id, quality), key)
+        return PlaybackSource(
+            streams.stream(session, item.id, quality),
+            key,
+            streams.timeSeekUrl(session, item.id, quality),
+        )
     }
 
     private suspend fun put(a: Account, record: Record) =
@@ -206,17 +210,9 @@ class FileMediaLibrary(
             val quality = if (isCellular()) delivery.cellular else delivery.wifi
             val source = audioSource(streams, session, item, quality)
             audioCache.completed(source)?.let {
-                return@withContext source.copy(url = it.toURI().toString())
+                return@withContext PlaybackSource(it.toURI().toString(), source.cacheKey)
             }
-            if (quality == AudioQuality.Original) return@withContext source
-            // Jellyfin's progressive transcoder does not promise stable byte ranges for seeks.
-            val entry = audioCache.entry(source)
-            entry.acquire()
-            try {
-                source.copy(url = entry.awaitComplete().toURI().toString())
-            } finally {
-                entry.release()
-            }
+            source
         }
 
     override suspend fun prefetch(session: Session, item: Item) {

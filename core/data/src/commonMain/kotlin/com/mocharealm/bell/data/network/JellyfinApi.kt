@@ -828,7 +828,18 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
         client.delete("${s.server}/Items/$id") { authenticate(s) }
     }
 
-    override fun stream(s: Session, id: String, quality: AudioQuality): String {
+    override fun stream(s: Session, id: String, quality: AudioQuality): String =
+        audioStream(s, id, quality, 0)
+
+    override fun timeSeekUrl(s: Session, id: String, quality: AudioQuality): ((Long) -> String)? =
+        if (quality.bitrate == null) null else { position -> audioStream(s, id, quality, position) }
+
+    private fun audioStream(
+        s: Session,
+        id: String,
+        quality: AudioQuality,
+        positionMs: Long,
+    ): String {
         val bitrate = quality.bitrate ?: return stream(s, id)
         return URLBuilder("${s.server}/Audio/$id/stream.aac")
             .apply {
@@ -837,6 +848,11 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
                 parameters.append("audioBitRate", bitrate.toString())
                 parameters.append("enableAutoStreamCopy", "false")
                 parameters.append("enableAudioVbrEncoding", "false")
+                if (positionMs > 0)
+                    parameters.append(
+                        "startTimeTicks",
+                        (positionMs.coerceAtMost(Long.MAX_VALUE / 10_000) * 10_000).toString(),
+                    )
                 parameters.append("api_key", s.token)
                 parameters.append("deviceId", s.deviceId)
             }

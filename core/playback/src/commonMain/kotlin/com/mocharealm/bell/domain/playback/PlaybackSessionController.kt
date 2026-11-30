@@ -15,7 +15,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class PlaybackSessionStart(
@@ -223,6 +227,7 @@ class PlaybackSessionController(
                 if (
                     current.currentIndex !in current.items.indices ||
                         isBuffering() ||
+                        seekJob?.isActive == true ||
                         restoredPending
                 )
                     continue
@@ -309,8 +314,12 @@ class PlaybackSessionController(
     private val listeningKeys = mutableMapOf<String, Long>()
 
     private var playJob: Job? = null
+    private var startupSeek: Long? = null
+    private var seekJob: Job? = null
+    private val seekLock = Mutex()
 
     fun advanceRevision(): Long {
+        seekJob?.cancel()
         revision++
         return revision
     }
@@ -539,13 +548,15 @@ class PlaybackSessionController(
             play(current.items, current.currentIndex)
             return
         }
+        val expectedRevision = revision
         scope.launch {
             val sample =
                 withContext(Dispatchers.IO) {
                         runtime.pauseEngine(paused)
                         runtime.snapshot()
                     }
-                    .copy(revision = revision)
+                    .copy(revision = expectedRevision)
+            if (expectedRevision != revision || seekJob?.isActive == true) return@launch
             runtime.publish(sample)
             onAudioChanged(sample)
             report("/Progress")
@@ -572,14 +583,34 @@ class PlaybackSessionController(
             persistPlayback()
             return
         }
+        if (playJob?.isActive == true) {
+            startupSeek = positionMs.coerceAtLeast(0)
+            return
+        }
+        invalidatePlan()
         val expectedRevision = advanceRevision()
-        scope.launch {
+        seekJob = scope.launch {
+            // Scrubber updates arriving within one frame supersede the previous target.
+            delay(16)
             val sample =
-                withContext(Dispatchers.IO) {
-                        runtime.seekEngine(positionMs.coerceAtLeast(0))
-                        runtime.snapshot()
-                    }
-                    .copy(revision = expectedRevision)
+                try {
+                    seekLock
+                        .withLock {
+                            ensureActive()
+                            if (expectedRevision != revision) return@launch
+                            withContext(Dispatchers.IO) {
+                                runtime.seekEngine(positionMs.coerceAtLeast(0))
+                                runtime.snapshot()
+                            }
+                        }
+                        .copy(revision = expectedRevision)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (expectedRevision == revision) onFailed(e, expectedRevision)
+                    return@launch
+                }
+            if (expectedRevision != revision) return@launch
             runtime.publish(sample)
             onAudioChanged(sample)
             report("/Progress")
@@ -627,7 +658,7 @@ class PlaybackSessionController(
             recoveryAttempts = 0
         }
         nativeTransitions = 0
-        playJob?.cancel()
+        cancelPendingPlay()
         if (!restoredPending) report("/Stopped")
         restoredPending = false
         advanceRevision()
@@ -663,18 +694,22 @@ class PlaybackSessionController(
         playJob = scope.launch {
             try {
                 val source = source(activeSession, item)
-                if (session() != activeSession) return@launch
-                runtime.play(source, item.durationMs)
-                if (positionMs > 0)
-                    withContext(Dispatchers.IO) {
-                        runtime.seekEngine(
-                            positionMs.coerceAtMost(item.durationMs.coerceAtLeast(positionMs))
-                        )
-                    }
-                val sample =
-                    withContext(Dispatchers.IO) { runtime.snapshot() }
-                        .copy(revision = expectedRevision)
-                if (session() != activeSession) return@launch
+                if (session() != activeSession || expectedRevision != revision) return@launch
+                val initialPosition = startupSeek ?: positionMs
+                startupSeek = null
+                seekLock.withLock { runtime.play(source, item.durationMs, initialPosition) }
+                var sample: AudioSnapshot
+                do {
+                    val target = startupSeek
+                    startupSeek = null
+                    sample =
+                        withContext(Dispatchers.IO) {
+                                if (target != null) runtime.seekEngine(target)
+                                runtime.snapshot()
+                            }
+                            .copy(revision = expectedRevision)
+                    if (session() != activeSession || expectedRevision != revision) return@launch
+                } while (startupSeek != null)
                 runtime.publish(sample)
                 setBuffering(false)
                 onStarted(item, expectedRevision)
@@ -683,7 +718,7 @@ class PlaybackSessionController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (session() != activeSession) return@launch
+                if (session() != activeSession || expectedRevision != revision) return@launch
                 diagnostics.record(DiagnosticCode.PlaybackStartFailure, e::class.simpleName)
                 setBuffering(false)
                 onFailed(e, expectedRevision)
@@ -694,6 +729,7 @@ class PlaybackSessionController(
     fun cancelPendingPlay() {
         playJob?.cancel()
         playJob = null
+        startupSeek = null
     }
 
     fun resetForAccountChange() {

@@ -10,6 +10,12 @@
 -keep,allowoptimization class com.mocharealm.foundation.audio.PlaybackStatus {
     public <init>(long, long, boolean, float, long);
 }
+-keepclassmembers,allowoptimization class ** implements com.mocharealm.foundation.audio.AudioEngine$Source {
+    public int readAt(long, java.nio.ByteBuffer);
+    public long getSize();
+    public void cancel();
+    public void close();
+}
 
 # Preserve useful retrace locations; library consumer rules handle serialization and Ktor.
 -keepattributes SourceFile,LineNumberTable

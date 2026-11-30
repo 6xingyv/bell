@@ -23,6 +23,11 @@ interface AudioPlayer {
 
     suspend fun play(source: PlaybackSource, durationMs: Long) = play(source.url, durationMs)
 
+    suspend fun play(source: PlaybackSource, durationMs: Long, positionMs: Long) {
+        play(source, durationMs)
+        if (positionMs > 0) seekTo(positionMs)
+    }
+
     fun setAutoMix(enabled: Boolean) {}
 
     fun setSoundCheck(enabled: Boolean) {}
@@ -38,6 +43,8 @@ interface AudioPlayer {
     fun pause(paused: Boolean)
 
     fun seek(positionMs: Long)
+
+    suspend fun seekTo(positionMs: Long) = seek(positionMs)
 
     fun readSpectrumPower(output: FloatArray): Boolean {
         output.fill(0f)

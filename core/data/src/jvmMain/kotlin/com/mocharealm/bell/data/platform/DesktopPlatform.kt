@@ -3,6 +3,7 @@ package com.mocharealm.bell.data.platform
 
 import com.mocharealm.bell.data.network.configureClient
 import com.mocharealm.bell.data.network.wireJson
+import com.mocharealm.bell.data.playback.HttpAudioSource
 import com.mocharealm.bell.data.playback.StreamingAudioCache
 import com.mocharealm.bell.data.storage.decodeStoredSessions
 import com.mocharealm.bell.domain.model.PlaybackSource
@@ -12,10 +13,12 @@ import com.mocharealm.bell.domain.model.StoredSessions
 import com.mocharealm.bell.domain.playback.AudioPlayer
 import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.domain.repository.ClientPreferencesStorage
+import com.sun.jna.Callback
 import com.sun.jna.Library
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.Structure
 import com.sun.jna.platform.win32.Crypt32Util
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
@@ -107,6 +110,20 @@ private interface FoundationAudio : Library {
 
     fun fa_engine_play(engine: Pointer, path: String): Byte
 
+    fun fa_engine_play_source(
+        engine: Pointer,
+        source: NativeAudioSource,
+        seekable: Byte,
+        startMs: Long,
+        seekMs: Long,
+        durationMs: Long,
+        paused: Byte,
+    ): Byte
+
+    fun fa_engine_state(engine: Pointer): Int
+
+    fun fa_engine_source_failed(engine: Pointer): Byte
+
     fun fa_engine_add_path(engine: Pointer, path: String): Byte
 
     fun fa_engine_clear_queue(engine: Pointer): Byte
@@ -132,6 +149,30 @@ private interface FoundationAudio : Library {
     fun fa_engine_status(engine: Pointer, output: Pointer)
 }
 
+@Structure.FieldOrder("context", "readAt", "getSize", "cancel", "close")
+internal class NativeAudioSource(input: HttpAudioSource) : Structure() {
+    fun interface ReadAt : Callback {
+        fun invoke(context: Pointer?, offset: Long, buffer: Pointer, count: Int): Int
+    }
+
+    fun interface GetSize : Callback {
+        fun invoke(context: Pointer?): Long
+    }
+
+    fun interface Lifecycle : Callback {
+        fun invoke(context: Pointer?)
+    }
+
+    @JvmField var context: Pointer? = null
+    @JvmField
+    var readAt = ReadAt { _, offset, buffer, count ->
+        input.readAt(offset, buffer.getByteBuffer(0, count.toLong()))
+    }
+    @JvmField var getSize = GetSize { input.getSize() }
+    @JvmField var cancel = Lifecycle { input.cancel() }
+    @JvmField var close = Lifecycle { input.close() }
+}
+
 class DesktopAudio(
     private val client: HttpClient,
     private val cache: StreamingAudioCache =
@@ -147,7 +188,9 @@ class DesktopAudio(
     private val nativeLock = Any()
     private var closed = false
     private var engine: Pointer? = null
-    private var current: File? = null
+    private var current: PlaybackSource? = null
+    private var activeRemote: NativeAudioSource? = null
+    private var explicitlyPaused = true
     private var autoMixEnabled = false
     private var soundCheckEnabled = false
     private var albumReplayGain = false
@@ -164,14 +207,12 @@ class DesktopAudio(
         play(PlaybackSource(url, url.substringBefore('?')), durationMs)
 
     override suspend fun play(source: PlaybackSource, durationMs: Long) =
+        play(source, durationMs, 0)
+
+    override suspend fun play(source: PlaybackSource, durationMs: Long, positionMs: Long) =
         withContext(Dispatchers.IO) {
-            stop()
-            cache.prioritize(source)
-            val file =
-                if (source.url.startsWith("file:")) File(java.net.URI(source.url))
-                else cache.entry(source).awaitComplete()
-            ensureActive()
             synchronized(nativeLock) {
+                ensureActive()
                 check(!closed) { "Audio player is closed" }
                 val handle =
                     engine
@@ -182,9 +223,12 @@ class DesktopAudio(
                             if (albumReplayGain) native.fa_engine_album_replay_gain(it, 1)
                             native.fa_engine_replay_gain(it, if (soundCheckEnabled) 1 else 0)
                         }
-                check(native.fa_engine_play(handle, file.absolutePath).toInt() != 0) {
-                    "Audio decode failed"
-                }
+                native.fa_engine_stop(handle)
+                activeRemote = null
+                generation++
+                pendingSource = null
+                current = null
+                cache.prioritize(source)
                 transitionCount = 0
                 nativeEntryKey = null
                 pendingKey = null
@@ -194,9 +238,49 @@ class DesktopAudio(
                     if (autoMixEnabled) 1 else 0,
                 )
                 duration = durationMs
-                current = file
+                val accepted =
+                    if (source.url.startsWith("file:")) {
+                        native
+                            .fa_engine_play(handle, File(java.net.URI(source.url)).absolutePath)
+                            .toInt() != 0
+                    } else playRemote(handle, source, boundedPosition(positionMs), paused = false)
+                if (!accepted) cache.stopPlayback()
+                check(accepted) { "Audio decode failed" }
+                if (positionMs > 0 && source.url.startsWith("file:"))
+                    native.fa_engine_seek(handle, boundedPosition(positionMs))
+                explicitlyPaused = false
+                current = source
             }
         }
+
+    private fun playRemote(
+        handle: Pointer,
+        source: PlaybackSource,
+        positionMs: Long,
+        paused: Boolean,
+    ): Boolean {
+        val input = cache.open(source, positionMs)
+        val binding = NativeAudioSource(input)
+        var accepted = false
+        try {
+            accepted =
+                native
+                    .fa_engine_play_source(
+                        handle,
+                        binding,
+                        if (input.seekable) 1 else 0,
+                        input.positionMs,
+                        input.seekMs,
+                        duration,
+                        if (paused) 1 else 0,
+                    )
+                    .toInt() != 0
+            if (accepted) activeRemote = binding
+            return accepted
+        } finally {
+            if (!accepted) input.close()
+        }
+    }
 
     private fun acceptNativeTransition(handle: Pointer) {
         if (pendingKey != null && native.fa_engine_queue_index(handle) >= 0) {
@@ -204,6 +288,7 @@ class DesktopAudio(
             pendingKey = null
             transitionCount++
             duration = pendingDuration
+            current = pendingSource
             pendingSource?.let { cache.prioritize(it) }
             pendingSource = null
         }
@@ -225,7 +310,7 @@ class DesktopAudio(
                 if (native.fa_engine_add_path(handle, file.absolutePath).toInt() != 0) {
                     pendingKey = key
                     pendingDuration = durationMs
-                    pendingSource = source
+                    pendingSource = PlaybackSource(file.toURI().toString(), source.cacheKey)
                 }
             }
         }
@@ -246,9 +331,34 @@ class DesktopAudio(
 
     override fun setAutoMix(enabled: Boolean) =
         synchronized(nativeLock) {
+            if (autoMixEnabled == enabled) return@synchronized
             autoMixEnabled = enabled
-            engine?.let {
-                native.fa_engine_crossfade(it, if (enabled) 4000 else 0, if (enabled) 1 else 0)
+            engine?.let { handle ->
+                acceptNativeTransition(handle)
+                val changed =
+                    native
+                        .fa_engine_crossfade(
+                            handle,
+                            if (enabled) 4000 else 0,
+                            if (enabled) 1 else 0,
+                        )
+                        .toInt() != 0
+                val source = current ?: return@let
+                if (
+                    changed &&
+                        !source.url.startsWith("file:") &&
+                        native.fa_engine_state(handle) != 0
+                ) {
+                    Memory(32).use { data ->
+                        native.fa_engine_status(handle, data)
+                        playRemote(
+                            handle,
+                            source,
+                            boundedPosition(data.getLong(0)),
+                            explicitlyPaused,
+                        )
+                    }
+                }
             }
             Unit
         }
@@ -278,15 +388,23 @@ class DesktopAudio(
 
     override fun pause(paused: Boolean) =
         synchronized(nativeLock) {
+            explicitlyPaused = paused
             engine?.let { native.fa_engine_pause(it, if (paused) 1 else 0) }
             Unit
         }
 
     override fun seek(positionMs: Long) =
         synchronized(nativeLock) {
-            engine?.let { native.fa_engine_seek(it, positionMs) }
-            Unit
+            val handle = engine ?: return@synchronized
+            acceptNativeTransition(handle)
+            val source = current ?: return@synchronized
+            val target = boundedPosition(positionMs)
+            if (source.url.startsWith("file:")) native.fa_engine_seek(handle, target)
+            else check(playRemote(handle, source, target, explicitlyPaused)) { "Audio seek failed" }
         }
+
+    private fun boundedPosition(positionMs: Long): Long =
+        if (duration > 0) positionMs.coerceIn(0, duration) else positionMs.coerceAtLeast(0)
 
     override fun readSpectrumPower(output: FloatArray): Boolean =
         synchronized(nativeLock) {
@@ -310,17 +428,26 @@ class DesktopAudio(
     override fun snapshot(): AudioSnapshot =
         synchronized(nativeLock) {
             val handle = engine ?: return AudioSnapshot()
+            if (current == null) return AudioSnapshot()
             acceptNativeTransition(handle)
             return Memory(32).use { bytes ->
                 native.fa_engine_status(handle, bytes)
                 val position = bytes.getLong(0)
                 val total = bytes.getLong(8).takeIf { it > 0 } ?: duration
                 val paused = bytes.getInt(16) != 0
+                val state = native.fa_engine_state(handle)
+                val stopped = state == 0 && !explicitlyPaused
+                val failed =
+                    stopped &&
+                        (native.fa_engine_source_failed(handle).toInt() != 0 ||
+                            (total > 0 && position + 1500 < total))
                 AudioSnapshot(
-                    position,
+                    if (stopped && !failed && total > 0) total else position,
                     total,
                     paused,
-                    ended = !paused && total > 0 && position >= total - 25,
+                    ended = stopped && !failed,
+                    failed = failed,
+                    buffering = state == 3 && !paused,
                     transitionCount = transitionCount,
                     nativeEntryKey = nativeEntryKey,
                 )
@@ -352,6 +479,9 @@ class DesktopAudio(
             pendingSource = null
             engine?.let { native.fa_engine_stop(it) }
             current = null
+            activeRemote = null
+            explicitlyPaused = true
+            cache.stopPlayback()
         }
 
     override fun close() =
