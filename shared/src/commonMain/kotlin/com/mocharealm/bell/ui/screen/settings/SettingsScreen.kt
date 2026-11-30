@@ -350,15 +350,6 @@ internal fun settingsLocalePickerTitle(route: String, displayLocaleTag: String):
 
     val picker = Routes.settingsLocalePickerRoute(route) ?: return null
 
-    val language =
-        availableLocaleLanguages(displayLocaleTag).firstOrNull {
-            it.code.equals(picker.language, ignoreCase = true)
-        } ?: return null
-
-    return if (picker.script == null) language.name.localized
-    else
-        language.scripts
-            .firstOrNull { it.code.equals(picker.script, ignoreCase = true) }
-            ?.name
-            ?.localized ?: language.name.localized
+    val tag = listOfNotNull(picker.language, picker.script).joinToString("-")
+    return localeDisplayName(tag, displayLocaleTag).localized
 }

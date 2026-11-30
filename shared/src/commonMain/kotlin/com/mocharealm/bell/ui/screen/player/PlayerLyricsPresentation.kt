@@ -25,7 +25,6 @@ import com.mocharealm.bell.resources.show_translation
 import com.mocharealm.bell.resources.translation_language
 import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.screen.settings.systemLanguageTag
-import com.mocharealm.bell.ui.utils.formatBellString
 import com.mocharealm.bell.ui.utils.isMusicPhoneticCaption
 import com.mocharealm.bell.ui.utils.musicPhoneticsForDisplay
 import com.mocharealm.bell.ui.utils.needsMusicPhonetics
@@ -55,7 +54,6 @@ internal fun rememberPlayerLyricsPresentation(
     val text_show_pronunciation = stringResource(Res.string.show_pronunciation)
     val text_hide_translation = stringResource(Res.string.hide_translation)
     val text_show_translation = stringResource(Res.string.show_translation)
-    val text_translation_language = stringResource(Res.string.translation_language)
 
     val translationLanguagePreference = state.clientPreferences["lyrics.translationLanguage"] ?: "system"
     var language by remember(item.id, translationLanguagePreference) { mutableStateOf<String?>(null) }
@@ -195,7 +193,8 @@ internal fun rememberPlayerLyricsPresentation(
             translationTracks.forEachIndexed { index, track ->
                 add(
                     MusicMenuAction(
-                        track.language ?: formatBellString(text_translation_language, index + 1),
+                        track.language?.takeIf(String::isNotBlank)
+                            ?: stringResource(Res.string.translation_language, index + 1),
                         if (index == selectedTranslationIndex) "check"
                         else "translation",
                         separatorBefore = index == 0,

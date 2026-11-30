@@ -2,6 +2,7 @@
 package com.mocharealm.bell.ui.screen.settings
 
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -10,6 +11,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.kyant.capsule.ContinuousRoundedRectangle
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicSwipeRow
@@ -29,6 +32,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
+import io.github.neoruaa.glasmio.ui.glasmioGroupedListBackground
 
 @Composable
 actual fun SettingsAppearance(dark: Boolean, content: @Composable () -> Unit) {
@@ -42,6 +46,14 @@ actual fun SettingsAppearance(dark: Boolean, content: @Composable () -> Unit) {
 @Composable
 actual fun SettingsGroupedList(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
     GlasmioGroupedList(modifier = modifier, content = content)
+}
+
+@Composable
+internal actual fun settingsGroupedRowBackground(first: Boolean, last: Boolean): Modifier {
+    val top = CornerSize(if (first) 26.dp else 0.dp)
+    val bottom = CornerSize(if (last) 26.dp else 0.dp)
+    val shape = ContinuousRoundedRectangle(26.dp).copy(top, top, bottom, bottom)
+    return Modifier.glasmioGroupedListBackground(shape)
 }
 
 @Composable

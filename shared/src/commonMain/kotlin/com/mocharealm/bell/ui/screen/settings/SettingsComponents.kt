@@ -424,10 +424,12 @@ internal fun SettingsSelectionRow(
     selected: Boolean,
     showTopSeparator: Boolean = true,
     showDisclosure: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     SettingsListRow(
         title = title,
+        modifier = modifier,
         subtitle = subtitle,
         showTopSeparator = showTopSeparator,
         onClick = onClick,

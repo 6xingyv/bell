@@ -42,6 +42,9 @@ expect fun SettingsGroupedList(
 )
 
 @Composable
+internal expect fun settingsGroupedRowBackground(first: Boolean, last: Boolean): Modifier
+
+@Composable
 expect fun SettingsListRow(
     title: String,
     modifier: Modifier = Modifier,

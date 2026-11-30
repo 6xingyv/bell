@@ -3,12 +3,10 @@ package com.mocharealm.bell.ui.screen.settings
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.name
@@ -37,12 +35,15 @@ internal fun LocalePickerSettings(
     val languages = rememberAvailableLocaleLanguages(displayLocaleTag)
     val language = languages.firstOrNull { it.code.equals(languageCode, ignoreCase = true) }
     val script = language?.scripts?.firstOrNull { it.code.equals(scriptCode, ignoreCase = true) }
+    val selectedLanguageCode = localeLanguage(value)
     val title =
         when {
             languageCode == null && isBellLanguage -> stringResource(Res.string.settings_language)
             languageCode == null -> stringResource(Res.string.settings_translation_language)
-            scriptCode == null -> language?.name?.localized.orEmpty()
-            else -> script?.name?.localized.orEmpty()
+            scriptCode == null -> language?.name?.localized
+                ?: localeDisplayName(languageCode, displayLocaleTag).localized
+            else -> script?.name?.localized
+                ?: localeDisplayName("$languageCode-$scriptCode", displayLocaleTag).localized
         }
     val system = stringResource(Res.string.settings_system)
 
@@ -83,31 +84,21 @@ internal fun LocalePickerSettings(
             item(key = "locale-picker-group-spacing-$preferenceKey") {
                 Spacer(Modifier.height(24.dp))
             }
-            item(key = "locale-picker-languages-$preferenceKey") {
-                SettingsGroup(groupColor) {
-                    languages.forEachIndexed { index, item ->
-                        SettingsSelectionRow(
-                            title = item.name.native,
-                            subtitle = item.name.localized.takeUnless { it == item.name.native },
-                            selected = localeLanguage(value) == item.code,
-                            showTopSeparator = index > 0,
-                            showDisclosure =
-                                item.scripts.size > 1 ||
-                                    (item.scripts.singleOrNull()?.regions?.size ?: 0) > 1,
-                        ) {
-                            when (item.scripts.size) {
-                                0 -> Unit
-                                1 -> selectScript(item, item.scripts.single())
-                                else ->
-                                    navigate(
-                                        Routes.settingsLocalePicker(
-                                            parentRoute,
-                                            preferenceKey,
-                                            item.code,
-                                        )
-                                    )
-                            }
-                        }
+            itemsIndexed(languages, key = { _, item -> item.code }, contentType = { _, _ -> "locale-row" }) { index, item ->
+                SettingsSelectionRow(
+                    title = item.name.native,
+                    subtitle = item.name.localized.takeUnless { it == item.name.native },
+                    selected = selectedLanguageCode == item.code,
+                    showTopSeparator = index > 0,
+                    showDisclosure =
+                        item.scripts.size > 1 ||
+                            (item.scripts.singleOrNull()?.regions?.size ?: 0) > 1,
+                    modifier = settingsGroupedRowBackground(index == 0, index == languages.lastIndex),
+                ) {
+                    when (item.scripts.size) {
+                        0 -> Unit
+                        1 -> selectScript(item, item.scripts.single())
+                        else -> navigate(Routes.settingsLocalePicker(parentRoute, preferenceKey, item.code))
                     }
                 }
             }
@@ -129,18 +120,15 @@ internal fun LocalePickerSettings(
                 }
             }
         } else if (script != null) {
-            item(key = "locale-picker-regions-$preferenceKey-$languageCode-$scriptCode") {
-                SettingsGroup(groupColor) {
-                    script.regions.forEachIndexed { index, item ->
-                        SettingsSelectionRow(
-                            title = item.name.native,
-                            subtitle = item.name.localized.takeUnless { it == item.name.native },
-                            selected = localeMatchesSelection(value, item.locale),
-                            showTopSeparator = index > 0,
-                        ) {
-                            selectLocale(item.locale)
-                        }
-                    }
+            itemsIndexed(script.regions, key = { _, item -> item.locale }, contentType = { _, _ -> "locale-row" }) { index, item ->
+                SettingsSelectionRow(
+                    title = item.name.native,
+                    subtitle = item.name.localized.takeUnless { it == item.name.native },
+                    selected = localeMatchesSelection(value, item.locale),
+                    showTopSeparator = index > 0,
+                    modifier = settingsGroupedRowBackground(index == 0, index == script.regions.lastIndex),
+                ) {
+                    selectLocale(item.locale)
                 }
             }
         }

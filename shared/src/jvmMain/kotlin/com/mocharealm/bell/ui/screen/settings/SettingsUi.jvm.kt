@@ -63,6 +63,14 @@ actual fun SettingsGroupedList(modifier: Modifier, content: @Composable ColumnSc
 }
 
 @Composable
+internal actual fun settingsGroupedRowBackground(first: Boolean, last: Boolean): Modifier {
+    val top = if (first) 26.dp else 0.dp
+    val bottom = if (last) 26.dp else 0.dp
+    val background = if (LocalMusicDark.current) Color(0xFF1C1C1E) else Color.White
+    return Modifier.clip(RoundedCornerShape(top, top, bottom, bottom)).background(background)
+}
+
+@Composable
 actual fun SettingsListRow(
     title: String,
     modifier: Modifier,

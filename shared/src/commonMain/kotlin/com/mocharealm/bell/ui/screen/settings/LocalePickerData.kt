@@ -2,7 +2,10 @@
 package com.mocharealm.bell.ui.screen.settings
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal data class LocalizedName(
     val native: String,
@@ -34,4 +37,8 @@ internal expect fun localeDisplayName(localeTag: String, displayLocaleTag: Strin
 
 @Composable
 internal fun rememberAvailableLocaleLanguages(displayLocaleTag: String): List<Language> =
-    remember(displayLocaleTag) { availableLocaleLanguages(displayLocaleTag) }
+    key(displayLocaleTag) {
+        produceState(emptyList<Language>()) {
+            value = withContext(Dispatchers.Default) { availableLocaleLanguages(displayLocaleTag) }
+        }.value
+    }

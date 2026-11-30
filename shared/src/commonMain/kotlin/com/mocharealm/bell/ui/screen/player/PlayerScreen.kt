@@ -86,7 +86,6 @@ import com.mocharealm.bell.resources.previous_track
 import com.mocharealm.bell.resources.show_pronunciation
 import com.mocharealm.bell.resources.show_translation
 import com.mocharealm.bell.resources.translation_and_pronunciation
-import com.mocharealm.bell.resources.translation_language
 import com.mocharealm.bell.resources.volume
 import com.mocharealm.bell.ui.composables.ListeningGroupsSheet
 import com.mocharealm.bell.ui.composables.LocalMusicDark
@@ -148,7 +147,6 @@ internal fun PlayerScreen(
     val text_collapse_player = stringResource(Res.string.collapse_player)
     val text_show_pronunciation = stringResource(Res.string.show_pronunciation)
     val text_playback_queue = stringResource(Res.string.playback_queue)
-    val text_translation_language = stringResource(Res.string.translation_language)
     val text_next_track = stringResource(Res.string.next_track)
     val text_pause = stringResource(Res.string.pause)
     val text_play = stringResource(Res.string.play)
