@@ -38,6 +38,7 @@ import com.mocharealm.accompanist.lyrics.ui.composable.list.rememberLyricsLazyLi
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsAnchor
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsFade
+import  com.mocharealm.accompanist.lyrics.ui.composable.list.LyricsScrollChain
 import com.mocharealm.bell.domain.lyrics.DisplayLyrics
 import com.mocharealm.bell.domain.model.LyricKind
 import com.mocharealm.bell.ui.composables.MusicText
@@ -233,6 +234,13 @@ internal fun PlayerLyricsPanel(
                     translationTextStyle = typography.translation,
                     phoneticTextStyle = typography.phonetic,
                     accompanimentLineTextStyle = typography.accompaniment,
+                    scrollChain = LyricsScrollChain(
+                        stiffness = 220f,
+                        damping = 19f,
+                        coupling = 0.45f,
+                        distanceFalloff = 0.12f,
+                        minResponse = 0.6f,
+                    )
                 )
         }
     }
