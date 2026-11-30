@@ -39,6 +39,7 @@ import com.mocharealm.bell.resources.leave_listening_group
 import com.mocharealm.bell.resources.listen_together
 import com.mocharealm.bell.resources.listening_group_name
 import com.mocharealm.bell.resources.no_listening_groups
+import com.mocharealm.bell.ui.playback.RemotePlaybackController
 import com.mocharealm.bell.ui.screen.player.PlayerViewModel
 import org.jetbrains.compose.resources.stringResource
 
@@ -49,7 +50,10 @@ expect fun MusicOutputMenu(
     loadArtwork: (Item, Int, Boolean) -> String?,
     modifier: Modifier = Modifier,
     centerHorizontally: Boolean = true,
-    onGroups: () -> Unit,
+    onGroups: (() -> Unit)?,
+    remotePlayback: RemotePlaybackController? = null,
+    anchorTint: Color? = null,
+    anchorSize: Dp = 40.dp,
 )
 
 @Composable
@@ -151,7 +155,7 @@ fun ListeningGroupsSheet(
                         },
                         leading = { MusicIcon("plus", MusicAccent, 24.dp) },
                         showTopSeparator = true,
-                        enabled = name.isNotBlank() && state.connected,
+                        enabled = name.isNotBlank() && state.connected && !state.busy,
                     )
                 }
             }
@@ -177,6 +181,7 @@ fun ListeningGroupsSheet(
                             },
                             leading = { MusicIcon("shareplay", MusicAccent, 24.dp) },
                             showTopSeparator = index > 0,
+                            enabled = state.connected && !state.busy,
                         )
                     }
                 }

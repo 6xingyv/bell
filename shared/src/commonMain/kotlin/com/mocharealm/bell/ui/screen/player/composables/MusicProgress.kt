@@ -62,6 +62,7 @@ fun MusicProgress(
     label: String = stringResource(Res.string.playback_progress),
     indeterminate: Boolean = false,
     animateValueChanges: Boolean = false,
+    seekEnabled: Boolean = true,
 ) {
     val onChange by rememberUpdatedState(change)
     val onFinished by rememberUpdatedState(finished)
@@ -105,13 +106,15 @@ fun MusicProgress(
                 progressBarRangeInfo =
                     if (indeterminate) ProgressBarRangeInfo.Indeterminate
                     else ProgressBarRangeInfo(value.coerceIn(0f, 1f), 0f..1f)
-                setProgress {
-                    onChange(it)
-                    onFinished()
-                    true
-                }
+                if (seekEnabled)
+                    setProgress {
+                        onChange(it)
+                        onFinished()
+                        true
+                    }
             }
-            .pointerInput(animateValueChanges) {
+            .pointerInput(animateValueChanges, seekEnabled) {
+                if (!seekEnabled) return@pointerInput
                 awaitEachGesture {
                     val first = awaitFirstDown(requireUnconsumed = true)
                     first.consume()

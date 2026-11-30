@@ -41,8 +41,12 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.buffering
 import com.mocharealm.bell.resources.listening_count
 import com.mocharealm.bell.resources.nothing_playing
+import com.mocharealm.bell.resources.playing_on_device
+import com.mocharealm.bell.ui.composables.MusicIcon
+import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.nav.LocalPlayerMotion
 import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.player.PlayerState
@@ -66,6 +70,7 @@ internal fun MusicMiniMetadata(
     modifier: Modifier = Modifier,
 ) {
     val text_nothing_playing = stringResource(Res.string.nothing_playing)
+    val remoteDeviceName = state.remote?.label?.takeIf { state.current != null }
 
     val scope = rememberCoroutineScope()
     var displayed by remember { mutableStateOf(state.current) }
@@ -128,7 +133,8 @@ internal fun MusicMiniMetadata(
     Column(
         modifier
             .onSizeChanged { width = it.width.coerceAtLeast(1) }
-            .pointerInput(viewModel) {
+            .pointerInput(viewModel, remoteDeviceName != null) {
+                if (remoteDeviceName != null) return@pointerInput
                 awaitEachGesture {
                     val first = awaitFirstDown(requireUnconsumed = true)
                     if (busy || currentState.value.current == null) return@awaitEachGesture
@@ -206,18 +212,27 @@ internal fun MusicMiniMetadata(
             },
         verticalArrangement = Arrangement.Center,
     ) {
-        if (state.listening.active)
+        if (remoteDeviceName != null || state.listening.active)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                com.mocharealm.bell.ui.composables.MusicIcon("shareplay", Color(0xFF30D158), 12.dp)
+                val statusColor = Color(0xFF30D158)
+                MusicIcon(
+                    "shareplay",
+                    statusColor,
+                    12.dp,
+                )
                 Spacer(Modifier.width(4.dp))
-                com.mocharealm.bell.ui.composables.MusicText(
-                    pluralStringResource(
-                        Res.plurals.listening_count,
-                        state.listening.group?.participants?.size ?: 1,
-                        state.listening.group?.participants?.size ?: 1,
-                    ),
+                MusicText(
+                    if (remoteDeviceName != null) {
+                        if (state.buffering) stringResource(Res.string.buffering)
+                        else stringResource(Res.string.playing_on_device, remoteDeviceName)
+                    } else
+                        pluralStringResource(
+                            Res.plurals.listening_count,
+                            state.listening.group?.participants?.size ?: 1,
+                            state.listening.group?.participants?.size ?: 1,
+                        ),
                     12,
-                    Color(0xFF30D158),
+                    statusColor,
                 )
             }
         MiniMetadataField(
@@ -230,7 +245,7 @@ internal fun MusicMiniMetadata(
             { offset },
             { width },
         )
-        if (!state.listening.active)
+        if (remoteDeviceName == null && !state.listening.active)
             MiniMetadataField(
                 displayed?.artist.orEmpty(),
                 incoming?.artist,

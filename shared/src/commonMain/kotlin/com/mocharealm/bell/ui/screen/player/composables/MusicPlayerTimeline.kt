@@ -36,6 +36,8 @@ internal fun MusicPlayerTimeline(
     seek: Float?,
     change: (Float) -> Unit,
     finished: () -> Unit,
+    seekEnabled: Boolean,
+    remoteStatus: String?,
 ) {
     val text_buffering = stringResource(Res.string.buffering)
     val text_original_audio = stringResource(Res.string.original_audio)
@@ -47,6 +49,7 @@ internal fun MusicPlayerTimeline(
             change,
             finished,
             indeterminate = buffering && seek == null,
+            seekEnabled = seekEnabled,
         )
         Row(
             Modifier.fillMaxWidth().padding(top = 3.dp),
@@ -67,7 +70,7 @@ internal fun MusicPlayerTimeline(
                     .padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
                 MusicText(
-                    if (buffering) text_buffering else text_original_audio,
+                    if (buffering) text_buffering else remoteStatus ?: text_original_audio,
                     11,
                     Color.White.copy(alpha = .5f),
                     FontWeight.Medium,

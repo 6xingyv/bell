@@ -63,8 +63,9 @@ internal fun BellPlayerOverlay(
     miniContentLayer: GraphicsLayer,
     playerLayer: GraphicsLayer,
     windowCorners: PlayerWindowCorners,
+    listeningSheetVisible: Boolean,
+    onShowListeningSheet: () -> Unit,
 ) {
-    val current = state.current ?: return
     if (!motion.visible) return
     val fullyOpen by
         remember(motion) {
@@ -111,14 +112,15 @@ internal fun BellPlayerOverlay(
                     modifier = modifier,
                 )
             },
-            outputMenu = { modifier, center, onGroups ->
+            outputMenu = { modifier, center ->
                 MusicOutputMenu(
-                    current,
+                    state.current,
                     state.artwork,
                     viewModel::loadArtwork,
                     modifier = modifier,
                     centerHorizontally = center,
-                    onGroups = onGroups,
+                    onGroups = onShowListeningSheet,
+                    remotePlayback = viewModel.remotePlayback,
                 )
             },
         )
@@ -137,6 +139,7 @@ internal fun BellPlayerOverlay(
                 dismiss = { motion.settle(false) },
                 viewModel = viewModel,
                 actions = screenActions,
+                listeningSheetVisible = listeningSheetVisible,
                 dragModifier = Modifier.playerDrag(motion, heightPx, velocityThreshold),
             )
         }
@@ -144,7 +147,7 @@ internal fun BellPlayerOverlay(
     MusicPlayerSurface(motion, miniContentLayer, playerLayer, windowCorners)
     MusicPlayingArtworkOverlay(
         state.session,
-        current.id,
+        state.current?.id,
         state.sessionRevision,
         state.offlineOnly,
         motion,

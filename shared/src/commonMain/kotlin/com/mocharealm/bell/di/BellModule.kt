@@ -49,11 +49,13 @@ import com.mocharealm.bell.domain.usecase.LoadArtwork
 import com.mocharealm.bell.domain.usecase.LoadMusicLibrary
 import com.mocharealm.bell.domain.usecase.ManageServerConnections
 import com.mocharealm.bell.domain.usecase.ResolveListeningItems
+import com.mocharealm.bell.ui.composables.DeviceVolume
 import com.mocharealm.bell.ui.playback.MediaLibraryLifecycle
 import com.mocharealm.bell.ui.playback.PlaybackApplicationLifecycle
 import com.mocharealm.bell.ui.playback.PlaybackLyricsController
 import com.mocharealm.bell.ui.playback.PlaybackRecoveryCoordinator
 import com.mocharealm.bell.ui.playback.PlaybackReportController
+import com.mocharealm.bell.ui.playback.RemotePlaybackController
 import com.mocharealm.bell.ui.screen.downloaded.DownloadViewModel
 import com.mocharealm.bell.ui.screen.library.LibraryDialogStateHolder
 import com.mocharealm.bell.ui.screen.library.LibraryViewModel
@@ -81,6 +83,7 @@ fun startBell(
     diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     networkChanges: Flow<Unit> = emptyFlow(),
+    deviceVolume: DeviceVolume? = null,
 ) = startKoin {
     modules(
         bellModule(
@@ -92,6 +95,7 @@ fun startBell(
             diagnostics,
             scope,
             networkChanges,
+            deviceVolume,
         )
     )
 }
@@ -105,6 +109,7 @@ fun bellModule(
     diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     networkChanges: Flow<Unit> = emptyFlow(),
+    deviceVolume: DeviceVolume? = null,
 ) = module {
     single<BellRepositories> { repositories }
     single<AccountRepository> { repositories.account }
@@ -245,6 +250,9 @@ fun bellModule(
             queue = get(),
             runtime = get(),
             library = get(),
+            deviceVolume = deviceVolume,
+            handoffId = { get<RemotePlaybackController>().localHandoffId },
+            listening = { get<SyncPlayPlaybackCoordinator>().state.value },
         )
     }
     single<PlaybackNavigationController> {
@@ -360,6 +368,9 @@ fun bellModule(
                 )
             },
             onEngineSample = {},
+            routeRemotePlay = { items, index, position ->
+                get<RemotePlaybackController>().play(items, index, position)
+            },
             automaticNext = { navigation.value.next(automatic = true) },
             report = { reports.value.report(it) },
             persistPlayback = { checkpoints.value.persistNow() },
@@ -517,7 +528,27 @@ fun bellModule(
             },
             onError = { library.setError(networkMusicError(it)) },
             onLibraryChanged = library::onLibraryChanged,
+            onRemotePlayback = { session, command ->
+                get<RemotePlaybackController>().receive(session, command)
+            },
             diagnostics = get(),
+        )
+    }
+    single {
+        RemotePlaybackController(
+            scope = get(),
+            sessions = get(),
+            repository = repositories.remotePlayback,
+            catalog = repositories.catalog,
+            playback = get(),
+            runtime = get(),
+            queue = get(),
+            navigation = get(),
+            listening = get<SyncPlayPlaybackCoordinator>().state,
+            leaveListening = { get<SyncPlayPlaybackCoordinator>().leave(preservePlayback = true) },
+            serverTime = repositories.syncPlay::serverTime,
+            deviceVolume = deviceVolume,
+            reportVolume = { get<PlaybackReportController>().report("/Progress") },
         )
     }
     single {

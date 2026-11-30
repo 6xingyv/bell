@@ -305,4 +305,6 @@
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d itens</item>
     </plurals>
+    <string name="this_device">Este dispositivo</string>
+    <string name="playing_on_device">Reproduzindo em %1$s</string>
 </resources>

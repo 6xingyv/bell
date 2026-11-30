@@ -6,8 +6,13 @@ import com.mocharealm.bell.domain.model.ListeningState
 import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.PlaybackHistoryEntry
 import com.mocharealm.bell.domain.playback.AudioSnapshot
+import com.mocharealm.bell.domain.repository.RemoteQueueMode
+import com.mocharealm.bell.domain.repository.RemoteTransport
 import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.mvi.FeatureViewModel
+import com.mocharealm.bell.ui.playback.RemotePlaybackController
+import com.mocharealm.bell.ui.playback.RemotePlayerTarget
+import com.mocharealm.bell.ui.playback.normalizedPlaybackItemId
 import kotlinx.coroutines.flow.StateFlow
 
 data class PlayerState(
@@ -32,7 +37,68 @@ data class PlayerState(
     val artwork: MusicArtworkState = MusicArtworkState(sessionAvailable = false),
     val songs: List<Item> = emptyList(),
     val clientPreferences: Map<String, String> = emptyMap(),
+    val remote: RemotePlayerTarget? = null,
 )
+
+internal fun PlayerState.displaying(target: RemotePlayerTarget?): PlayerState {
+    if (target == null) return this
+    val item = target.item
+    val currentId = item?.id?.normalizedPlaybackItemId()
+    val missingIds =
+        target.entries
+            .map { it.id.normalizedPlaybackItemId() }
+            .filterNot { it in target.queueItems }
+            .toSet()
+    val localItems =
+        if (missingIds.isEmpty()) emptyMap()
+        else
+            songs
+                .filter { it.id.normalizedPlaybackItemId() in missingIds }
+                .associateBy { it.id.normalizedPlaybackItemId() }
+    val reported =
+        target.entries.withIndex().mapNotNull { indexed ->
+            val id = indexed.value.id.normalizedPlaybackItemId()
+            val track = if (id == currentId) item else target.queueItems[id] ?: localItems[id]
+            track?.let { IndexedValue(indexed.index, it) }
+        }
+    val reportedIndex =
+        reported
+            .indexOfFirst {
+                target.playingEntryId != null &&
+                    target.entries[it.index].entryId == target.playingEntryId
+            }
+            .takeIf { it >= 0 }
+            ?: reported.indexOfFirst {
+                it.value.id.normalizedPlaybackItemId() == currentId
+            }
+    val queue =
+        if (item != null && reportedIndex < 0) listOf(IndexedValue(-1, item)) + reported
+        else reported
+    return copy(
+        current = item,
+        queue = queue.map { it.value },
+        queueKeys = queue.map { it.index.toLong() },
+        queueIndex = if (item == null) -1 else reportedIndex.coerceAtLeast(0),
+        manualQueueCount = 0,
+        queueContext = target.label,
+        history = emptyList(),
+        shuffle = false,
+        repeat = false,
+        repeatOne = false,
+        autoMix = false,
+        autoPlay = false,
+        audio =
+            PlayerAudioUiState(
+                paused = target.paused,
+                durationMs = item?.durationMs ?: 0L,
+                buffering = target.buffering,
+            ),
+        buffering = target.buffering,
+        lyrics = if (target.showSourceTrack) lyrics else LyricDocument(),
+        artwork = artwork.copy(currentId = item?.id),
+        remote = target,
+    )
+}
 
 enum class PlayerPanel {
     Cover,
@@ -79,6 +145,8 @@ sealed interface PlayerIntent {
 
     data class Play(val items: List<Item>, val index: Int = 0, val positionMs: Long = 0) :
         PlayerIntent
+
+    data class PlayRemoteQueue(val index: Int) : PlayerIntent
 
     data object Toggle : PlayerIntent
 
@@ -138,6 +206,8 @@ internal constructor(
     private val actions: PlayerActions,
     val playback: StateFlow<AudioSnapshot>,
     private val syncPlayGroups: SyncPlayGroupViewModel? = null,
+    val remotePlayback: RemotePlaybackController? = null,
+    private val remoteLyrics: suspend (Item) -> LyricDocument = { LyricDocument() },
 ) : FeatureViewModel<PlayerIntent>() {
 
     fun loadArtwork(item: Item, width: Int, offlineOnly: Boolean): String? =
@@ -146,6 +216,8 @@ internal constructor(
     fun readSpectrumPower(output: FloatArray): Boolean = actions.readSpectrumPower(output)
 
     suspend fun loadArtworkPixels(url: String): ByteArray = actions.loadArtworkPixels(url)
+
+    internal suspend fun loadRemoteLyrics(item: Item): LyricDocument = remoteLyrics(item)
 
     fun listeningAvatar(userId: String?): String? = actions.listeningAvatar(userId)
 
@@ -197,7 +269,8 @@ internal constructor(
             is PlayerIntent.SelectPanel -> {
                 val nextPanel =
                     if (current.panel == intent.panel) PlayerPanel.Cover else intent.panel
-                if (nextPanel == PlayerPanel.Lyrics) actions.ensureLyrics()
+                if (nextPanel == PlayerPanel.Lyrics && state.value.remote == null)
+                    actions.ensureLyrics()
                 presentationMutable.value =
                     current.copy(
                         panel = nextPanel,
@@ -226,15 +299,42 @@ internal constructor(
             PlayerIntent.AutoPlay -> actions.toggleAutoPlay()
             PlayerIntent.AutoMix -> actions.toggleAutoMix()
             is PlayerIntent.Play -> actions.play(intent.items, intent.index, intent.positionMs)
-            PlayerIntent.Toggle -> actions.toggle()
-            is PlayerIntent.Seek -> actions.seek(intent.ms)
-            is PlayerIntent.Next -> actions.next(intent.automatic)
-            PlayerIntent.Previous -> actions.previous()
+            is PlayerIntent.PlayRemoteQueue -> {
+                val player = state.value
+                player.remote?.let { remote ->
+                    val entryId =
+                        player.queueKeys.getOrNull(intent.index)?.toInt()?.let {
+                            remote.entries.getOrNull(it)?.entryId
+                        }
+                    remotePlayback?.playQueue(remote.id, player.queue, intent.index, entryId)
+                }
+            }
+            PlayerIntent.Toggle ->
+                if (remotePlayback?.transport(RemoteTransport.PlayPause) != true) actions.toggle()
+            is PlayerIntent.Seek ->
+                if (remotePlayback?.transport(RemoteTransport.Seek, intent.ms) != true)
+                    actions.seek(intent.ms)
+            is PlayerIntent.Next ->
+                if (remotePlayback?.transport(RemoteTransport.NextTrack) != true)
+                    actions.next(intent.automatic)
+            PlayerIntent.Previous ->
+                if (remotePlayback?.transport(RemoteTransport.PreviousTrack) != true)
+                    actions.previous()
             PlayerIntent.Shuffle -> actions.shuffle()
             PlayerIntent.Repeat -> actions.repeat()
             is PlayerIntent.Remove -> actions.remove(intent.index)
-            is PlayerIntent.Enqueue -> actions.enqueue(intent.item)
-            is PlayerIntent.PlayNext -> actions.playNext(intent.item)
+            is PlayerIntent.Enqueue ->
+                if (
+                    remotePlayback?.play(listOf(intent.item), mode = RemoteQueueMode.PlayLast) !=
+                        true
+                )
+                    actions.enqueue(intent.item)
+            is PlayerIntent.PlayNext ->
+                if (
+                    remotePlayback?.play(listOf(intent.item), mode = RemoteQueueMode.PlayNext) !=
+                        true
+                )
+                    actions.playNext(intent.item)
             else -> Unit
         }
     }

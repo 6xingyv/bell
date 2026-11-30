@@ -19,12 +19,14 @@ internal constructor(
     private val playbackSession: PlaybackSessionController,
     private val runtime: PlaybackRuntimeController,
     private val onError: (Exception) -> Unit,
+    private val prepareOutput: suspend () -> Unit,
 ) : FeatureViewModel<Nothing>() {
     override fun accept(intent: Nothing) = when (intent) {}
 
     fun refreshGroups() = launchAction { coordinator.refreshGroups() }
 
     fun create(name: String) = launchAction {
+        prepareOutput()
         val current = queue.state.value
         playbackSession.seedListeningQueue(current.items)
         coordinator.create(name)
@@ -40,7 +42,10 @@ internal constructor(
         }
     }
 
-    fun join(id: String) = launchAction { coordinator.join(id) }
+    fun join(id: String) = launchAction {
+        prepareOutput()
+        coordinator.join(id)
+    }
 
     fun leave() = launchAction { coordinator.leave() }
 

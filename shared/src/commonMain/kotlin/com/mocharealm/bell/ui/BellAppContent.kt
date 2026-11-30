@@ -20,6 +20,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -63,6 +64,7 @@ import com.mocharealm.bell.resources.sort
 import com.mocharealm.bell.resources.suggest_less
 import com.mocharealm.bell.ui.composables.AmbientArtwork
 import com.mocharealm.bell.ui.composables.BellBackHandler
+import com.mocharealm.bell.ui.composables.ListeningGroupsSheet
 import com.mocharealm.bell.ui.composables.LoadPlayerArtwork
 import com.mocharealm.bell.ui.composables.LocalMusicArtworkColors
 import com.mocharealm.bell.ui.composables.LocalMusicDark
@@ -265,6 +267,7 @@ internal fun BellAppContent(
     val homeViewModel = appFeatures.home
     val playerViewModel = appFeatures.player
     val playerFeatureState by playerViewModel.state.collectAsState()
+    var listeningSheet by remember(session) { mutableStateOf(false) }
     val albumViewModel = appFeatures.album
     val creditsViewModel = appFeatures.credits
     val creditsFeatureState by appFeatures.creditsState.collectAsState()
@@ -274,9 +277,7 @@ internal fun BellAppContent(
     val miniContentLayer = rememberGraphicsLayer()
     val playerLayer = rememberGraphicsLayer()
     val windowCorners = playerWindowCorners()
-    LaunchedEffect(playerFeatureState.current?.id) {
-        if (playerFeatureState.current == null) playerMotion.settle(false)
-    }
+    LaunchedEffect(session) { playerMotion.settle(false) }
     val artworkNavigation = remember { ArtworkNavigation() }
     val artworkColors = remember { mutableStateMapOf<String, Color>() }
     val playerBackdrop = remember { MusicPlayerBackdropHost() }
@@ -382,7 +383,7 @@ internal fun BellAppContent(
         albumViewModel.accept(AlbumIntent.Close)
     }
     val share = rememberMusicSharer()
-    val miniOfflineOnly = LocalMusicOffline.current
+    val miniOfflineOnly = LocalMusicOffline.current && playerFeatureState.remote == null
     MusicSystemBars(
         playerMotion.pastMidpoint ||
             creditsDark ||
@@ -577,7 +578,8 @@ internal fun BellAppContent(
                                     },
                                     miniPlayer = {
                                         CompositionLocalProvider(
-                                            LocalPlayerArtworkRole provides PlayerArtworkRole.Mini
+                                            LocalPlayerArtworkRole provides PlayerArtworkRole.Mini,
+                                            LocalMusicOffline provides miniOfflineOnly,
                                         ) {
                                             MusicMiniPlayer(
                                                 state = playerFeatureState,
@@ -675,11 +677,7 @@ internal fun BellAppContent(
                                         sessionRevision =
                                             playerFeatureState.artwork.sessionRevision,
                                         audio = playerFeatureState.audio,
-                                        artwork =
-                                            catalogState.musicArtworkState(
-                                                libraryScreenState.artwork.sessionRevision,
-                                                session,
-                                            ),
+                                        artwork = playerFeatureState.artwork,
                                         menu =
                                             catalogState.libraryMenuState(
                                                 session,
@@ -707,7 +705,18 @@ internal fun BellAppContent(
                                 miniContentLayer = miniContentLayer,
                                 playerLayer = playerLayer,
                                 windowCorners = windowCorners,
+                                listeningSheetVisible = listeningSheet,
+                                onShowListeningSheet = { listeningSheet = true },
                             )
+                            ListeningGroupsSheet(
+                                playerFeatureState.listening,
+                                playerFeatureState.currentUserName,
+                                playerFeatureState.currentUserId,
+                                playerViewModel,
+                                visible = listeningSheet,
+                            ) {
+                                listeningSheet = false
+                            }
                             BellBackHandler(
                                 pageKey == Routes.Library && libraryEditing.mode != null
                             ) {

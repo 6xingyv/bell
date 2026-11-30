@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.visible
 import androidx.compose.foundation.layout.width
@@ -35,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -69,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import com.mocharealm.bell.domain.lyrics.display
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.LyricKind
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.audio_output
@@ -79,20 +83,24 @@ import com.mocharealm.bell.resources.hide_translation
 import com.mocharealm.bell.resources.lyrics
 import com.mocharealm.bell.resources.next_track
 import com.mocharealm.bell.resources.no_lyrics
+import com.mocharealm.bell.resources.nothing_playing
 import com.mocharealm.bell.resources.pause
 import com.mocharealm.bell.resources.play
 import com.mocharealm.bell.resources.playback_queue
+import com.mocharealm.bell.resources.playing_on_device
 import com.mocharealm.bell.resources.previous_track
 import com.mocharealm.bell.resources.show_pronunciation
 import com.mocharealm.bell.resources.show_translation
 import com.mocharealm.bell.resources.translation_and_pronunciation
 import com.mocharealm.bell.resources.volume
-import com.mocharealm.bell.ui.composables.ListeningGroupsSheet
+import com.mocharealm.bell.ui.composables.DefaultMusicArtworkColor
+import com.mocharealm.bell.ui.composables.IconTouch
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.MusicMenu
 import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.composables.MusicMenuSource
 import com.mocharealm.bell.ui.composables.MusicMenuStyle
+import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.rememberDeviceVolume
 import com.mocharealm.bell.ui.nav.LocalPlayerMotion
 import com.mocharealm.bell.ui.screen.player.composables.LyricsExcerpt
@@ -107,6 +115,8 @@ import com.mocharealm.bell.ui.screen.player.composables.rememberMusicLyricsTypog
 import com.mocharealm.bell.ui.utils.LocalMusicPlayerPlus
 import com.mocharealm.bell.ui.utils.musicPlus
 import com.mocharealm.bell.ui.utils.rememberPlaybackPosition
+import com.mocharealm.bell.ui.utils.rememberRemotePlaybackPosition
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
@@ -116,7 +126,7 @@ internal data class PlayerScreenActions(
     val artistMenu: (Item, () -> Unit) -> List<MusicMenuAction>,
     val addSongsToQueue: () -> Unit,
     val ambientArtwork: @Composable (Item, Boolean, Boolean, Modifier) -> Unit,
-    val outputMenu: @Composable (Modifier, Boolean, () -> Unit) -> Unit,
+    val outputMenu: @Composable (Modifier, Boolean) -> Unit,
 )
 
 @Composable
@@ -124,15 +134,76 @@ internal fun PlayerScreen(
     dismiss: () -> Unit,
     viewModel: PlayerViewModel,
     actions: PlayerScreenActions,
+    listeningSheetVisible: Boolean,
     dragModifier: Modifier = Modifier,
 ) {
-    val screenState by viewModel.state.collectAsState()
+    val playerState by viewModel.state.collectAsState()
+    val item = playerState.current
+    if (item == null) {
+        CompositionLocalProvider(LocalMusicDark provides true) {
+            MusicMenuSource {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(DefaultMusicArtworkColor)
+                        .safeDrawingPadding()
+                        .then(dragModifier)
+                ) {
+                    IconTouch(
+                        "grabber",
+                        stringResource(Res.string.collapse_player),
+                        dismiss,
+                        Color.White.copy(alpha = .65f),
+                        22.dp,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                    MusicText(
+                        stringResource(Res.string.nothing_playing),
+                        17,
+                        Color.White.copy(alpha = .65f),
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                    actions.outputMenu(
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp).size(40.dp),
+                        true,
+                    )
+                }
+            }
+        }
+        return
+    }
+    val remote = playerState.remote
+    val presentation by viewModel.presentation.collectAsState()
+    val panel = presentation.panel
+    val remoteLyrics by
+        produceState(
+            LyricDocument(),
+            remote?.id,
+            remote?.showSourceTrack,
+            item.id,
+            playerState.artwork.sessionRevision,
+            panel == PlayerPanel.Lyrics,
+        ) {
+            value = LyricDocument()
+            if (remote != null && !remote.showSourceTrack && panel == PlayerPanel.Lyrics) {
+                try {
+                    value = viewModel.loadRemoteLyrics(item)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Lyrics are optional for remote playback.
+                }
+            }
+        }
+    val screenState =
+        if (remote == null || remote.showSourceTrack) playerState
+        else playerState.copy(lyrics = remoteLyrics)
     val clientPreferences = screenState.clientPreferences
     val plusEffectEnabled = true
     val showTranslation = clientPreferences["lyrics.showTranslation"] != "false"
     val showPronunciationPreference = clientPreferences["lyrics.showPronunciation"] != "false"
     val dynamicBackgroundEnabled = clientPreferences["player.dynamicBackground"] != "false"
-    val audioReactiveBackground = clientPreferences["player.audioReactiveBackground"] == "true"
+    val audioReactiveBackground =
+        remote == null && clientPreferences["player.audioReactiveBackground"] == "true"
 
     val text_favorite_songs = stringResource(Res.string.favorite_songs)
     val text_lyrics = stringResource(Res.string.lyrics)
@@ -152,16 +223,12 @@ internal fun PlayerScreen(
     val text_play = stringResource(Res.string.play)
     val text_previous_track = stringResource(Res.string.previous_track)
 
-    val item = screenState.current ?: return
     val windowInfo = LocalWindowInfo.current
     val density = LocalDensity.current
     val windowWidth = with(density) { windowInfo.containerSize.width.toDp() }
     val windowHeight = with(density) { windowInfo.containerSize.height.toDp() }
     val tabletLandscape = windowWidth >= 600.dp && windowWidth > windowHeight
-    val presentation by viewModel.presentation.collectAsState()
-    val panel = presentation.panel
     val controlsVisible = presentation.controlsVisible
-    var listeningSheet by remember { mutableStateOf(false) }
     var interaction by remember { mutableIntStateOf(0) }
     var touching by remember { mutableStateOf(false) }
     val motion = LocalPlayerMotion.current
@@ -236,8 +303,14 @@ internal fun PlayerScreen(
         )
     val lyric = lyricPresentation.lyric
     val lyricsTypography = rememberMusicLyricsTypography(clientPreferences)
-    val position = rememberPlaybackPosition(viewModel.playback)
-    var seek by remember(item.id) { mutableStateOf<Float?>(null) }
+    val remoteState = viewModel.remotePlayback?.state
+    val position =
+        if (remote != null && !remote.showSourceTrack && remoteState != null)
+            rememberRemotePlaybackPosition(remoteState, remote.id, item.id, item.durationMs)
+        else rememberPlaybackPosition(viewModel.playback)
+    val seekEnabled = remote == null || remote.canSeek && item.durationMs > 0
+    val remoteStatus = remote?.let { stringResource(Res.string.playing_on_device, it.label) }
+    var seek by remember(item.id, remote?.id, seekEnabled) { mutableStateOf<Float?>(null) }
     val duration =
         (screenState.audio.durationMs.takeIf { it > 0 } ?: item.durationMs).coerceAtLeast(1)
     val lyricsMesh = rememberGraphicsLayer()
@@ -251,11 +324,16 @@ internal fun PlayerScreen(
             derivedStateOf { (motion?.progress ?: 1f) > .18f }
         }
     val deviceVolume =
-        rememberDeviceVolume(
-            interceptVolumeKeys =
-                chromeVisible && hidden < .999f && !lyricsShareVisible && !listeningSheet,
-            onVolumeKey = ::revealControls,
-        )
+        if (remote != null) null
+        else
+            rememberDeviceVolume(
+                interceptVolumeKeys =
+                    chromeVisible &&
+                        hidden < .999f &&
+                        !lyricsShareVisible &&
+                        !listeningSheetVisible,
+                onVolumeKey = ::revealControls,
+            )
     fun openLyricsShare(excerpt: LyricsExcerpt, source: Rect?) {
         lyricsShareSource = source
         lyricsExcerpt = excerpt
@@ -288,15 +366,6 @@ internal fun PlayerScreen(
         LocalMusicPlayerPlus provides plusEffectEnabled,
     ) {
         MusicMenuSource {
-            ListeningGroupsSheet(
-                screenState.listening,
-                screenState.currentUserName,
-                screenState.currentUserId,
-                viewModel,
-                visible = listeningSheet,
-            ) {
-                listeningSheet = false
-            }
             lyricsExcerpt?.let { excerpt ->
                 key(excerpt) {
                     LyricsShareSheet(
@@ -531,7 +600,7 @@ internal fun PlayerScreen(
                                 },
                                 onRevealControls = ::revealControls,
                                 onSeek = {
-                                    viewModel.accept(PlayerIntent.Seek(it))
+                                    if (seekEnabled) viewModel.accept(PlayerIntent.Seek(it))
                                     revealControls()
                                 },
                                 onOpenLyricsShare = ::openLyricsShare,
@@ -627,8 +696,13 @@ internal fun PlayerScreen(
                                     seek = null
                                     revealControls()
                                 },
-                                volume = deviceVolume.current,
-                                onVolumeChange = deviceVolume::set,
+                                seekEnabled = seekEnabled,
+                                remoteStatus = remoteStatus,
+                                volume = remote?.volume ?: deviceVolume?.current,
+                                onVolumeChange = {
+                                    if (remote == null) deviceVolume?.set(it)
+                                    else viewModel.remotePlayback?.setVolume(it)
+                                },
                                 dragModifier = dragModifier,
                                 textPreviousTrack = text_previous_track,
                                 textPlay = text_play,
@@ -651,10 +725,7 @@ internal fun PlayerScreen(
                                 },
                                 onRevealControls = ::revealControls,
                                 onSelectPanel = ::selectPanel,
-                                onShowListeningSheet = { listeningSheet = true },
-                                outputMenu = { modifier, center, onGroups ->
-                                    actions.outputMenu(modifier, center, onGroups)
-                                },
+                                outputMenu = actions.outputMenu,
                             )
                         }
                     },

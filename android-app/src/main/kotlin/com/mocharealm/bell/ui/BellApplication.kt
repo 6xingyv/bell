@@ -40,6 +40,7 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
             JellyfinApi(
                 client,
                 deviceName = { com.mocharealm.bell.data.platform.androidDeviceName(this) },
+                supportsVolumeControl = true,
             )
         val media = androidMediaLibrary(this, client, api, diagnostics)
         val sessionStore = AndroidSessionStore(this)
@@ -58,6 +59,7 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
             media,
             diagnostics,
             networkChanges = networkChanges(),
+            deviceVolume = com.mocharealm.bell.ui.composables.androidDeviceVolume(this),
         )
         MetadataRefreshJob.schedule(this)
     }

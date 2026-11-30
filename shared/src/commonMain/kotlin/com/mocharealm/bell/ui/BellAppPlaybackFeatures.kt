@@ -4,6 +4,7 @@ package com.mocharealm.bell.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.playback.PlaybackNavigationController
 import com.mocharealm.bell.domain.playback.PlaybackQueueController
 import com.mocharealm.bell.domain.playback.PlaybackQueueEditor
@@ -15,6 +16,7 @@ import com.mocharealm.bell.domain.repository.BellRepositories
 import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
 import com.mocharealm.bell.ui.mvi.rememberFeatureViewModel
 import com.mocharealm.bell.ui.playback.PlaybackLyricsController
+import com.mocharealm.bell.ui.playback.RemotePlaybackController
 import com.mocharealm.bell.ui.screen.library.FavoriteViewModel
 import com.mocharealm.bell.ui.screen.library.LibraryViewModel
 import com.mocharealm.bell.ui.screen.player.PlaybackUiState
@@ -22,6 +24,7 @@ import com.mocharealm.bell.ui.screen.player.PlayerActions
 import com.mocharealm.bell.ui.screen.player.PlayerAudioUiState
 import com.mocharealm.bell.ui.screen.player.PlayerViewModel
 import com.mocharealm.bell.ui.screen.player.SyncPlayGroupViewModel
+import com.mocharealm.bell.ui.screen.player.displaying
 import com.mocharealm.bell.ui.screen.settings.ClientPreferencesViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -91,6 +94,7 @@ internal fun rememberBellAppPlaybackFeatures(
     navigation: PlaybackNavigationController,
     lyrics: PlaybackLyricsController,
     syncPlay: SyncPlayPlaybackCoordinator,
+    remotePlayback: RemotePlaybackController,
     favorite: FavoriteViewModel,
     clientPreferences: ClientPreferencesViewModel,
     artworkSessionRevision: StateFlow<Long>,
@@ -122,11 +126,13 @@ internal fun rememberBellAppPlaybackFeatures(
             ?.takeIf { it != current.queueIndex }
     }
     val playerState = remember {
-        combine(library.state, state, artworkSessionRevision, preferences.values) {
-                catalog,
-                playbackState,
-                sessionRevision,
-                clientPreferences ->
+        combine(
+                library.state,
+                state,
+                artworkSessionRevision,
+                preferences.values,
+                remotePlayback.playerTarget,
+            ) { catalog, playbackState, sessionRevision, clientPreferences, remote ->
                 playbackState
                     .playerUiState(
                         catalog.songs,
@@ -138,6 +144,7 @@ internal fun rememberBellAppPlaybackFeatures(
                         ),
                     )
                     .copy(clientPreferences = clientPreferences)
+                    .displaying(remote)
             }
             .distinctUntilChanged()
             .stateIn(
@@ -208,7 +215,12 @@ internal fun rememberBellAppPlaybackFeatures(
                     playback,
                     runtime,
                     library::reportError,
+                    remotePlayback::prepareForSyncPlay,
                 ),
+                remotePlayback = remotePlayback,
+                remoteLyrics = { item ->
+                    sessions.current.value?.let { lyrics.load(it, item) } ?: LyricDocument()
+                },
             )
         }
     return BellAppPlaybackFeatures(state, player, queue.nextNotice)

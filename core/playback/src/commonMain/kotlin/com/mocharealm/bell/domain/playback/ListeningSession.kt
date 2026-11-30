@@ -8,24 +8,30 @@ import com.mocharealm.bell.domain.model.SyncPlayAction
 import com.mocharealm.bell.domain.model.SyncPlayCommandEvent
 import com.mocharealm.bell.domain.model.SyncPlayEvent
 import com.mocharealm.bell.domain.model.SyncPlayGroupEvent
+import com.mocharealm.bell.domain.model.SyncPlayQueue
 import com.mocharealm.bell.domain.model.SyncPlayQueueReason
 import com.mocharealm.bell.domain.model.SyncPlayRequest
 import com.mocharealm.bell.domain.model.SyncPlayShuffleMode
 import com.mocharealm.bell.domain.repository.DiagnosticCode
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.domain.repository.NoopDiagnosticReporter
+import com.mocharealm.bell.domain.repository.RemotePlaybackCommand
 import com.mocharealm.bell.domain.repository.SyncPlayRepository
+import kotlin.math.abs
+import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.time.Clock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Maintains server-authoritative SyncPlay state and applies scheduled commands to the player. */
 class ListeningSession(
@@ -37,6 +43,7 @@ class ListeningSession(
     private val error: (Exception) -> Unit,
     private val libraryChanged: (Boolean) -> Unit = {},
     private val diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
+    private val remotePlayback: suspend (Session, RemotePlaybackCommand) -> Unit = { _, _ -> },
 ) {
     private val mutable = MutableStateFlow(ListeningState())
     val state = mutable.asStateFlow()
@@ -49,34 +56,53 @@ class ListeningSession(
     private var commandStamp = Long.MIN_VALUE
     private var anchor: Pair<Long, Long>? = null
     private var queueStamp = Long.MIN_VALUE
+    private var leavingForOutput = false
+    private var joiningGroupId: String? = null
+    private var queueBeforeJoin: SyncPlayQueue? = null
+    private var memberRefresh: Job? = null
 
     private fun now() = Clock.System.now().toEpochMilliseconds()
 
     fun connect(value: Session?) {
         connection?.cancel()
         scheduled?.cancel()
+        memberRefresh?.cancel()
         session = value
         loaded = null
         anchor = null
         commandStamp = Long.MIN_VALUE
         queueStamp = Long.MIN_VALUE
+        leavingForOutput = false
+        joiningGroupId = null
+        queueBeforeJoin = null
         mutable.value = ListeningState()
         if (value == null) return
 
         connection = scope.launch {
             while (isActive) {
                 try {
-                    repository.events(value).collect { event ->
+                    coroutineScope {
+                        val remoteCommands = Channel<RemotePlaybackCommand>(Channel.BUFFERED)
+                        val worker = launch {
+                            for (command in remoteCommands) {
+                                val allowedInGroup =
+                                    command == RemotePlaybackCommand.SelectOutput ||
+                                        command is RemotePlaybackCommand.SetVolume ||
+                                        command is RemotePlaybackCommand.Handoff && !command.restore
+                                if (session == value && (!mutable.value.active || allowedInGroup)) {
+                                    handleSafely { remotePlayback(value, command) }
+                                }
+                            }
+                        }
                         try {
-                            handle(event)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            diagnostics.record(
-                                DiagnosticCode.SyncPlayMessageFailure,
-                                e::class.simpleName,
-                            )
-                            error(e)
+                            repository.events(value).collect { event ->
+                                if (event is SyncPlayEvent.RemotePlayback)
+                                    remoteCommands.send(event.command)
+                                else handleSafely { handle(event) }
+                            }
+                        } finally {
+                            remoteCommands.cancel()
+                            worker.cancel()
                         }
                     }
                 } catch (e: CancellationException) {
@@ -97,6 +123,17 @@ class ListeningSession(
         }
     }
 
+    private suspend fun handleSafely(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            diagnostics.record(DiagnosticCode.SyncPlayMessageFailure, e::class.simpleName)
+            error(e)
+        }
+    }
+
     fun moveEntriesLocally(from: Int, to: Int) {
         mutable.update { current ->
             val entries = current.entries.toMutableList()
@@ -113,6 +150,7 @@ class ListeningSession(
                 session?.let { calibrate(it) }
                 // Rejoin after a socket disconnect to receive the service's current queue.
                 mutable.value.group?.let {
+                    joiningGroupId = it.id
                     request(SyncPlayRequest(SyncPlayAction.Join, groupId = it.id))
                 }
             }
@@ -120,6 +158,7 @@ class ListeningSession(
             SyncPlayEvent.UserDataChanged -> libraryChanged(false)
             is SyncPlayEvent.GroupChanged -> handleGroupEvent(event.event)
             is SyncPlayEvent.CommandScheduled -> schedule(event.command)
+            is SyncPlayEvent.RemotePlayback -> Unit
         }
     }
 
@@ -188,19 +227,52 @@ class ListeningSession(
     }
 
     suspend fun join(id: String) {
-        request(SyncPlayRequest(SyncPlayAction.Join, groupId = id))
+        val value = session ?: return
+        if (mutable.value.busy) return
+        joiningGroupId = id
+        queueBeforeJoin = null
+        mutable.update { it.copy(busy = true) }
+        try {
+            request(SyncPlayRequest(SyncPlayAction.Join, groupId = id))
+            check(withTimeoutOrNull(10_000) { state.first { !it.busy } } != null) {
+                "SyncPlay did not confirm the group join"
+            }
+        } finally {
+            if (session == value) {
+                mutable.update { it.copy(busy = false) }
+                if (joiningGroupId == id) {
+                    joiningGroupId = null
+                    queueBeforeJoin = null
+                }
+            }
+        }
     }
 
-    suspend fun leave() {
-        request(SyncPlayRequest(SyncPlayAction.Leave))
-        reset()
+    suspend fun leave(preservePlayback: Boolean = false) {
+        val value = session
+        leavingForOutput = preservePlayback
+        if (preservePlayback) {
+            scheduled?.cancel()
+            anchor = null
+        }
+        try {
+            request(SyncPlayRequest(SyncPlayAction.Leave))
+            if (session == value) reset()
+        } finally {
+            if (session == value) leavingForOutput = false
+        }
     }
 
     private fun reset() {
         scheduled?.cancel()
+        memberRefresh?.cancel()
         loaded = null
         anchor = null
-        mutable.update { it.copy(group = null, members = emptyList(), entries = emptyList()) }
+        joiningGroupId = null
+        queueBeforeJoin = null
+        mutable.update {
+            it.copy(group = null, members = emptyList(), entries = emptyList(), busy = false)
+        }
     }
 
     suspend fun request(value: SyncPlayRequest): com.mocharealm.bell.domain.model.SyncPlayResponse {
@@ -218,12 +290,21 @@ class ListeningSession(
     private suspend fun handleGroupEvent(event: SyncPlayGroupEvent) {
         when (event) {
             is SyncPlayGroupEvent.Joined -> {
-                mutable.update { it.copy(group = event.group) }
+                val earlyQueue = queueBeforeJoin?.takeIf { it.groupId == event.group.id }
+                joiningGroupId = null
+                queueBeforeJoin = null
+                mutable.update { it.copy(group = event.group, busy = false) }
                 loaded = null
+                commandStamp = Long.MIN_VALUE
                 queueStamp = Long.MIN_VALUE
-                refreshMembers()
+                memberRefresh?.cancel()
+                memberRefresh = scope.launch { handleSafely { refreshMembers() } }
+                earlyQueue?.let { applyQueue(it) }
             }
-            SyncPlayGroupEvent.MembershipChanged -> refreshGroups()
+            SyncPlayGroupEvent.MembershipChanged -> {
+                memberRefresh?.cancel()
+                memberRefresh = scope.launch { handleSafely { refreshGroups() } }
+            }
             SyncPlayGroupEvent.Left -> reset()
             SyncPlayGroupEvent.GroupUnavailable -> {
                 reset()
@@ -237,7 +318,17 @@ class ListeningSession(
         }
     }
 
-    private suspend fun applyQueue(queueState: com.mocharealm.bell.domain.model.SyncPlayQueue) {
+    private suspend fun applyQueue(queueState: SyncPlayQueue) {
+        if (queueState.groupId == joiningGroupId) {
+            val pending = queueBeforeJoin
+            if (
+                pending == null ||
+                    (queueState.lastUpdateEpochMs ?: Long.MAX_VALUE) >=
+                        (pending.lastUpdateEpochMs ?: Long.MIN_VALUE)
+            )
+                queueBeforeJoin = queueState
+            return
+        }
         if (queueState.groupId != mutable.value.group?.id) return
         val stamp = queueState.lastUpdateEpochMs ?: now()
         if (stamp < queueStamp) return
@@ -263,7 +354,7 @@ class ListeningSession(
     }
 
     private fun schedule(value: SyncPlayCommandEvent) {
-        if (value.groupId != mutable.value.group?.id) return
+        if (leavingForOutput || value.groupId != mutable.value.group?.id) return
         if (value.playlistItemId != loaded) return
         val emitted = value.emittedAtEpochMs ?: now()
         if (emitted < commandStamp) return

@@ -96,6 +96,8 @@ enum class MusicMenuStyle {
 interface DeviceVolume {
     val current: Float
 
+    fun read(): Float = current
+
     fun set(value: Float)
 
     fun outputSettings()

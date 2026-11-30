@@ -8,6 +8,7 @@ import com.mocharealm.bell.domain.model.SyncPlayAction
 import com.mocharealm.bell.domain.model.SyncPlayRequest
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.domain.repository.NoopDiagnosticReporter
+import com.mocharealm.bell.domain.repository.RemotePlaybackCommand
 import com.mocharealm.bell.domain.repository.SyncPlayRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +30,7 @@ class SyncPlayPlaybackCoordinator(
     private val onError: (Exception) -> Unit,
     onLibraryChanged: (Boolean) -> Unit = {},
     diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
+    onRemotePlayback: suspend (Session, RemotePlaybackCommand) -> Unit = { _, _ -> },
 ) {
     private val scope = scope
     private val requestMutex = Mutex()
@@ -50,6 +52,7 @@ class SyncPlayPlaybackCoordinator(
             error = onError,
             libraryChanged = onLibraryChanged,
             diagnostics = diagnostics,
+            remotePlayback = onRemotePlayback,
         )
 
     val state: StateFlow<ListeningState> = session.state
@@ -83,7 +86,7 @@ class SyncPlayPlaybackCoordinator(
 
     suspend fun join(id: String) = session.join(id)
 
-    suspend fun leave() = session.leave()
+    suspend fun leave(preservePlayback: Boolean = false) = session.leave(preservePlayback)
 
     suspend fun request(request: SyncPlayRequest) = session.request(request)
 

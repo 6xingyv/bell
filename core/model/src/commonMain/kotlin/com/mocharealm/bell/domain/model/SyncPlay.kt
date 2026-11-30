@@ -145,4 +145,8 @@ sealed interface SyncPlayEvent {
     data class GroupChanged(val event: SyncPlayGroupEvent) : SyncPlayEvent
 
     data class CommandScheduled(val command: SyncPlayCommandEvent) : SyncPlayEvent
+
+    data class RemotePlayback(
+        val command: com.mocharealm.bell.domain.repository.RemotePlaybackCommand
+    ) : SyncPlayEvent
 }

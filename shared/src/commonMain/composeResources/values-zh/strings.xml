@@ -345,4 +345,6 @@
     <plurals name="add_song_count"><item quantity="other">添加 %1$d 首歌曲</item></plurals>
     <plurals name="listening_count"><item quantity="other">%1$d 人正在聆听</item></plurals>
     <plurals name="settings_items_count"><item quantity="other">%1$d 项</item></plurals>
+    <string name="this_device">本机</string>
+    <string name="playing_on_device">在 %1$s 上播放中</string>
 </resources>

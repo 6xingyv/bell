@@ -44,7 +44,9 @@ internal fun PlayerControlOverlay(
     seek: Float?,
     onSeekChange: (Float) -> Unit,
     onSeekFinished: () -> Unit,
-    volume: Float,
+    seekEnabled: Boolean,
+    remoteStatus: String?,
+    volume: Float?,
     onVolumeChange: (Float) -> Unit,
     dragModifier: Modifier,
     textPreviousTrack: String,
@@ -59,8 +61,7 @@ internal fun PlayerControlOverlay(
     onNext: () -> Unit,
     onRevealControls: () -> Unit,
     onSelectPanel: (PlayerPanel) -> Unit,
-    onShowListeningSheet: () -> Unit,
-    outputMenu: @Composable (Modifier, Boolean, () -> Unit) -> Unit,
+    outputMenu: @Composable (Modifier, Boolean) -> Unit,
 ) {
     if (hidden < .999f)
         Box(
@@ -83,6 +84,8 @@ internal fun PlayerControlOverlay(
                 seek,
                 onSeekChange,
                 onSeekFinished,
+                seekEnabled,
+                remoteStatus,
             )
             Row(
                 Modifier.offset(y = transportTop - timelineTop)
@@ -117,26 +120,27 @@ internal fun PlayerControlOverlay(
                     64.dp,
                 )
             }
-            Row(
-                Modifier.offset(y = height * .855f - timelineTop)
-                    .fillMaxWidth()
-                    .height(24.dp)
-                    .padding(horizontal = 32.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                MusicIcon("speaker", Color.White.copy(alpha = .45f), 14.dp)
-                MusicProgress(
-                    volume,
-                    onVolumeChange,
-                    onRevealControls,
-                    Modifier.weight(1f),
-                    color = Color.White.copy(alpha = .6f),
-                    label = textVolume,
-                    animateValueChanges = true,
-                )
-                MusicIcon("volume", Color.White.copy(alpha = .45f), 20.dp)
-            }
+            if (volume != null)
+                Row(
+                    Modifier.offset(y = height * .855f - timelineTop)
+                        .fillMaxWidth()
+                        .height(24.dp)
+                        .padding(horizontal = 32.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    MusicIcon("speaker", Color.White.copy(alpha = .45f), 14.dp)
+                    MusicProgress(
+                        volume,
+                        onVolumeChange,
+                        onRevealControls,
+                        Modifier.weight(1f),
+                        color = Color.White.copy(alpha = .6f),
+                        label = textVolume,
+                        animateValueChanges = true,
+                    )
+                    MusicIcon("volume", Color.White.copy(alpha = .45f), 20.dp)
+                }
             if (!tabletLandscape)
                 Row(
                     Modifier.offset(y = height * .9f - timelineTop)
@@ -153,7 +157,7 @@ internal fun PlayerControlOverlay(
                     ) {
                         onSelectPanel(PlayerPanel.Lyrics)
                     }
-                    outputMenu(Modifier.size(40.dp), true, onShowListeningSheet)
+                    outputMenu(Modifier.size(40.dp), true)
                     PlayerBottomIcon(
                         "queue",
                         textPlaybackQueue,
@@ -170,7 +174,7 @@ internal fun PlayerControlOverlay(
                 (1f - hidden) * chromeAlpha()
             }
         ) {
-            outputMenu(Modifier.size(40.dp), false, onShowListeningSheet)
+            outputMenu(Modifier.size(40.dp), false)
         }
         Row(
             Modifier.offset(x = width - 32.dp - rightActionsWidth, y = height - bottomInset - 56.dp)

@@ -40,6 +40,9 @@ interface AndroidVolumeKeyHost {
 internal fun MediaRouter2.activeMusicController(): MediaRouter2.RoutingController =
     controllers.lastOrNull { !it.isReleased && it.id != systemController.id } ?: systemController
 
+fun androidDeviceVolume(context: Context): DeviceVolume =
+    AndroidDeviceVolume(context.applicationContext)
+
 @Composable
 actual fun rememberDeviceVolume(
     interceptVolumeKeys: Boolean,
@@ -96,6 +99,11 @@ private class AndroidDeviceVolume(private val context: Context) : DeviceVolume {
         if (remote == null) pendingRemote = null
         val level = remote?.let(::remoteVolume) ?: audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         current = fraction(level, maximum)
+    }
+
+    override fun read(): Float {
+        refresh()
+        return current
     }
 
     override fun set(value: Float) {

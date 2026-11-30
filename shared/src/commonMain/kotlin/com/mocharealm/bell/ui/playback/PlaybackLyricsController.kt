@@ -25,13 +25,16 @@ class PlaybackLyricsController(
 ) {
     private var job: Job? = null
 
+    suspend fun load(session: Session, item: Item): LyricDocument {
+        val cached = media.lyrics(session, item.id)
+        return cached?.takeIf { it.hasLyrics() } ?: repository.lyrics(session, item.id)
+    }
+
     fun fetch(session: Session, item: Item, expectedRevision: Long) {
         job?.cancel()
         job = scope.launch {
             try {
-                val cached = media.lyrics(session, item.id)
-                val lyrics =
-                    cached?.takeIf { it.hasLyrics() } ?: repository.lyrics(session, item.id)
+                val lyrics = load(session, item)
                 val currentQueue = queue.state.value
                 if (
                     sessions.current.value == session &&

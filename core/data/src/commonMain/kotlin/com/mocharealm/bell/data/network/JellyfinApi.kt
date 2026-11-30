@@ -31,8 +31,13 @@ import com.mocharealm.bell.domain.repository.BellRepositories
 import com.mocharealm.bell.domain.repository.CatalogRepository
 import com.mocharealm.bell.domain.repository.LibraryPreferencesRepository
 import com.mocharealm.bell.domain.repository.LyricsRepository
+import com.mocharealm.bell.domain.repository.PlaybackQueueEntry
 import com.mocharealm.bell.domain.repository.PlaybackRepository
 import com.mocharealm.bell.domain.repository.PlaylistRepository
+import com.mocharealm.bell.domain.repository.RemotePlaybackCommand
+import com.mocharealm.bell.domain.repository.RemotePlaybackDevice
+import com.mocharealm.bell.domain.repository.RemotePlaybackRepository
+import com.mocharealm.bell.domain.repository.RemoteQueueMode
 import com.mocharealm.bell.domain.repository.SearchRepository
 import com.mocharealm.bell.domain.repository.SyncPlayRepository
 import com.mocharealm.bell.domain.repository.UserDataRepository
@@ -76,8 +81,8 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -100,7 +105,11 @@ fun configureClient(config: HttpClientConfig<*>) =
         }
     }
 
-class JellyfinApi(val client: HttpClient, private val deviceName: () -> String = { "Bell" }) :
+class JellyfinApi(
+    val client: HttpClient,
+    private val deviceName: () -> String = { "Bell" },
+    private val supportsVolumeControl: Boolean = false,
+) :
     AccountRepository,
     CatalogRepository,
     SearchRepository,
@@ -109,6 +118,7 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
     LibraryPreferencesRepository,
     UserDataRepository,
     PlaybackRepository,
+    RemotePlaybackRepository,
     OfflineMediaSource,
     SyncPlayRepository {
     override suspend fun credits(
@@ -178,6 +188,13 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
                 }
                 .buildString()
         client.webSocket(urlString = url, request = { authenticate(s) }) {
+            try {
+                registerPlaybackCapabilities(s)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // SyncPlay and library events remain available if capability registration fails.
+            }
             emit(SyncPlayEvent.Connected)
             for (frame in incoming) if (frame is Frame.Text) {
                 val message = wireJson.parseToJsonElement(frame.readText()).jsonObject
@@ -187,8 +204,181 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
                     "UserDataChanged" -> emit(SyncPlayEvent.UserDataChanged)
                     "SyncPlayGroupUpdate" -> decodeGroupEvent(message)?.let { emit(it) }
                     "SyncPlayCommand" -> decodeCommandEvent(message)?.let { emit(it) }
+                    "Play",
+                    "Playstate",
+                    "PlayState",
+                    "GeneralCommand" ->
+                        decodeRemotePlayback(message)?.let {
+                            emit(SyncPlayEvent.RemotePlayback(it))
+                        }
                 }
             }
+        }
+    }
+
+    private suspend fun registerPlaybackCapabilities(session: Session) {
+        client.post("${session.server}/Sessions/Capabilities/Full") {
+            authenticate(session)
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put(
+                        "PlayableMediaTypes",
+                        kotlinx.serialization.json.JsonArray(
+                            listOf(kotlinx.serialization.json.JsonPrimitive("Audio"))
+                        ),
+                    )
+                    put("SupportsMediaControl", true)
+                    put(
+                        "SupportedCommands",
+                        kotlinx.serialization.json.JsonArray(
+                            buildList {
+                                add(kotlinx.serialization.json.JsonPrimitive("PlayMediaSource"))
+                                if (supportsVolumeControl)
+                                    add(kotlinx.serialization.json.JsonPrimitive("SetVolume"))
+                            }
+                        ),
+                    )
+                }
+            )
+        }
+    }
+
+    override suspend fun playbackDevices(session: Session): List<RemotePlaybackDevice> =
+        client
+            .get("${session.server}/Sessions") {
+                authenticate(session)
+                parameter("controllableByUserId", session.user.id)
+            }
+            .body<List<RemotePlaybackDevice>>()
+            .filter {
+                it.id.isNotBlank() &&
+                    it.deviceId != session.deviceId &&
+                    it.active &&
+                    it.reachable &&
+                    it.controllable &&
+                    it.mediaTypes.any { type -> type.equals("Audio", ignoreCase = true) }
+            }
+
+    override suspend fun playOnDevice(
+        session: Session,
+        deviceId: String,
+        command: RemotePlaybackCommand.Play,
+    ) {
+        client.post(
+            URLBuilder(session.server)
+                .apply {
+                    appendPathSegments("Sessions", deviceId, "Playing")
+                }
+                .buildString()
+        ) {
+            authenticate(session)
+            parameter("playCommand", command.mode.name)
+            parameter("itemIds", command.ids.joinToString(","))
+            if (command.mode == RemoteQueueMode.PlayNow) {
+                parameter("startIndex", command.index)
+                parameter("startPositionTicks", command.positionMs.toRemoteTicks())
+            }
+        }
+    }
+
+    override suspend fun controlDevice(
+        session: Session,
+        deviceId: String,
+        command: RemotePlaybackCommand.Transport,
+    ) {
+        client.post(
+            URLBuilder(session.server)
+                .apply {
+                    appendPathSegments("Sessions", deviceId, "Playing", command.action.name)
+                }
+                .buildString()
+        ) {
+            authenticate(session)
+            command.positionMs?.let { parameter("seekPositionTicks", it.toRemoteTicks()) }
+        }
+    }
+
+    override suspend fun handoff(
+        session: Session,
+        deviceId: String,
+        command: RemotePlaybackCommand.Handoff,
+    ) {
+        generalPlaybackCommand(
+            session,
+            deviceId,
+            "PlayMediaSource",
+            buildJsonObject {
+                put("BellHandoffId", command.id)
+                put("BellHandoffAction", if (command.restore) "Restore" else "Begin")
+                command.play?.let {
+                    put("BellQueue", it.ids.joinToString(","))
+                    put("BellIndex", it.index.toString())
+                    put("BellPositionMs", it.positionMs.toString())
+                }
+                command.options?.let {
+                    put("BellAutoPlay", it.autoPlay.toString())
+                    put("BellRepeat", it.repeat.toString())
+                    put("BellRepeatOne", it.repeatOne.toString())
+                }
+            },
+        )
+    }
+
+    override suspend fun setVolume(session: Session, deviceId: String, percent: Int) {
+        generalPlaybackCommand(
+            session,
+            deviceId,
+            "SetVolume",
+            buildJsonObject {
+                put("Volume", percent.coerceIn(0, 100).toString())
+            },
+        )
+    }
+
+    override suspend fun jumpToQueueEntry(session: Session, deviceId: String, entryId: String) {
+        generalPlaybackCommand(
+            session,
+            deviceId,
+            "PlayMediaSource",
+            buildJsonObject {
+                put("BellQueueEntryId", entryId)
+            },
+        )
+    }
+
+    override suspend fun selectOutput(session: Session, deviceId: String) {
+        generalPlaybackCommand(
+            session,
+            deviceId,
+            "PlayMediaSource",
+            buildJsonObject {
+                put("BellSelectOutput", "true")
+            },
+        )
+    }
+
+    private suspend fun generalPlaybackCommand(
+        session: Session,
+        deviceId: String,
+        name: String,
+        args: JsonObject,
+    ) {
+        client.post(
+            URLBuilder(session.server)
+                .apply {
+                    appendPathSegments("Sessions", deviceId, "Command")
+                }
+                .buildString()
+        ) {
+            authenticate(session)
+            contentType(ContentType.Application.Json)
+            setBody(
+                buildJsonObject {
+                    put("Name", name)
+                    put("Arguments", args)
+                }
+            )
         }
     }
 
@@ -197,12 +387,17 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
             runCatching { Instant.parse(value).toEpochMilliseconds() }.getOrNull()
         }
 
-    private fun decodeGroupEvent(message: JsonObject): SyncPlayEvent.GroupChanged? {
-        val data = message["Data"]?.jsonObject ?: return null
-        val type = message["Type"]?.jsonPrimitive?.contentOrNull ?: return null
+    internal fun decodeGroupEvent(message: JsonObject): SyncPlayEvent.GroupChanged? {
+        // Jellyfin sends OutboundWebSocketMessage<GroupUpdate<T>>. GroupUpdate has its own Data.
+        val update =
+            (message["Data"] as? JsonObject)?.takeIf { it["Type"] is JsonPrimitive } ?: message
+        val type = (update["Type"] as? JsonPrimitive)?.contentOrNull ?: return null
         val event =
             when (type) {
-                "GroupJoined" -> SyncPlayGroupEvent.Joined(wireJson.decodeFromJsonElement(data))
+                "GroupJoined" -> {
+                    val group = update["Data"] as? JsonObject ?: return null
+                    SyncPlayGroupEvent.Joined(wireJson.decodeFromJsonElement(group))
+                }
                 "UserJoined",
                 "UserLeft" -> SyncPlayGroupEvent.MembershipChanged
                 "GroupLeft",
@@ -210,7 +405,8 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
                 "GroupDoesNotExist" -> SyncPlayGroupEvent.GroupUnavailable
                 "LibraryAccessDenied" -> SyncPlayGroupEvent.AccessDenied
                 "PlayQueue" -> {
-                    val playlist = data["Playlist"]?.jsonArray ?: return null
+                    val data = update["Data"] as? JsonObject ?: return null
+                    val playlist = data["Playlist"] as? JsonArray ?: return null
                     val entries = playlist.map {
                         wireJson.decodeFromJsonElement<
                             com.mocharealm.bell.domain.model.ListeningEntry
@@ -221,7 +417,7 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
                     val queue =
                         SyncPlayQueue(
                             groupId =
-                                message["GroupId"]?.jsonPrimitive?.contentOrNull ?: return null,
+                                (update["GroupId"] as? JsonPrimitive)?.contentOrNull ?: return null,
                             lastUpdateEpochMs = data.epochMillis("LastUpdate"),
                             entries = entries,
                             playingIndex =
@@ -893,6 +1089,9 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
         item: Item,
         position: Long,
         paused: Boolean,
+        queue: List<PlaybackQueueEntry>,
+        playingEntryId: String?,
+        volume: Int?,
     ) {
         client.post("${s.server}/Sessions/Playing$event") {
             authenticate(s)
@@ -904,6 +1103,9 @@ class JellyfinApi(val client: HttpClient, private val deviceName: () -> String =
                     put("IsPaused", paused)
                     put("CanSeek", true)
                     put("PlayMethod", "DirectStream")
+                    put("NowPlayingQueue", wireJson.encodeToJsonElement(queue))
+                    playingEntryId?.let { put("PlaylistItemId", it) }
+                    volume?.let { put("VolumeLevel", it) }
                 }
             )
         }
@@ -923,4 +1125,5 @@ fun JellyfinApi.repositories() =
         streams = this,
         artwork = this,
         syncPlay = this,
+        remotePlayback = this,
     )

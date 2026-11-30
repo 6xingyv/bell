@@ -79,6 +79,7 @@ class PlaybackSessionController(
     private val report: (String) -> Unit,
     private val persistPlayback: () -> Job,
     private val diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
+    private val routeRemotePlay: (List<Item>, Int, Long) -> Boolean = { _, _, _ -> false },
 ) {
     val state = stateHolder.state
 
@@ -625,6 +626,7 @@ class PlaybackSessionController(
     ) {
         if (syncPlay.route(ListeningCommand.Play(items, index, positionMs))) return
         if (index !in items.indices) return
+        if (!recovering && routeRemotePlay(items, index, positionMs)) return
 
         val previousQueue = queue.state.value
         val previousProjection = state.value
@@ -730,6 +732,21 @@ class PlaybackSessionController(
         playJob?.cancel()
         playJob = null
         startupSeek = null
+    }
+
+    fun stopLocalPlayback() {
+        cancelPendingPlay()
+        invalidatePlan()
+        cancelContinuation()
+        report("/Stopped")
+        runtime.stopEngine()
+        restoredPending = false
+        queue.replace(PlaybackQueueState(emptyList(), emptyList(), -1, 0))
+        val sample = AudioSnapshot(revision = advanceRevision())
+        runtime.publish(sample)
+        setBuffering(false)
+        onAudioChanged(sample)
+        persistPlayback()
     }
 
     fun resetForAccountChange() {

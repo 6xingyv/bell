@@ -42,6 +42,7 @@ import com.mocharealm.bell.ui.composables.LocalMusicNavigationCompact
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicGlass
+import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicMenu
 import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.composables.MusicMenuStyle
@@ -67,6 +68,8 @@ internal fun MusicMiniPlayer(
     onPanel: (PlayerPanel) -> Unit = {},
     open: () -> Unit,
 ) {
+    val remote = state.remote != null
+    val hasTrack = state.current != null
     val text_next_track = stringResource(Res.string.next_track)
     val text_previous_track = stringResource(Res.string.previous_track)
     val text_pause = stringResource(Res.string.pause)
@@ -81,6 +84,7 @@ internal fun MusicMiniPlayer(
     val dark = LocalMusicDark.current
     val color = if (dark) Color.White else Color.Black
     val activeColor = MusicAccent
+    val localControlColor = if (remote) color.copy(alpha = .45f) else color
     val motion = LocalPlayerMotion.current
     val artworkTransition = updateTransition(state.current, label = "Mini player artwork")
     val reportVisualBounds = remember(motion) { motion?.let { it::updateMiniGlassVisualBounds } }
@@ -99,14 +103,15 @@ internal fun MusicMiniPlayer(
                 .padding(start = if (tabletMode) 8.dp else 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (tabletMode) {
+            if (tabletMode && hasTrack) {
                 IconTouch(
                     "shuffle",
                     text_shuffle,
                     { viewModel.accept(PlayerIntent.Shuffle) },
-                    if (state.shuffle) activeColor else color,
+                    if (state.shuffle) activeColor else localControlColor,
                     18.dp,
                     32.dp,
+                    enabled = !remote,
                 )
                 IconTouch(
                     "backward",
@@ -117,14 +122,9 @@ internal fun MusicMiniPlayer(
                     32.dp,
                 )
                 IconTouch(
-                    if (state.current == null || state.audio.paused) "play" else "pause",
+                    if (state.audio.paused) "play" else "pause",
                     if (state.audio.paused) text_play else text_pause,
-                    {
-                        viewModel.accept(
-                            if (state.current == null) PlayerIntent.Play(state.songs)
-                            else PlayerIntent.Toggle
-                        )
-                    },
+                    { viewModel.accept(PlayerIntent.Toggle) },
                     color,
                     21.dp,
                     34.dp,
@@ -133,7 +133,7 @@ internal fun MusicMiniPlayer(
                     "forward",
                     text_next_track,
                     { viewModel.accept(PlayerIntent.Next()) },
-                    if (state.current == null) color.copy(alpha = .45f) else color,
+                    color,
                     20.dp,
                     32.dp,
                 )
@@ -141,29 +141,38 @@ internal fun MusicMiniPlayer(
                     if (state.repeatOne) "repeatOne" else "repeat",
                     if (state.repeatOne) text_repeat_one else text_repeat_all,
                     { viewModel.accept(PlayerIntent.Repeat) },
-                    if (state.repeat) activeColor else color,
+                    if (state.repeat) activeColor else localControlColor,
                     18.dp,
                     32.dp,
+                    enabled = !remote,
                 )
                 Spacer(Modifier.width(6.dp))
             }
-            artworkTransition.Crossfade(
-                modifier = Modifier.size(30.dp),
-                animationSpec = tween(100),
-                contentKey = { it?.id },
-            ) { coverItem ->
-                MusicArtwork(
-                    state.artwork,
-                    coverItem,
-                    Modifier.fillMaxSize(),
-                    viewModel::loadArtwork,
-                    5.dp,
-                    sharedKey = coverItem?.let { "playing:${it.id}" },
-                )
-            }
+            if (!hasTrack && remote)
+                MusicIcon("shareplay", activeColor, 20.dp, modifier = Modifier.size(32.dp))
+            if (hasTrack)
+                artworkTransition.Crossfade(
+                    modifier = Modifier.size(30.dp),
+                    animationSpec = tween(100),
+                    contentKey = { it?.id },
+                ) { coverItem ->
+                    MusicArtwork(
+                        state.artwork,
+                        coverItem,
+                        Modifier.fillMaxSize(),
+                        viewModel::loadArtwork,
+                        5.dp,
+                        sharedKey = coverItem?.let { "playing:${it.id}" },
+                    )
+                }
             Spacer(Modifier.width(8.dp))
-            MusicMiniMetadata(viewModel, state, color, Modifier.weight(1f).fillMaxHeight())
-            if (tabletMode) {
+            MusicMiniMetadata(
+                viewModel,
+                state,
+                color,
+                Modifier.weight(1f).fillMaxHeight(),
+            )
+            if (tabletMode && hasTrack) {
                 state.current?.let { item ->
                     MusicMenu(
                         trackMenu(item),

@@ -162,11 +162,16 @@ fun IconTouch(
     iconSize: Dp = 24.dp,
     touchSize: Dp = 44.dp,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     Box(
-        modifier.size(touchSize).clip(CircleShape).clickable(onClick = click).semantics {
-            contentDescription = label
-        },
+        modifier
+            .size(touchSize)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = click)
+            .semantics {
+                contentDescription = label
+            },
         contentAlignment = Alignment.Center,
     ) {
         MusicIcon(name, color, iconSize)

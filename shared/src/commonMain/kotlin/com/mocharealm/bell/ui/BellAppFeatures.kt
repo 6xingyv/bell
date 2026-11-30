@@ -27,6 +27,7 @@ import com.mocharealm.bell.ui.nav.RouteKey
 import com.mocharealm.bell.ui.playback.MediaLibraryLifecycle
 import com.mocharealm.bell.ui.playback.PlaybackApplicationLifecycle
 import com.mocharealm.bell.ui.playback.PlaybackLyricsController
+import com.mocharealm.bell.ui.playback.RemotePlaybackController
 import com.mocharealm.bell.ui.screen.album.AlbumDetailContentState
 import com.mocharealm.bell.ui.screen.album.AlbumDetailStateHolder
 import com.mocharealm.bell.ui.screen.album.AlbumViewModel
@@ -309,6 +310,7 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
             navigation = playbackNavigation,
             lyrics = playbackLyricsController,
             syncPlay = syncPlayCoordinator,
+            remotePlayback = koin.get<RemotePlaybackController>(),
             favorite = favoriteViewModel,
             clientPreferences = clientPreferencesFeature,
             artworkSessionRevision = artworkSessionRevision,

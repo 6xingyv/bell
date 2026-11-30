@@ -128,6 +128,7 @@ internal fun MusicPlayerQueue(
     tabletLayout: Boolean = false,
     onAddSongs: () -> Unit,
 ) {
+    val editable = state.remote == null
     val historyLabel = stringResource(Res.string.playback_history)
     val queueLabel = stringResource(Res.string.queue_title)
     val continueLabel = stringResource(Res.string.continue_playing)
@@ -153,7 +154,7 @@ internal fun MusicPlayerQueue(
     var retainedConfirmation by remember { mutableStateOf(QueueConfirmation.History) }
     SideEffect { presentation.queueConfirmation?.let { retainedConfirmation = it } }
     QueueConfirmationAlert(
-        presentation.queueConfirmation != null,
+        editable && presentation.queueConfirmation != null,
         if ((presentation.queueConfirmation ?: retainedConfirmation) == QueueConfirmation.History)
             historyMessage
         else queueMessage,
@@ -222,7 +223,7 @@ internal fun MusicPlayerQueue(
         val continuationHeight = if (hasContinuation) measuredContinuation else 0.dp
         val contentHeight =
             72.dp +
-                74.dp +
+                (if (editable) 74.dp else 0.dp) +
                 56.dp * remaining +
                 (if (state.manualQueueCount > 0) 96.dp else 0.dp) +
                 continuationHeight
@@ -265,32 +266,38 @@ internal fun MusicPlayerQueue(
             item(key = QueueCurrentHeaderKey) {
                 Spacer(Modifier.fillMaxWidth().height(if (tabletLayout) 0.dp else 72.dp))
             }
-            stickyHeader(key = "queue-modes") {
-                Row(
-                    Modifier.fillMaxWidth()
-                        .queueEdgeFade(list, "queue-modes") { showHistory }
-                        .padding(top = if (tabletLayout) 0.dp else 16.dp, bottom = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    PlayerQueueToggle("shuffle", shuffle, state.shuffle, Modifier.weight(1f)) {
-                        viewModel.accept(PlayerIntent.Shuffle)
-                    }
-                    PlayerQueueToggle(
-                        if (state.repeatOne) "repeatOne" else "repeat",
-                        repeat,
-                        state.repeat,
-                        Modifier.weight(1f),
+            if (editable)
+                stickyHeader(key = "queue-modes") {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .queueEdgeFade(list, "queue-modes") { showHistory }
+                            .padding(top = if (tabletLayout) 0.dp else 16.dp, bottom = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        viewModel.accept(PlayerIntent.Repeat)
-                    }
-                    PlayerQueueToggle("autoplay", autoPlay, state.autoPlay, Modifier.weight(1f)) {
-                        viewModel.accept(PlayerIntent.AutoPlay)
-                    }
-                    PlayerQueueToggle("automix", autoMix, state.autoMix, Modifier.weight(1f)) {
-                        viewModel.accept(PlayerIntent.AutoMix)
+                        PlayerQueueToggle("shuffle", shuffle, state.shuffle, Modifier.weight(1f)) {
+                            viewModel.accept(PlayerIntent.Shuffle)
+                        }
+                        PlayerQueueToggle(
+                            if (state.repeatOne) "repeatOne" else "repeat",
+                            repeat,
+                            state.repeat,
+                            Modifier.weight(1f),
+                        ) {
+                            viewModel.accept(PlayerIntent.Repeat)
+                        }
+                        PlayerQueueToggle(
+                            "autoplay",
+                            autoPlay,
+                            state.autoPlay,
+                            Modifier.weight(1f),
+                        ) {
+                            viewModel.accept(PlayerIntent.AutoPlay)
+                        }
+                        PlayerQueueToggle("automix", autoMix, state.autoMix, Modifier.weight(1f)) {
+                            viewModel.accept(PlayerIntent.AutoMix)
+                        }
                     }
                 }
-            }
             if (state.manualQueueCount > 0)
                 stickyHeader(key = "manual-heading") {
                     QueueHeading(
@@ -306,6 +313,18 @@ internal fun MusicPlayerQueue(
                     ->
                     val item = state.queue[index]
                     val key = state.queueKeys[index]
+                    if (!editable) {
+                        PlayerQueueRow(
+                            state.artwork,
+                            viewModel::loadArtwork,
+                            item,
+                            listeningActive = false,
+                            loadListeningAvatar = viewModel::listeningAvatar,
+                            modifier = Modifier.animateItem(),
+                            play = { viewModel.accept(PlayerIntent.PlayRemoteQueue(index)) },
+                        )
+                        return@items
+                    }
                     val handle =
                         Modifier.pointerInput(key) {
                                 detectDragGestures(
