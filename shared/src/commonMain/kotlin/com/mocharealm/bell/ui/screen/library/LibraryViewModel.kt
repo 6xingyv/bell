@@ -60,6 +60,7 @@ internal constructor(
     private val preferencesMutex = Mutex()
     private val libraryLoadMutex = Mutex()
     private var lastLibraryLoad = 0L
+    private var hasLoadedRecommendations = false
     private var reloadJob: Job? = null
     private var reloadDirty = false
     private var homeVisible = false
@@ -67,11 +68,21 @@ internal constructor(
 
     override fun accept(intent: Nothing) = when (intent) {}
 
-    suspend fun load(session: Session): MusicLibrarySnapshot = libraryLoadMutex.withLock {
+    suspend fun load(
+        session: Session,
+        refreshRecommendations: Boolean = false,
+    ): MusicLibrarySnapshot = libraryLoadMutex.withLock {
         mutableState.update { it.copy(loading = true, error = null) }
         try {
-            val library = loadMusicLibrary.load(session)
+            val refreshHomeFeed = refreshRecommendations || !hasLoadedRecommendations
+            val library =
+                loadMusicLibrary.load(
+                    session,
+                    previousRecommendations = mutableState.value.recommendations,
+                    refreshRecommendations = refreshHomeFeed,
+                )
             if (activeSession.value != session) return library
+            hasLoadedRecommendations = true
             mutableState.update {
                 it.copy(
                     albums = library.albums,
@@ -82,7 +93,8 @@ internal constructor(
                     userImageTag = library.profile.imageTag,
                     latest = library.latest,
                     recentlyPlayed = library.recentlyPlayed,
-                    recommendations = library.recommendations,
+                    recommendations =
+                        if (refreshHomeFeed) library.recommendations else it.recommendations,
                     genres = library.genres,
                 )
             }
@@ -154,7 +166,7 @@ internal constructor(
         clearError()
         scope.launch {
             try {
-                load(session)
+                load(session, refreshRecommendations = true)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -204,6 +216,7 @@ internal constructor(
         reloadDirty = false
         homeVisible = false
         lastLibraryLoad = 0L
+        hasLoadedRecommendations = false
         mutableState.value = LibraryFeatureState()
         preferencesMutable.value = LibraryPreferencesUiState()
     }

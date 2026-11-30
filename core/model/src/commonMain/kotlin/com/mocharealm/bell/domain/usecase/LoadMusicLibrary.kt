@@ -46,7 +46,11 @@ class LoadMusicLibrary(
             fallback
         }
 
-    suspend fun load(session: Session): MusicLibrarySnapshot = coroutineScope {
+    suspend fun load(
+        session: Session,
+        previousRecommendations: List<Item> = emptyList(),
+        refreshRecommendations: Boolean = true,
+    ): MusicLibrarySnapshot = coroutineScope {
         val albums = async { catalog.items(session, "MusicAlbum") }
         val songs = async { catalog.items(session, "Audio") }
         val playlists = async { catalog.items(session, "Playlist") }
@@ -62,7 +66,10 @@ class LoadMusicLibrary(
                 }
             }
         }
-        val picks = async { optional(emptyList<Item>()) { catalog.recommendations(session) } }
+        val picks =
+            if (refreshRecommendations) {
+                async { optional<List<Item>?>(null) { catalog.recommendations(session) } }
+            } else null
         val genres = async { optional(emptyList<Item>()) { catalog.genres(session) } }
         val preferences = async {
             optional(LibraryPreferences()) { libraryPreferences.preferences(session) }
@@ -84,7 +91,9 @@ class LoadMusicLibrary(
         val l = latest.await().asAlbums().ifEmpty { a.sortedByDescending { it.created }.take(24) }
         val r = recent.await()
         val g = genres.await()
-        val rec = picks.await().filter { it.userData.likes != false }
+        val recommendations =
+            picks?.await()?.filter { it.userData.likes != false }?.asAlbums()
+                ?: previousRecommendations
         val prefs = preferences.await()
         suspend fun savedItems(ids: List<String>): List<Item> {
             val found =
@@ -103,7 +112,7 @@ class LoadMusicLibrary(
             p,
             l,
             r.asAlbums().take(24),
-            rec.asAlbums(),
+            recommendations,
             g,
             pins,
             history,
