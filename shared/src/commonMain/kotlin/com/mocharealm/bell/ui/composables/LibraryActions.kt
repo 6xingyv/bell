@@ -64,7 +64,6 @@ import com.mocharealm.bell.ui.screen.library.LibraryDialogState
 import com.mocharealm.bell.ui.screen.library.LibraryMenuActions
 import com.mocharealm.bell.ui.screen.library.LibraryMenuState
 import com.mocharealm.bell.ui.utils.BellStrings
-import com.mocharealm.bell.ui.utils.formatBellString
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -295,7 +294,6 @@ internal fun MusicLibraryDialog(state: LibraryDialogState, actions: LibraryDialo
     val text_edit_playlist = stringResource(Res.string.edit_playlist)
     val text_delete_playlist_warning = stringResource(Res.string.delete_playlist_warning)
     val text_delete_media_warning = stringResource(Res.string.delete_media_warning)
-    val text_delete_item_confirmation = stringResource(Res.string.delete_item_confirmation)
     val text_name = stringResource(Res.string.name)
     val text_new_playlist = stringResource(Res.string.new_playlist)
     val text_save = stringResource(Res.string.save)
@@ -309,7 +307,7 @@ internal fun MusicLibraryDialog(state: LibraryDialogState, actions: LibraryDialo
     if (deleteItem != null)
         MusicDeleteAlert(
             visible = activeDelete != null,
-            title = formatBellString(text_delete_item_confirmation, deleteItem.name),
+            title = stringResource(Res.string.delete_item_confirmation, deleteItem.name),
             message =
                 if (deleteItem.type == "Playlist") text_delete_playlist_warning
                 else text_delete_media_warning,

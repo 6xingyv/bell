@@ -70,7 +70,6 @@ import com.mocharealm.bell.ui.nav.musicSharedContainer
 import com.mocharealm.bell.ui.nav.rememberArtworkLink
 import com.mocharealm.bell.ui.screen.home.composables.MusicShelf
 import com.mocharealm.bell.ui.utils.LocalMusicPlayerPlus
-import com.mocharealm.bell.ui.utils.formatBellString
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -85,7 +84,6 @@ internal fun HomeScreen(
     val text_recently_added = stringResource(Res.string.recently_added)
     val text_recently_played = stringResource(Res.string.recently_played)
     val text_recommended_for_you = stringResource(Res.string.recommended_for_you)
-    val mixTitle = stringResource(Res.string.mix_title)
     val mixDescription = stringResource(Res.string.mix_description)
 
     val observedState by viewModel.state.collectAsState()
@@ -354,10 +352,7 @@ internal fun HomeScreen(
                             }
                             Spacer(Modifier.height(7.dp))
                             MusicText(
-                                formatBellString(
-                                    mixTitle,
-                                    mix.seed.name,
-                                ),
+                                stringResource(Res.string.mix_title, mix.seed.name),
                                 16,
                                 weight = FontWeight.SemiBold,
                             )

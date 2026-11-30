@@ -189,7 +189,6 @@ internal fun BellAppContent(
     val menuStrings = rememberMenuStrings()
     val headerStrings =
         BellAppHeaderStrings(
-            mixTitle = stringResource(Res.string.mix_title),
             account = stringResource(Res.string.account),
             createPlaylist = stringResource(Res.string.create_playlist),
             createStation = stringResource(Res.string.create_station),
@@ -450,6 +449,16 @@ internal fun BellAppContent(
                                         playerMotion = playerMotion,
                                         playerState = playerFeatureState,
                                     )
+                                val mixTitles =
+                                    detailOwners
+                                        .mapNotNull { (detailKey, owner) ->
+                                            val album = owner.state.value.album
+                                            if (album?.type == "Mix") {
+                                                detailKey to
+                                                    stringResource(Res.string.mix_title, album.name)
+                                            } else null
+                                        }
+                                        .toMap()
                                 val headerContext =
                                     BellAppHeaderContext(
                                         catalogState = catalogState,
@@ -459,6 +468,7 @@ internal fun BellAppContent(
                                         detailOwners = detailOwners,
                                         creditsSnapshots = creditsSnapshots,
                                         routeTitles = routeTitles,
+                                        mixTitles = mixTitles,
                                         collectionMenus = collectionMenus,
                                         libraryEditing = libraryEditing,
                                         appFeatures = appFeatures,

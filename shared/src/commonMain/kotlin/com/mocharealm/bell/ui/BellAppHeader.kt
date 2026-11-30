@@ -33,7 +33,6 @@ import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.settings.settingsLocalePickerTitle
 import com.mocharealm.bell.ui.utils.BellStrings
 import com.mocharealm.bell.ui.utils.downloadedLibraryPreferences
-import com.mocharealm.bell.ui.utils.formatBellString
 
 internal data class BellAppHeaderContext(
     val catalogState: LibraryFeatureState,
@@ -43,6 +42,7 @@ internal data class BellAppHeaderContext(
     val detailOwners: Map<RouteKey, AlbumDetailStateHolder>,
     val creditsSnapshots: Map<RouteKey, CreditsState>,
     val routeTitles: Map<String, String>,
+    val mixTitles: Map<RouteKey, String>,
     val collectionMenus: Map<String, List<MusicMenuAction>>,
     val libraryEditing: LibraryEditing,
     val appFeatures: BellAppFeatures,
@@ -55,7 +55,6 @@ internal data class BellAppHeaderContext(
 )
 
 internal data class BellAppHeaderStrings(
-    val mixTitle: String,
     val account: String,
     val createPlaylist: String,
     val createStation: String,
@@ -98,7 +97,6 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
     val libraryActions = appFeatures.libraryActions
     val playerViewModel = appFeatures.player
     val artistsViewModel = appFeatures.artists
-    val mixTitle = strings.mixTitle
     val text_account = strings.account
     val text_create_playlist = strings.createPlaylist
     val text_create_station = strings.createStation
@@ -223,7 +221,7 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
         title =
             credit?.name
                 ?: album?.let {
-                    if (it.type == "Mix") formatBellString(mixTitle, it.name) else it.name
+                    context.mixTitles[RouteKey(key)] ?: it.name
                 }
                 ?: if (key.removePrefix(Routes.ArtistPrefix) == Routes.Settings) {
                     text_settings

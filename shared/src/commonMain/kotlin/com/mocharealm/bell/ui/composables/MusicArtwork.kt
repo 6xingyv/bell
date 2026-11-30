@@ -67,7 +67,6 @@ import com.mocharealm.bell.ui.nav.musicCorners
 import com.mocharealm.bell.ui.nav.musicSharedArtwork
 import com.mocharealm.bell.ui.nav.musicSharedContainer
 import com.mocharealm.bell.ui.utils.LocalMusicOffline
-import com.mocharealm.bell.ui.utils.formatBellString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
@@ -97,7 +96,6 @@ internal fun MusicArtwork(
     resolutionHint: Int? = null,
 ) {
     val offline = LocalMusicOffline.current
-    val text_artwork_description = stringResource(Res.string.artwork_description)
 
     if (sharedKey?.startsWith("container:") == true) {
         Box(modifier.then(musicSharedContainer(sharedKey, musicCorners(radius)))) {
@@ -161,10 +159,7 @@ internal fun MusicArtwork(
     val artist = artItem?.type == "MusicArtist"
     val initialRatio = ratioHint?.takeIf { it.isFinite() && it > 0f }
     val session = artworkState.playerSession
-    val artworkDescription =
-        remember(item?.name, text_artwork_description) {
-            item?.let { formatBellString(text_artwork_description, it.name) }
-        }
+    val artworkDescription = item?.let { stringResource(Res.string.artwork_description, it.name) }
     val wantsCrop = artist || contentScale == ContentScale.Crop
     val density = LocalDensity.current
     val shape = remember(radius) { musicShape(radius) }

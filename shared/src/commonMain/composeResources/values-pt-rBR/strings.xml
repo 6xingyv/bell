@@ -286,23 +286,23 @@
     <string name="settings_always">Sempre</string>
     <string name="settings_never">Nunca</string>
     <plurals name="album_track_count">
-        <item quantity="one">%d faixa</item>
-        <item quantity="other">%d faixas</item>
+        <item quantity="one">%1$d faixa</item>
+        <item quantity="other">%1$d faixas</item>
     </plurals>
     <plurals name="album_duration_minutes">
-        <item quantity="one">%d minuto</item>
-        <item quantity="other">%d minutos</item>
+        <item quantity="one">%1$d minuto</item>
+        <item quantity="other">%1$d minutos</item>
     </plurals>
     <plurals name="add_song_count">
-        <item quantity="one">Adicionar %d música</item>
-        <item quantity="other">Adicionar %d músicas</item>
+        <item quantity="one">Adicionar %1$d música</item>
+        <item quantity="other">Adicionar %1$d músicas</item>
     </plurals>
     <plurals name="listening_count">
-        <item quantity="one">%d pessoa ouvindo</item>
-        <item quantity="other">%d pessoas ouvindo</item>
+        <item quantity="one">%1$d pessoa ouvindo</item>
+        <item quantity="other">%1$d pessoas ouvindo</item>
     </plurals>
     <plurals name="settings_items_count">
-        <item quantity="one">%d item</item>
-        <item quantity="other">%d itens</item>
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d itens</item>
     </plurals>
 </resources>

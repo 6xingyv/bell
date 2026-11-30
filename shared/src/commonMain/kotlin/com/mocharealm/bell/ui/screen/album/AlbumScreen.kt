@@ -57,7 +57,6 @@ import com.mocharealm.bell.ui.screen.album.composables.albumTrackArtist
 import com.mocharealm.bell.ui.screen.playlists.FavoriteSongsCover
 import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import com.mocharealm.bell.ui.utils.LocalMusicPlayerPlus
-import com.mocharealm.bell.ui.utils.formatBellString
 import com.mocharealm.bell.ui.utils.formatLocalizedDate
 import com.mocharealm.bell.ui.utils.musicBackground
 import org.jetbrains.compose.resources.stringResource
@@ -72,8 +71,6 @@ fun AlbumScreen(
     trackMenu: (Item) -> List<MusicMenuAction>,
     favoriteSongs: Boolean = false,
 ) {
-    val text_album_track_summary = stringResource(Res.string.album_track_summary)
-    val text_disc_number = stringResource(Res.string.disc_number)
     val text_play = stringResource(Res.string.play)
     val text_play_album = stringResource(Res.string.play_album)
 
@@ -364,7 +361,7 @@ fun AlbumScreen(
                 if (multiDisc)
                     item(key = "disc:$disc") {
                         MusicText(
-                            formatBellString(text_disc_number, disc),
+                            stringResource(Res.string.disc_number, disc),
                             17,
                             Color.White,
                             FontWeight.SemiBold,
@@ -410,14 +407,15 @@ fun AlbumScreen(
             }
             item {
                 Spacer(Modifier.height(18.dp))
+                val minutes = (songs.sumOf { it.durationMs } / 60_000).toInt()
                 MusicText(
-                    formatBellString(
-                        text_album_track_summary,
+                    stringResource(
+                        Res.string.album_track_summary,
                         pluralStringResource(Res.plurals.album_track_count, songs.size, songs.size),
                         pluralStringResource(
                             Res.plurals.album_duration_minutes,
-                            (songs.sumOf { it.durationMs } / 60000).toInt(),
-                            (songs.sumOf { it.durationMs } / 60000).toInt(),
+                            minutes,
+                            minutes,
                         ),
                     ),
                     15,

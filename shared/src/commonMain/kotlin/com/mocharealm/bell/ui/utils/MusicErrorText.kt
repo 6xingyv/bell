@@ -23,7 +23,9 @@ import org.jetbrains.compose.resources.stringResource
 fun MusicError.displayText(): String =
     when (kind) {
         MusicErrorKind.Unauthorized -> stringResource(Res.string.error_unauthorized)
-        MusicErrorKind.Request -> formatBellString(stringResource(Res.string.error_request), status)
+        MusicErrorKind.Request ->
+            status?.let { stringResource(Res.string.error_request, it) }
+                ?: stringResource(Res.string.error_connection)
         MusicErrorKind.Timeout -> stringResource(Res.string.error_timeout)
         MusicErrorKind.InvalidArgument -> stringResource(Res.string.error_invalid_argument)
         MusicErrorKind.Connection -> stringResource(Res.string.error_connection)

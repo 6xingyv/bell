@@ -340,9 +340,9 @@
     <plurals name="lyrics_lines_selected">
         <item quantity="other">已选 %1$d 行</item>
     </plurals>
-    <plurals name="album_track_count"><item quantity="other">%d 首歌曲</item></plurals>
-    <plurals name="album_duration_minutes"><item quantity="other">%d 分钟</item></plurals>
-    <plurals name="add_song_count"><item quantity="other">添加 %d 首歌曲</item></plurals>
-    <plurals name="listening_count"><item quantity="other">%d 人正在聆听</item></plurals>
-    <plurals name="settings_items_count"><item quantity="other">%d 项</item></plurals>
+    <plurals name="album_track_count"><item quantity="other">%1$d 首歌曲</item></plurals>
+    <plurals name="album_duration_minutes"><item quantity="other">%1$d 分钟</item></plurals>
+    <plurals name="add_song_count"><item quantity="other">添加 %1$d 首歌曲</item></plurals>
+    <plurals name="listening_count"><item quantity="other">%1$d 人正在聆听</item></plurals>
+    <plurals name="settings_items_count"><item quantity="other">%1$d 项</item></plurals>
 </resources>

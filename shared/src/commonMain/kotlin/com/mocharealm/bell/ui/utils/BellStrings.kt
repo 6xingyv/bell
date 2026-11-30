@@ -31,14 +31,6 @@ import org.jetbrains.compose.resources.stringResource
 
 internal expect fun formatLocalizedDate(year: Int, month: Int, day: Int): String
 
-private val BellStringPlaceholder = Regex("%([0-9]+)" + Regex.escape("$") + "s")
-
-/** Resolves parameters after resources are captured outside a LazyListScope/callback. */
-fun formatBellString(pattern: String, vararg args: Any?): String =
-    BellStringPlaceholder.replace(pattern) { match ->
-        args.getOrNull(match.groupValues[1].toInt() - 1)?.toString().orEmpty()
-    }
-
 class BellStrings(private val values: Map<StringResource, String>) {
     operator fun get(resource: StringResource): String = values.getValue(resource)
 }

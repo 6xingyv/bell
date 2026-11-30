@@ -352,23 +352,23 @@
         <item quantity="other">%1$d lines selected</item>
     </plurals>
     <plurals name="album_track_count">
-        <item quantity="one">%d track</item>
-        <item quantity="other">%d tracks</item>
+        <item quantity="one">%1$d track</item>
+        <item quantity="other">%1$d tracks</item>
     </plurals>
     <plurals name="album_duration_minutes">
-        <item quantity="one">%d minute</item>
-        <item quantity="other">%d minutes</item>
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
     </plurals>
     <plurals name="add_song_count">
-        <item quantity="one">Add %d song</item>
-        <item quantity="other">Add %d songs</item>
+        <item quantity="one">Add %1$d song</item>
+        <item quantity="other">Add %1$d songs</item>
     </plurals>
     <plurals name="listening_count">
-        <item quantity="one">%d person listening</item>
-        <item quantity="other">%d people listening</item>
+        <item quantity="one">%1$d person listening</item>
+        <item quantity="other">%1$d people listening</item>
     </plurals>
     <plurals name="settings_items_count">
-        <item quantity="one">%d item</item>
-        <item quantity="other">%d items</item>
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
     </plurals>
 </resources>
