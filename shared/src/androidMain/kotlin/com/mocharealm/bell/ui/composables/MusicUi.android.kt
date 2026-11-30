@@ -3,6 +3,10 @@ package com.mocharealm.bell.ui.composables
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -46,6 +50,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import coil3.BitmapImage
+import coil3.Image
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.collapsed
@@ -96,6 +102,35 @@ actual fun artworkPixels(data: ByteArray): IntArray {
         }
     } finally {
         image.recycle()
+    }
+}
+
+internal actual fun decodedArtworkPixels(image: Image): IntArray {
+    if (image.width <= 0 || image.height <= 0) return IntArray(0)
+    val side = 32
+    val sample = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    val original = (image as? BitmapImage)?.bitmap
+    val readable =
+        if (original?.config == Bitmap.Config.HARDWARE)
+            original.copy(Bitmap.Config.ARGB_8888, false)
+        else original
+    return try {
+        val canvas = Canvas(sample)
+        if (readable != null) {
+            canvas.drawBitmap(
+                readable,
+                null,
+                Rect(0, 0, side, side),
+                Paint(Paint.FILTER_BITMAP_FLAG),
+            )
+        } else if (original == null) {
+            canvas.scale(side.toFloat() / image.width, side.toFloat() / image.height)
+            image.draw(canvas)
+        } else return IntArray(0)
+        IntArray(side * side).also { sample.getPixels(it, 0, side, 0, 0, side, side) }
+    } finally {
+        sample.recycle()
+        if (readable != null && readable !== original) readable.recycle()
     }
 }
 

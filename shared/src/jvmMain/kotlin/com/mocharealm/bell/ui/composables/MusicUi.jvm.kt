@@ -45,6 +45,19 @@ actual fun artworkPixels(data: ByteArray): IntArray {
     return image.getRGB(0, 0, image.width, image.height, null, 0, image.width)
 }
 
+internal actual fun decodedArtworkPixels(image: coil3.Image): IntArray {
+    if (image.width <= 0 || image.height <= 0) return IntArray(0)
+    val side = 32
+    return org.jetbrains.skia.Bitmap().use { sample ->
+        if (!sample.allocN32Pixels(side, side)) return IntArray(0)
+        org.jetbrains.skia.Canvas(sample).use { canvas ->
+            canvas.scale(side.toFloat() / image.width, side.toFloat() / image.height)
+            image.draw(canvas)
+        }
+        IntArray(side * side) { sample.getColor(it % side, it / side) }
+    }
+}
+
 @Composable actual fun MusicSystemBars(lightContent: Boolean) {}
 
 @Composable

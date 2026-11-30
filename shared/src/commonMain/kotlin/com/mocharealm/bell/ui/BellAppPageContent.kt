@@ -50,12 +50,13 @@ import com.mocharealm.bell.ui.screen.songs.SongsScreen
 import com.mocharealm.bell.ui.screen.songs.SongsScreenActions
 import com.mocharealm.bell.ui.screen.songs.SongsScreenState
 import com.mocharealm.bell.ui.utils.BellStrings
+import com.mocharealm.bell.ui.utils.DownloadedLibrary
 import com.mocharealm.bell.ui.utils.LocalMusicOffline
-import com.mocharealm.bell.ui.utils.downloadedLibraryPreferences
 
 internal data class BellAppPageContext(
     val catalogState: LibraryFeatureState,
     val downloadState: DownloadState,
+    val downloadedLibrary: DownloadedLibrary,
     val session: Session?,
     val libraryPreferences: LibraryPreferencesUiState,
     val pageKey: String,
@@ -104,11 +105,8 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
     val playerState = context.playerState
     val libraryActions = appFeatures.libraryActions
     val albumViewModel = appFeatures.album
-    val albumFeatureState by albumViewModel.state.collectAsState()
     val playlistsViewModel = appFeatures.playlists
-    val playlistsState by playlistsViewModel.state.collectAsState()
     val artistViewModel = appFeatures.artist
-    val artistFeatureState by artistViewModel.state.collectAsState()
     val creditsViewModel = appFeatures.credits
     val creditsFeatureState = context.creditsState
     val artistsViewModel = appFeatures.artists
@@ -121,10 +119,10 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
         else creditsSnapshots[RouteKey(key)] ?: creditsFeatureState
     val offline = Routes.isDownloaded(key) || routeDetailState.offline
     val pageLibraryPreferences =
-        if (offline) downloadedLibraryPreferences(libraryPreferences, downloadState, catalogState)
+        if (offline) context.downloadedLibrary.preferences
         else libraryPreferences
     val pageCatalog =
-        if (offline) com.mocharealm.bell.ui.utils.downloadedCatalog(downloadState, catalogState)
+        if (offline) context.downloadedLibrary.catalog
         else
             com.mocharealm.bell.domain.repository.SavedLibrary(
                 albums = catalogState.albums,
@@ -133,27 +131,15 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                 artists = catalogState.artists,
                 latest = catalogState.latest,
             )
-    val routeAlbumState =
-        albumFeatureState.copy(
-            album = routeDetailState.album,
-            albumSongs = routeDetailState.tracks,
-            downloaded = downloadState.downloaded,
-            downloading = downloadState.downloading,
-            downloadedCollections = downloadState.collections,
-        )
-    val routeArtistState =
-        artistFeatureState.copy(
-            artist = routeDetailState.album,
-            albums = routeDetailState.artistAlbums,
-            songs = routeDetailState.tracks,
-            downloaded = downloadState.downloaded,
-        )
-    val routeAlbum = routeAlbumState.album ?: routeArtistState.artist
+    val routeAlbum = routeDetailState.album
+    val favoriteSongs = Routes.isFavoriteSongs(key)
     val libraryPageState =
         libraryScreenState.copy(
             pins = pageLibraryPreferences.pins,
             latest =
-                if (offline) pageCatalog.albums.sortedByDescending { it.created }
+                if (offline) {
+                    remember(pageCatalog.albums) { pageCatalog.albums.sortedByDescending { it.created } }
+                }
                 else libraryScreenState.latest,
             error = catalogState.error,
             librarySections = pageLibraryPreferences.sections,
@@ -164,33 +150,39 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                 ),
         )
     val albumPageState =
-        AlbumState(
-            album = routeAlbum,
-            albumSongs = routeAlbumState.albumSongs,
-            songs = routeAlbumState.songs,
-            downloading = routeAlbumState.downloading,
-            downloaded = routeAlbumState.downloaded,
-            downloadedCollections = routeAlbumState.downloadedCollections,
-            manualQueueCount = playerState.manualQueueCount,
-            mayDelete = catalogState.policy.delete,
-            artistChoices =
-                routeAlbum
-                    ?.let {
-                        artistChoices(
-                            it,
-                            catalogState.libraryMenuState(
-                                session,
-                                pageLibraryPreferences,
-                                catalogState,
-                                downloadState,
-                            ),
-                            true,
-                            offline,
-                        )
-                    }
-                    .orEmpty(),
-            artwork = routeAlbumState.artwork,
-        )
+        if (
+            favoriteSongs ||
+                (key.startsWith("album:") && routeAlbum != null && routeAlbum.type != "MusicArtist")
+        ) {
+            val albumFeatureState = albumViewModel.state.collectAsState().value
+            AlbumState(
+                album = routeAlbum,
+                albumSongs = routeDetailState.tracks,
+                songs = albumFeatureState.songs,
+                downloading = downloadState.downloading,
+                downloaded = downloadState.downloaded,
+                downloadedCollections = downloadState.collections,
+                manualQueueCount = playerState.manualQueueCount,
+                mayDelete = catalogState.policy.delete,
+                artistChoices =
+                    routeAlbum
+                        ?.let {
+                            artistChoices(
+                                it,
+                                catalogState.libraryMenuState(
+                                    session,
+                                    pageLibraryPreferences,
+                                    catalogState,
+                                    downloadState,
+                                ),
+                                true,
+                                offline,
+                            )
+                        }
+                        .orEmpty(),
+                artwork = albumFeatureState.artwork,
+            )
+        } else null
     val pageRoute = if (key.startsWith("album:")) route else key
     LaunchedEffect(pageRoute, session) {
         if (
@@ -236,9 +228,11 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
             }
             key.startsWith("album:") && routeAlbum?.type == "MusicArtist" -> {
                 val artistPageState =
-                    routeArtistState.copy(
+                    artistViewModel.state.collectAsState().value.copy(
                         artist = routeAlbum,
-                        downloaded = routeArtistState.downloaded,
+                        albums = routeDetailState.artistAlbums,
+                        songs = routeDetailState.tracks,
+                        downloaded = downloadState.downloaded,
                     )
                 ArtistScreen(
                     artistPageState,
@@ -259,7 +253,7 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                     )
                 }
             }
-            key.startsWith("album:") && routeAlbum != null ->
+            albumPageState != null ->
                 AlbumScreen(
                     albumPageState,
                     albumViewModel,
@@ -278,27 +272,7 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                             offlineOnly = offline,
                         )
                     },
-                )
-            Routes.isFavoriteSongs(key) ->
-                AlbumScreen(
-                    albumPageState,
-                    albumViewModel,
-                    trackMenu = { item ->
-                        songMenu(
-                            menuStrings,
-                            catalogState.libraryMenuState(
-                                session,
-                                pageLibraryPreferences,
-                                catalogState,
-                                downloadState,
-                            ),
-                            appFeatures.libraryMenuActions,
-                            item,
-                            share,
-                            offlineOnly = offline,
-                        )
-                    },
-                    favoriteSongs = true,
+                    favoriteSongs = favoriteSongs,
                 )
             pageRoute == Routes.Library ->
                 LibraryScreen(
@@ -323,7 +297,7 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                 )
             pageRoute == Routes.Playlists || pageRoute == Routes.DownloadedPlaylists ->
                 PlaylistsScreen(
-                    playlistsState.copy(playlists = pageCatalog.playlists),
+                    playlistsViewModel.state.collectAsState().value.copy(playlists = pageCatalog.playlists),
                     {
                         navigate(if (offline) Routes.Downloaded else Routes.Library)
                     },

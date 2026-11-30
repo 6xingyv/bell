@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -44,6 +43,7 @@ import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.listening_count
 import com.mocharealm.bell.resources.nothing_playing
+import com.mocharealm.bell.ui.nav.LocalPlayerMotion
 import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.player.PlayerState
 import com.mocharealm.bell.ui.screen.player.PlayerViewModel
@@ -54,8 +54,8 @@ import kotlin.math.sign
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** Each field keeps its identity and fades outside its normal text bounds. */
 @Composable
@@ -77,7 +77,7 @@ internal fun MusicMiniMetadata(
     var expectedId by remember { mutableStateOf<String?>(null) }
     var previousIndex by remember { mutableIntStateOf(state.queueIndex) }
     val currentState = rememberUpdatedState(state)
-    val clock = rememberMetadataAnimationClock()
+    val animateMarquee = LocalPlayerMotion.current?.showMiniTransitionContent != false
     fun settle(to: Float, commit: (() -> Unit)? = null) {
         animation?.cancel()
         busy = true
@@ -226,7 +226,7 @@ internal fun MusicMiniMetadata(
             base.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
             color,
             1f,
-            clock,
+            animateMarquee,
             { offset },
             { width },
         )
@@ -237,7 +237,7 @@ internal fun MusicMiniMetadata(
                 base.copy(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal),
                 color,
                 .65f,
-                clock,
+                animateMarquee,
                 { offset },
                 { width },
             )
@@ -251,31 +251,30 @@ private fun MiniMetadataField(
     style: androidx.compose.ui.text.TextStyle,
     color: Color,
     alpha: Float,
-    clock: IntState,
+    animateMarquee: Boolean,
     offset: () -> Float,
     width: () -> Int,
 ) {
     val changed = next != null && next != value
-    val origin = remember(value) { clock.intValue }
     Box(Modifier.fillMaxWidth()) {
         MusicPlayerMarqueeText(
             value,
             style,
             alpha,
-            { clock.intValue - origin },
             color = color,
             blendMode = BlendMode.SrcOver,
             offsetX = { if (changed) offset() * width() else 0f },
+            animate = animateMarquee,
         )
         if (changed)
             MusicPlayerMarqueeText(
                 requireNotNull(next),
                 style,
                 alpha,
-                { 0 },
                 color = color,
                 blendMode = BlendMode.SrcOver,
                 offsetX = { (offset() + if (offset() <= 0f) 1f else -1f) * width() },
+                animate = false,
             )
     }
 }

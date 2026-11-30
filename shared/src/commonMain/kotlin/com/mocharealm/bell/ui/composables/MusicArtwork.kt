@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.composables
 
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -13,15 +15,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.cache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,30 +45,37 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.lerp
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import coil3.Image as CoilImage
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
+import coil3.compose.asPainter
 import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import coil3.size.Precision
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.MusicMix
 import com.mocharealm.bell.domain.model.Session
-import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.artwork_description
 import com.mocharealm.bell.ui.nav.DecodedPlayerArtwork
+import com.mocharealm.bell.ui.nav.LocalArtworkNavigation
+import com.mocharealm.bell.ui.nav.LocalMusicAnimatedScope
+import com.mocharealm.bell.ui.nav.LocalMusicSharedScope
 import com.mocharealm.bell.ui.nav.LocalPlayerArtworkRole
 import com.mocharealm.bell.ui.nav.LocalPlayerMotion
 import com.mocharealm.bell.ui.nav.PlayerArtworkRole
 import com.mocharealm.bell.ui.nav.PlayerMotion
+import com.mocharealm.bell.ui.nav.SharedArtworkImage
 import com.mocharealm.bell.ui.nav.musicCorners
 import com.mocharealm.bell.ui.nav.musicSharedArtwork
 import com.mocharealm.bell.ui.nav.musicSharedContainer
+import com.mocharealm.bell.ui.screen.player.PlayerAudioUiState
 import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -94,6 +104,8 @@ internal fun MusicArtwork(
     contentScale: ContentScale = ContentScale.Fit,
     showBorder: Boolean = true,
     resolutionHint: Int? = null,
+    sharedDestination: Boolean = false,
+    animateSharedArtwork: Boolean = true,
 ) {
     val offline = LocalMusicOffline.current
 
@@ -108,6 +120,9 @@ internal fun MusicArtwork(
                 sharedKey = "cover:$sharedKey",
                 shadowElevation = shadowElevation,
                 contentScale = contentScale,
+                resolutionHint = resolutionHint,
+                sharedDestination = sharedDestination,
+                animateSharedArtwork = animateSharedArtwork,
             )
         }
         return
@@ -115,7 +130,19 @@ internal fun MusicArtwork(
     val dark = LocalMusicDark.current
     val motion = LocalPlayerMotion.current
     val role = LocalPlayerArtworkRole.current.takeIf { sharedKey?.startsWith("playing:") == true }
-    val stablePlayerArtworkSize = role != null
+    val navigation = LocalArtworkNavigation.current.takeIf { role == null && sharedKey != null }
+    val sharedSlot =
+        remember(navigation, sharedKey) {
+            sharedKey?.let { navigation?.artworkSlot(it) }
+        }
+    if (!sharedDestination && navigation != null && sharedKey != null) {
+        DisposableEffect(navigation, sharedKey) {
+            navigation.attachArtwork(sharedKey)
+            onDispose { navigation.releaseArtwork(sharedKey) }
+        }
+    }
+    val sharedScope = LocalMusicSharedScope.current.takeIf { sharedDestination }
+    val visibility = LocalMusicAnimatedScope.current?.transition.takeIf { sharedDestination }
     val playerArtwork =
         if (role != null && motion != null)
             Modifier.onGloballyPositioned { coordinates ->
@@ -168,61 +195,75 @@ internal fun MusicArtwork(
             if (wantsCrop && initialRatio != null) maxOf(maxWidth, maxHeight * initialRatio)
             else maxWidth
         val requestedWidth = resolutionHint?.takeIf { it > 0 }
-        val requestWidth =
-            requestedWidth
-                ?: if (stablePlayerArtworkSize) {
-                    playerArtworkRequestWidth(motion, density)
-                        ?: with(density) { artworkRequestWidth(displayedWidth.toPx()) }
-                } else {
-                    with(density) { artworkRequestWidth(displayedWidth.toPx()) }
+        val measuredWidth = with(density) { artworkRequestWidth(displayedWidth.toPx()) }
+        // A shared element can be measured at intermediate bounds. Keep the endpoint request.
+        val sharedWidth = remember(sharedKey, artItem?.id, density) { measuredWidth }
+        val requestWidth = requestedWidth ?: if (sharedKey != null) sharedWidth else measuredWidth
+        val primaryTag = artItem?.imageTags?.get("Primary")
+        val sharedImage =
+            if (artItem != null) {
+                sharedSlot?.value?.takeIf {
+                    it.itemId == artItem.id &&
+                        it.sessionRevision == artworkState.sessionRevision &&
+                        it.primaryTag == primaryTag &&
+                        it.offline == offline
                 }
-        val revision = artworkState.mediaRevision
-        var source by
+            } else null
+        val playingImage =
+            if (role == null) null
+            else motion?.artwork(session, item?.id, artworkState.sessionRevision, offline)
+        val deferDecode =
+            sharedImage != null &&
+                (sharedScope?.isTransitionActive == true ||
+                    (visibility != null &&
+                        (visibility.currentState != EnterExitState.Visible ||
+                            visibility.targetState != EnterExitState.Visible)) ||
+                    (sharedImage.width >= requestWidth &&
+                        sharedImage.mediaRevision == artworkState.mediaRevision))
+        val source =
+            if (role != null || deferDecode) null
+            else
+                rememberArtworkSource(artworkState, artItem, requestWidth, offline, loadArtwork)
+                    .value
+        var loaded by remember(source) { mutableStateOf<CoilImage?>(null) }
+        var destinationImage by
             remember(
-                loadArtwork,
+                sharedKey,
+                artItem?.id,
                 session,
-                artworkState.sessionAvailable,
                 artworkState.sessionRevision,
-                artItem,
-                requestWidth,
+                artworkState.mediaRevision,
+                primaryTag,
                 offline,
+                requestWidth,
             ) {
-                mutableStateOf<String?>(null)
+                mutableStateOf<CoilImage?>(null)
             }
-        LaunchedEffect(
-            loadArtwork,
-            session,
-            artworkState.sessionAvailable,
-            artworkState.sessionRevision,
-            artItem,
-            requestWidth,
-            offline,
-            revision,
-        ) {
-            source =
-                if (!artworkState.sessionAvailable || artItem == null) null
-                else
-                    withContext(Dispatchers.IO) {
-                        loadArtwork(artItem, requestWidth, offline)
-                    }
-        }
-        var loaded by remember(source) { mutableStateOf(false) }
-        var ratio by
-            remember(artItem?.id, source, initialRatio) {
-                mutableFloatStateOf(initialRatio ?: 1f)
-            }
+        val decoded = playingImage ?: destinationImage ?: sharedImage?.image
+        val ratioImage = loaded ?: decoded
+        val ratio = initialRatio ?: 1f
+        val displayRatio =
+            if (
+                initialRatio == null &&
+                    ratioImage != null &&
+                    ratioImage.width > 0 &&
+                    ratioImage.height > 0
+            )
+                ratioImage.width.toFloat() / ratioImage.height
+            else ratio
         val (artWidth, artHeight) =
-            if (wantsCrop) maxWidth to maxHeight else fittedMusicArtwork(maxWidth, maxHeight, ratio)
+            if (wantsCrop) maxWidth to maxHeight
+            else fittedMusicArtwork(maxWidth, maxHeight, displayRatio)
         val imageContext = LocalPlatformContext.current
         val request =
             remember(
                 imageContext,
                 source,
-                stablePlayerArtworkSize,
+                sharedKey,
                 requestedWidth,
                 requestWidth,
             ) {
-                if ((stablePlayerArtworkSize || requestedWidth != null) && source != null)
+                if ((sharedKey != null || requestedWidth != null) && source != null)
                     ImageRequest.Builder(imageContext)
                         .data(source)
                         .size(requestWidth)
@@ -233,10 +274,10 @@ internal fun MusicArtwork(
         Box(
             Modifier.size(artWidth, artHeight)
                 .then(playerArtwork)
-                .then(musicSharedArtwork(sharedKey.takeIf { role == null }))
+                .then(musicSharedArtwork(sharedKey.takeIf { role == null && animateSharedArtwork }))
                 .shadow(shadowElevation, shape, clip = false)
                 .clip(shape)
-                .background(if (dark) Color.White.copy(alpha = .12f) else Color(0xFFEEEEEF))
+                .background(musicArtworkPlaceholderBackground(dark))
                 .then(
                     if (showBorder)
                         Modifier.border(
@@ -249,44 +290,53 @@ internal fun MusicArtwork(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            if (!loaded) {
-                MusicIcon(
+            if (decoded == null && loaded == null) {
+                MusicArtworkPlaceholderIcon(
                     if (artist) "music.microphone" else "note",
                     if (dark) Color.White.copy(alpha = .55f) else Color(0xFFB6B6BA),
-                    minOf(artWidth, artHeight) * .38f,
+                    minOf(artWidth, artHeight),
                 )
             }
-            AsyncImage(
-                request,
-                artworkDescription,
-                Modifier.fillMaxSize(),
-                contentScale = if (artist) ContentScale.Crop else contentScale,
-                onSuccess = { result ->
-                    loaded = true
-                    val image = result.result.image
-                    if (
-                        motion != null &&
-                            session != null &&
-                            item != null &&
-                            item.id == artworkState.currentId
-                    ) {
-                        val artwork = DecodedPlayerArtwork(session, item.id, image)
-                        when (role) {
-                            PlayerArtworkRole.Mini -> motion.miniArtwork = artwork
-                            PlayerArtworkRole.Expanded -> motion.expandedArtwork = artwork
-                            null -> Unit
+            val imageScale = if (artist) ContentScale.Crop else contentScale
+            if (decoded != null && (source == null || loaded == null)) {
+                Image(
+                    remember(decoded, imageContext) { decoded.asPainter(imageContext) },
+                    artworkDescription,
+                    Modifier.fillMaxSize(),
+                    contentScale = imageScale,
+                )
+            }
+            if (role == null && source != null) {
+                AsyncImage(
+                    request,
+                    if (decoded == null || loaded != null) artworkDescription else null,
+                    Modifier.fillMaxSize(),
+                    contentScale = imageScale,
+                    onSuccess = { result ->
+                        val image = result.result.image
+                        loaded = image
+                        if (sharedDestination) destinationImage = image
+                        else if (sharedSlot != null && artItem != null) {
+                            sharedSlot.value =
+                                SharedArtworkImage(
+                                    artworkState.sessionRevision,
+                                    artItem.id,
+                                    primaryTag,
+                                    artworkState.mediaRevision,
+                                    offline,
+                                    requestWidth,
+                                    image,
+                                )
                         }
-                    }
-                    if (!wantsCrop && initialRatio == null && image.width > 0 && image.height > 0)
-                        ratio = image.width.toFloat() / image.height
-                },
-                onError = { loaded = false },
-            )
+                    },
+                    onError = { loaded = null },
+                )
+            }
         }
     }
 }
 
-private fun artworkRequestWidth(pixels: Float): Int =
+internal fun artworkRequestWidth(pixels: Float): Int =
     when {
         !pixels.isFinite() -> 600
         pixels <= 128 -> 128
@@ -298,16 +348,78 @@ private fun artworkRequestWidth(pixels: Float): Int =
         else -> 1600
     }
 
-private fun playerArtworkRequestWidth(motion: PlayerMotion?, density: Density): Int? {
-    val bounds = motion?.screenBounds ?: return null
-    if (bounds.width <= 0f || bounds.height <= 0f || density.density <= 0f) return null
+/** Resolve and decode independently of the mini and full player compositions. */
+@Composable
+internal fun LoadPlayerArtwork(
+    motion: PlayerMotion,
+    state: MusicArtworkState,
+    item: Item?,
+    width: Dp,
+    height: Dp,
+    offline: Boolean,
+    loadArtwork: (Item, Int, Boolean) -> String?,
+) {
+    val session = state.playerSession
+    val context = LocalPlatformContext.current
+    val density = LocalDensity.current
+    val tabletLandscape = width >= 600.dp && width > height
+    val maximumWidth = if (tabletLandscape) width * .42f - 48.dp else width - 48.dp
+    val targetSide = minOf(maximumWidth.coerceAtLeast(1.dp), height * .405f)
+    val requestWidth = with(density) { artworkRequestWidth(targetSide.toPx()) }
+    val latestItem by rememberUpdatedState(item)
+    val resolver by rememberUpdatedState(loadArtwork)
+    val itemId = item?.id
+    var source by
+        remember(session, state.sessionRevision, itemId, offline, requestWidth) {
+            mutableStateOf<String?>(null)
+        }
 
-    val widthDp = bounds.width / density.density
-    val heightDp = bounds.height / density.density
-    val tabletLandscape = widthDp >= 600f && widthDp > heightDp
-    val maximumWidthDp = if (tabletLandscape) widthDp * .42f - 48f else widthDp - 48f
-    val targetSideDp = minOf(maximumWidthDp.coerceAtLeast(1f), heightDp * .405f)
-    return artworkRequestWidth(targetSideDp * density.density)
+    DisposableEffect(motion, session, state.sessionRevision, offline) {
+        onDispose {
+            motion.playingArtwork = null
+            motion.previousArtwork = null
+        }
+    }
+    LaunchedEffect(
+        session,
+        state.sessionRevision,
+        itemId,
+        item?.albumId,
+        item?.type,
+        item?.imageTags?.get("Primary"),
+        offline,
+        requestWidth,
+        state.mediaRevision,
+    ) {
+        val current = latestItem
+        source =
+            if (current != null && session != null) {
+                withContext(Dispatchers.IO) { resolver(current, requestWidth, offline) }
+            } else null
+    }
+    LaunchedEffect(context, session, state.sessionRevision, itemId, offline, requestWidth, source) {
+        val url = source ?: return@LaunchedEffect
+        if (session == null || itemId == null) return@LaunchedEffect
+        val request =
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(requestWidth)
+                .precision(Precision.INEXACT)
+                .build()
+        val result =
+            SingletonImageLoader.get(context).execute(request) as? SuccessResult
+                ?: return@LaunchedEffect
+        val previous = motion.playingArtwork
+        if (previous?.itemId != itemId) motion.previousArtwork = previous
+        motion.playingArtwork =
+            DecodedPlayerArtwork(
+                session,
+                itemId,
+                state.sessionRevision,
+                offline,
+                result.image,
+            )
+    }
 }
 
 internal fun fittedMusicArtwork(width: Dp, height: Dp, aspectRatio: Float): Pair<Dp, Dp> {
@@ -317,6 +429,45 @@ internal fun fittedMusicArtwork(width: Dp, height: Dp, aspectRatio: Float): Pair
 }
 
 expect fun musicShape(radius: Dp): Shape
+
+internal fun musicArtworkPlaceholderBackground(dark: Boolean): Color =
+    if (dark) Color.White.copy(alpha = .12f) else Color(0xFFEEEEEF)
+
+@Composable
+internal fun MusicArtworkPlaceholderIcon(symbol: String, tint: Color, side: Dp) {
+    MusicIcon(symbol, tint, side * .38f)
+}
+
+internal val DefaultMusicArtworkColor = Color(0xFF48484A)
+
+@Composable
+private fun rememberArtworkSource(
+    state: MusicArtworkState,
+    item: Item?,
+    width: Int,
+    offline: Boolean,
+    loadArtwork: (Item, Int, Boolean) -> String?,
+): State<String?> =
+    key(
+        state.playerSession,
+        state.sessionRevision,
+        item?.id,
+        item?.albumId,
+        item?.type,
+        item?.imageTags?.get("Primary"),
+        width,
+        offline,
+    ) {
+        val resolver by rememberUpdatedState(loadArtwork)
+        val latestItem by rememberUpdatedState(item)
+        produceState<String?>(null, state.sessionAvailable, state.mediaRevision) {
+            val current = latestItem
+            value =
+                if (state.sessionAvailable && current != null) {
+                    withContext(Dispatchers.IO) { resolver(current, width, offline) }
+                } else null
+        }
+    }
 
 @Composable
 internal fun rememberMusicArtworkColor(
@@ -329,21 +480,24 @@ internal fun rememberMusicArtworkColor(
     val artItem =
         when {
             item.id.startsWith("jellify-album:") ->
-                artworkState.songs.firstOrNull { it.album == item.name }
+                remember(item, artworkState.songs) {
+                    artworkState.songs.firstOrNull { it.album == item.name }
+                }
             item.id.startsWith("jellify-mix:") ->
-                artworkState.mixes
-                    .firstOrNull { it.seed.id == item.id.removePrefix("jellify-mix:") }
-                    ?.seed
+                remember(item, artworkState.mixes) {
+                    artworkState.mixes
+                        .firstOrNull { it.seed.id == item.id.removePrefix("jellify-mix:") }
+                        ?.seed
+                }
             else -> item
         }
-    val url =
-        if (artworkState.sessionAvailable) artItem?.let { loadArtwork(it, 64, offline) } else null
+    val url = rememberArtworkSource(artworkState, artItem, 64, offline, loadArtwork).value
     val cache = LocalMusicArtworkColors.current
-    return produceState(cache[url] ?: Color(0xFF48484A), url) {
+    return produceState(cache[url] ?: DefaultMusicArtworkColor, url) {
         value =
             cache[url]
                 ?: try {
-                    if (url == null) Color(0xFF48484A)
+                    if (url == null) DefaultMusicArtworkColor
                     else
                         withContext(Dispatchers.IO) {
                                 dominantMusicColor(artworkPixels(loadArtworkPixels(url)))
@@ -352,7 +506,7 @@ internal fun rememberMusicArtworkColor(
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    Color(0xFF48484A)
+                    DefaultMusicArtworkColor
                 }
     }
 }
@@ -365,19 +519,23 @@ internal fun AmbientArtwork(
     loadArtwork: (Item, Int, Boolean) -> String?,
     loadArtworkPixels: suspend (String) -> ByteArray,
     player: Boolean = false,
-    audio: AudioSnapshot = AudioSnapshot(),
+    audio: PlayerAudioUiState = PlayerAudioUiState(),
     audioReactive: Boolean = true,
     readSpectrumPower: (FloatArray) -> Boolean = {
         it.fill(0f)
         false
     },
     modifier: Modifier = Modifier,
+    animateColorChanges: Boolean = true,
 ) {
     if (player) {
+        val source by rememberArtworkSource(artworkState, item, 600, offline, loadArtwork)
+        val animate = LocalPlayerMotion.current?.inProgress != true
         MusicMeshBackground(
             item.id,
-            loadArtwork(item, 600, offline),
+            source,
             audio,
+            animate,
             audioReactive,
             readSpectrumPower,
             loadArtworkPixels,
@@ -393,12 +551,23 @@ internal fun AmbientArtwork(
             loadArtwork,
             loadArtworkPixels,
         )
-    val top by animateColorAsState(base, tween(650))
-    val bottom by animateColorAsState(lerp(base, Color.Black, .2f), tween(650))
+    MusicArtworkBackdrop(base, modifier, animateColorChanges)
+}
+
+@Composable
+internal fun MusicArtworkBackdrop(
+    base: Color = DefaultMusicArtworkColor,
+    modifier: Modifier = Modifier,
+    animateColorChanges: Boolean = true,
+) {
+    val bottomColor = lerp(base, Color.Black, .2f)
+    val top = if (animateColorChanges) animateColorAsState(base, tween(650)).value else base
+    val bottom =
+        if (animateColorChanges) animateColorAsState(bottomColor, tween(650)).value else bottomColor
     Box(modifier.fillMaxSize().background(Brush.verticalGradient(listOf(top, bottom))))
 }
 
-private fun dominantMusicColor(pixels: IntArray): Color {
+internal fun dominantMusicColor(pixels: IntArray): Color {
     if (pixels.isEmpty()) return Color(0xFF48484A)
     data class Bucket(
         var weight: Float = 0f,
@@ -455,7 +624,8 @@ private fun dominantMusicColor(pixels: IntArray): Color {
 internal expect fun MusicMeshBackground(
     itemId: String,
     source: String?,
-    audio: AudioSnapshot,
+    audio: PlayerAudioUiState,
+    animate: Boolean,
     audioReactive: Boolean,
     readSpectrumPower: (FloatArray) -> Boolean,
     loadArtworkPixels: suspend (String) -> ByteArray,

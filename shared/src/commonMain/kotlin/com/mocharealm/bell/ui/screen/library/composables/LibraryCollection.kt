@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -145,13 +144,24 @@ internal fun LazyListScope.libraryCollectionGrid(
     columns: Int,
     tile: @Composable (Item, Modifier) -> Unit,
 ) {
-    items(items.chunked(columns), key = { it.first().id }) { row ->
+    if (items.isEmpty()) return
+    val rowCount = (items.size - 1) / columns + 1
+    items(
+        count = rowCount,
+        key = { items[it * columns].id },
+        contentType = { "collection-grid-row" },
+    ) { row ->
+        val first = row * columns
+        val end = minOf(first + columns, items.size)
         Row(
             Modifier.fillMaxWidth().padding(bottom = 22.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            row.forEach { item -> key(item.id) { tile(item, Modifier.weight(1f)) } }
-            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            for (index in first until end) {
+                val item = items[index]
+                key(item.id) { tile(item, Modifier.weight(1f)) }
+            }
+            repeat(columns - (end - first)) { Spacer(Modifier.weight(1f)) }
         }
     }
 }

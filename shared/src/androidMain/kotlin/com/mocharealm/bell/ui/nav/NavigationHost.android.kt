@@ -38,6 +38,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -201,14 +203,20 @@ actual fun MusicNavigationHost(
             else if (pop) GlasmioNavigationOperation.Pop else GlasmioNavigationOperation.Push
         }
     }
-    val navigationFrame = motion.frame.value
+    val transition by
+        remember(motion) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                val frame = motion.frame.value
+                frame.transitionId to frame.phase
+            }
+        }
     var backTransitionId by remember { mutableLongStateOf(-1L) }
     var pendingBackTarget by remember { mutableStateOf<String?>(null) }
     fun goBack() {
         if (pendingBackTarget == null && backTransitionId < 0L && backStack.size > 1) {
             val target = backStack[backStack.lastIndex - 1]
             pendingBackTarget = target
-            backTransitionId = navigationFrame.transitionId + 1
+            backTransitionId = motion.frame.value.transitionId + 1
             currentBack(target)
         }
     }
@@ -216,22 +224,23 @@ actual fun MusicNavigationHost(
         if (pendingBackTarget == null && backTransitionId < 0L && backStack.size > 1) {
             val target = backStack[backStack.lastIndex - 1]
             pendingBackTarget = target
-            backTransitionId = navigationFrame.transitionId + 1
+            backTransitionId = motion.frame.value.transitionId + 1
             currentBack(target)
         }
     }
-    LaunchedEffect(navigationFrame.transitionId, navigationFrame.phase) {
+    LaunchedEffect(transition) {
         if (
             backTransitionId >= 0L &&
-                navigationFrame.transitionId >= backTransitionId &&
-                navigationFrame.phase == GlasmioNavigationPhase.Idle
+                transition.first >= backTransitionId &&
+                transition.second == GlasmioNavigationPhase.Idle
         )
             backTransitionId = -1L
     }
     LaunchedEffect(route, pendingBackTarget) {
         if (route == pendingBackTarget) pendingBackTarget = null
-                }
+    }
     val active = backStack.lastOrNull() ?: route
+    val activeHeader = header(active)
     val tabletMode = LocalConfiguration.current.smallestScreenWidthDp >= 600
     val rootTabIconsSelected = active != Routes.Search
     val navScroll =
@@ -245,7 +254,7 @@ actual fun MusicNavigationHost(
     val livePlayerBackdrop =
         remember(navigationBackdrop) { NativeMusicPlayerBackdrop(navigationBackdrop) }
     SideEffect {
-        livePlayerBackdrop.dark = header(active).dark
+        livePlayerBackdrop.dark = activeHeader.dark
         playerBackdrop?.source = livePlayerBackdrop
     }
     val bottomBackdrop = rememberSharedGlassBackdrop(navigationBackdrop, navigationBackdrop)
@@ -348,7 +357,7 @@ actual fun MusicNavigationHost(
         },
         overlay = {
             if (topTabs) {
-                val dark = header(active).dark
+                val dark = activeHeader.dark
                 CompositionLocalProvider(
                     LocalGlassColors provides defaultGlassColors(dark, MusicAccent),
                     LocalMusicDark provides dark,
@@ -382,271 +391,289 @@ actual fun MusicNavigationHost(
             searchModel = searchModel,
             searchQuery = searchQuery,
             onSearchQueryChange = {
-                    searchQuery = it
+                searchQuery = it
                 searchModel.search(it.text)
-                },
+            },
             onSearchEditingChange = { searchEditing = it },
             searchTransition = searchTransition,
-                sourceBoundsInWindow = searchBounds,
+            sourceBoundsInWindow = searchBounds,
             navigationBackdrop = navigationBackdrop,
             pageSharedScope = pageSharedScope,
             searchAnimation = entry(Routes.Search).animation,
-            tabletDark = header(active).dark,
-            ) {
-                Box(Modifier.fillMaxSize().nestedScroll(navScroll.nestedScrollConnection)) {
-                    GlasmioNavigationScaffold(
-                        motion = motion,
-                        contentBackdrop = navigationBackdrop,
-                        topBarPreferredWidth =
-                            if (tabletMode)
-                                GlasmioTabBarDefaults.preferredWidth(tabs, showsSidebar = true)
-                                    .coerceAtMost(560.dp)
-                            else null,
-                        header = { key ->
-                            val name = key as String
+            tabletDark = activeHeader.dark,
+        ) {
+            Box(Modifier.fillMaxSize().nestedScroll(navScroll.nestedScrollConnection)) {
+                GlasmioNavigationScaffold(
+                    motion = motion,
+                    contentBackdrop = navigationBackdrop,
+                    topBarPreferredWidth =
+                        if (tabletMode)
+                            GlasmioTabBarDefaults.preferredWidth(tabs, showsSidebar = true)
+                                .coerceAtMost(560.dp)
+                        else null,
+                    header = { key ->
+                        val name = key as String
                         nativeMusicHeaderSpec(
                             name = name,
-                            spec = header(name),
+                            spec = if (name == active) activeHeader else header(name),
                             page = entry(name),
                             searchFocused = searchFocused,
                             tabletMode = tabletMode,
                             onBack = ::requestHeaderBack,
-                            )
-                        },
-                        topBar =
-                            if (topTabs)
-                                ({ availableWidth ->
-                                    GlasmioTabBar(
-                                        tabs,
-                                        selected,
-                                        { selectTabPage(it) },
-                                        { openSearchPage() },
-                                        text_search,
-                                        searchLabel = text_search,
-                                        onSidebarToggle = adaptive::toggleSidebar,
-                                        onSearchBoundsChanged = { searchBounds = it },
-                                        modifier =
-                                            Modifier.widthIn(max = minOf(560.dp, availableWidth))
-                                                .onGloballyPositioned {
+                        )
+                    },
+                    topBar =
+                        if (topTabs)
+                            ({ availableWidth ->
+                                GlasmioTabBar(
+                                    tabs,
+                                    selected,
+                                    { selectTabPage(it) },
+                                    { openSearchPage() },
+                                    text_search,
+                                    searchLabel = text_search,
+                                    onSidebarToggle = adaptive::toggleSidebar,
+                                    onSearchBoundsChanged = { searchBounds = it },
+                                    modifier =
+                                        Modifier.widthIn(max = minOf(560.dp, availableWidth))
+                                            .onGloballyPositioned {
                                                 adaptive.tabBarBounds.value = it.boundsInWindow()
-                                                },
-                                    )
-                                })
-                            else null,
-                    ) { padding ->
-                        // Keep the lifted page surfaces inside the content plane. Header,
-                        // dock and menus remain above them and sample the moving page.
-                        SharedTransitionLayout(Modifier.fillMaxSize()) {
-                            val pageScope = this
-                            SideEffect { pageSharedScope = pageScope }
-                            CompositionLocalProvider(
-                                LocalMusicSharedScope provides pageScope,
-                                LocalNativeMusicPadding provides padding,
-                            ) {
-                                GlasmioNavDisplay(
-                                    backStack = backStack,
-                                    motion = motion,
-                                    onBack = { goBack() },
-                                    transitionSpec = {
-                                        if (cardChange())
-                                            fadeIn(tween(420), initialAlpha = 1f) togetherWith
-                                                fadeOut(tween(420), targetAlpha = 1f)
-                                        else if (rootTabChange()) fadeIn() togetherWith fadeOut()
+                                            },
+                                )
+                            })
+                        else null,
+                ) { padding ->
+                    // Keep the lifted page surfaces inside the content plane. Header,
+                    // dock and menus remain above them and sample the moving page.
+                    SharedTransitionLayout(Modifier.fillMaxSize()) {
+                        val pageScope = this
+                        SideEffect { pageSharedScope = pageScope }
+                        CompositionLocalProvider(
+                            LocalMusicSharedScope provides pageScope,
+                            LocalNativeMusicPadding provides padding,
+                        ) {
+                            GlasmioNavDisplay(
+                                backStack = backStack,
+                                motion = motion,
+                                onBack = { goBack() },
+                                transitionSpec = {
+                                    if (cardChange())
+                                        fadeIn(
+                                            tween(AlbumNavigationDurationMillis),
+                                            initialAlpha = 1f,
+                                        ) togetherWith
+                                            fadeOut(
+                                                tween(AlbumNavigationDurationMillis),
+                                                targetAlpha = 1f,
+                                            )
+                                    else if (rootTabChange()) fadeIn() togetherWith fadeOut()
                                     else iosTransitionSpec<String>(direction, density).invoke(this)
-                                    },
-                                    popTransitionSpec = {
-                                        if (cardChange())
-                                            fadeIn(tween(420), initialAlpha = 1f) togetherWith
-                                                fadeOut(tween(420), targetAlpha = 1f)
-                                        else if (rootTabChange(searchReturn = true))
-                                            fadeIn() togetherWith fadeOut()
-                                        else
-                                            iosPopTransitionSpec<String>(direction, density)
-                                                .invoke(this)
-                                    },
-                                    predictivePopTransitionSpec = { edge ->
-                                        if (cardChange())
-                                            fadeIn(tween(420), initialAlpha = 1f) togetherWith
-                                                fadeOut(tween(420), targetAlpha = 1f)
-                                        else if (rootTabChange(searchReturn = true))
-                                            fadeIn() togetherWith fadeOut()
-                                        else
-                                            iosPredictivePopTransitionSpec<String>(
-                                                    direction,
-                                                    density,
-                                                )
-                                                .invoke(this, edge)
-                                    },
-                                    entryProvider = { key ->
-                                        NavEntry(key = key, contentKey = key) {
-                                            val spec = header(key)
-                                            val animation = LocalNavAnimatedContentScope.current
-                                            entry(key).animation = animation
-                                            CompositionLocalProvider(
-                                                LocalMusicAnimatedScope provides animation,
-                                                LocalNativeMusicEntry provides entry(key),
-                                                LocalMusicDark provides spec.dark,
-                                                LocalMusicNativeSearch provides
-                                                    !(tabletMode && key == Routes.Search),
-                                                LocalMusicTabletMode provides tabletMode,
-                                                LocalNativeMusicPadding provides
+                                },
+                                popTransitionSpec = {
+                                    if (cardChange())
+                                        fadeIn(
+                                            tween(AlbumNavigationDurationMillis),
+                                            initialAlpha = 1f,
+                                        ) togetherWith
+                                            fadeOut(
+                                                tween(AlbumNavigationDurationMillis),
+                                                targetAlpha = 1f,
+                                            )
+                                    else if (rootTabChange(searchReturn = true))
+                                        fadeIn() togetherWith fadeOut()
+                                    else
+                                        iosPopTransitionSpec<String>(direction, density)
+                                            .invoke(this)
+                                },
+                                predictivePopTransitionSpec = { edge ->
+                                    if (cardChange())
+                                        fadeIn(
+                                            tween(AlbumNavigationDurationMillis),
+                                            initialAlpha = 1f,
+                                        ) togetherWith
+                                            fadeOut(
+                                                tween(AlbumNavigationDurationMillis),
+                                                targetAlpha = 1f,
+                                            )
+                                    else if (rootTabChange(searchReturn = true))
+                                        fadeIn() togetherWith fadeOut()
+                                    else
+                                        iosPredictivePopTransitionSpec<String>(
+                                                direction,
+                                                density,
+                                            )
+                                            .invoke(this, edge)
+                                },
+                                entryProvider = { key ->
+                                    NavEntry(key = key, contentKey = key) {
+                                        val spec = if (key == active) activeHeader else header(key)
+                                        val animation = LocalNavAnimatedContentScope.current
+                                        entry(key).animation = animation
+                                        CompositionLocalProvider(
+                                            LocalMusicAnimatedScope provides animation,
+                                            LocalNativeMusicEntry provides entry(key),
+                                            LocalMusicDark provides spec.dark,
+                                            LocalMusicNativeSearch provides
+                                                !(tabletMode && key == Routes.Search),
+                                            LocalMusicTabletMode provides tabletMode,
+                                            LocalNativeMusicPadding provides
                                                 if (tabletMode && topTabs && key == Routes.Search)
-                                                        PaddingValues(
-                                                            start =
-                                                                padding.calculateStartPadding(
-                                                                    direction
-                                                                ),
+                                                    PaddingValues(
+                                                        start =
+                                                            padding.calculateStartPadding(
+                                                                direction
+                                                            ),
                                                         top = padding.calculateTopPadding() + 56.dp,
-                                                            end =
+                                                        end =
                                                             padding.calculateEndPadding(direction),
                                                         bottom = padding.calculateBottomPadding(),
-                                                        )
-                                                    else padding,
-                                                LocalMusicSearchFocused provides
-                                                    (key == Routes.Search && searchFocused),
-                                                LocalMusicSearchFocusChange provides
-                                                    { focused ->
-                                                        if (active == Routes.Search)
-                                                            searchEditing = focused
-                                                    },
-                                                LocalMusicSearchQuery provides searchQuery.text,
-                                                LocalNativeMusicBackground provides
-                                                    {
-                                                        background(key)
-                                                    },
-                                                LocalNativeMusicBottom provides
-                                                    (WindowInsets.navigationBars
-                                                        .asPaddingValues()
-                                                        .calculateBottomPadding() +
-                                                        if (topTabs) 80.dp else 150.dp),
-                                            ) {
-                                                val containerKey =
-                                                    artworkNavigation
-                                                        ?.origins
-                                                        ?.get(
-                                                            key.removePrefix("album:")
-                                                                .removeSuffix(":offline")
-                                                        )
-                                                        ?.token
-                                                        ?.takeIf {
-                                                            key.startsWith("album:") &&
-                                                                it.startsWith("container:")
-                                                        }
-                                                GlasmioBackdropHost(
-                                                    Modifier.fillMaxSize()
-                                                        .then(
-                                                            musicSharedContainer(
-                                                                containerKey,
-                                                                screenCorners,
-                                                                isDestination = true,
-                                                            )
-                                                        ),
-                                                    sampledContent = { background(key) },
-                                                    overlayContent = {
-                                                        BoxWithConstraints(
-                                                            Modifier.fillMaxSize()
-                                                                .glasmioAdaptiveContent()
-                                                        ) {
-                                                            val gridColumns =
-                                                            ((maxWidth - 40.dp + 12.dp) / 176.dp)
-                                                                    .toInt()
-                                                                    .coerceAtLeast(2)
-                                                            CompositionLocalProvider(
-                                                                LocalMusicGridColumns provides
-                                                                    gridColumns
-                                                            ) {
-                                                                content(key)
-                                                                GlasmioPageTitle(key)
-                                                            }
-                                                        }
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    if (!topTabs) {
-                        val dark = header(active).dark
-                        CompositionLocalProvider(
-                            LocalGlassColors provides defaultGlassColors(dark, MusicAccent),
-                            LocalMusicDark provides dark,
-                        ) {
-                            GlasmioBackdropProvider(bottomBackdrop) {
-                                val dockModifier =
-                                    Modifier.align(Alignment.BottomCenter)
-                                        .padding(horizontal = 20.dp)
-                                        .padding(bottom = 8.dp)
-                                        .glasmioNavigationScrollHint(navScroll.scrollHintProgress)
-                                        .navigationBarsPadding()
-                                MusicBottomDock(
-                                    tabs,
-                                    selectedTab,
-                                    navScroll.compactProgress,
-                                    landingTransition.progressState,
-                                    searchEntryCompact,
-                                    searchPage = active == Routes.Search,
-                                    searchEditing = searchFocused,
-                                    focusTransition = searchTransition.progressState,
-                                    onFocusSearch = { searchEditing = true },
-                                    onSearchPage = ::openSearchPage,
-                                    onReturnFromSearch = { goBack() },
-                                    onTab = { selectTabPage(it) },
-                                    onExpand = navScroll::expand,
-                                    onSearchBounds = { searchBounds = it },
-                                    backdrop = bottomBackdrop,
-                                    modifier = dockModifier,
-                                    onVoice = {
-                                        try {
-                                            voice.launch(
-                                                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                                                    .putExtra(
-                                                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
                                                     )
-                                                    .putExtra(
-                                                        RecognizerIntent.EXTRA_PROMPT,
-                                                        text_search_music,
-                                                    )
-                                            )
-                                        } catch (_: android.content.ActivityNotFoundException) {
-                                            android.widget.Toast.makeText(
-                                                    context,
-                                                    text_voice_input_unavailable,
-                                                    android.widget.Toast.LENGTH_SHORT,
-                                                )
-                                                .show()
-                                        }
-                                    },
-                                    miniPlayer = miniPlayer,
-                                )
-                            }
-                        }
-                    }
-                    entries.values
-                        .flatMap { it.menus.values }
-                        .forEach { menu ->
-                            key(menu) {
-                                if (menu.expanded) {
-                                    CompositionLocalProvider(
-                                        LocalGlassColors provides
-                                            defaultGlassColors(menu.dark, MusicAccent),
-                                        LocalMusicDark provides menu.dark,
-                                    ) {
-                                        MusicNativeMenu(
-                                            menu.items,
-                                            menu.anchor,
-                                            navigationBackdrop,
+                                                else padding,
+                                            LocalMusicSearchFocused provides
+                                                (key == Routes.Search && searchFocused),
+                                            LocalMusicSearchFocusChange provides
+                                                { focused ->
+                                                    if (active == Routes.Search)
+                                                        searchEditing = focused
+                                                },
+                                            LocalMusicSearchQuery provides searchQuery.text,
+                                            LocalNativeMusicBackground provides
+                                                {
+                                                    background(key)
+                                                },
+                                            LocalNativeMusicBottom provides
+                                                (WindowInsets.navigationBars
+                                                    .asPaddingValues()
+                                                    .calculateBottomPadding() +
+                                                    if (topTabs) 80.dp else 150.dp),
                                         ) {
-                                            menu.expanded = false
+                                            val containerKey =
+                                                artworkNavigation
+                                                    ?.origins
+                                                    ?.get(
+                                                        key.removePrefix("album:")
+                                                            .removeSuffix(":offline")
+                                                    )
+                                                    ?.token
+                                                    ?.takeIf {
+                                                        key.startsWith("album:") &&
+                                                            it.startsWith("container:")
+                                                    }
+                                            GlasmioBackdropHost(
+                                                Modifier.fillMaxSize()
+                                                    .then(
+                                                        musicSharedContainer(
+                                                            containerKey,
+                                                            screenCorners,
+                                                            isDestination = true,
+                                                        )
+                                                    ),
+                                                sampledContent = { background(key) },
+                                                overlayContent = {
+                                                    BoxWithConstraints(
+                                                        Modifier.fillMaxSize()
+                                                            .glasmioAdaptiveContent()
+                                                    ) {
+                                                        val gridColumns =
+                                                            ((maxWidth - 40.dp + 12.dp) / 176.dp)
+                                                                .toInt()
+                                                                .coerceAtLeast(2)
+                                                        CompositionLocalProvider(
+                                                            LocalMusicGridColumns provides
+                                                                gridColumns
+                                                        ) {
+                                                            content(key)
+                                                            GlasmioPageTitle(key)
+                                                        }
+                                                    }
+                                                },
+                                            )
                                         }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                if (!topTabs) {
+                    val dark = activeHeader.dark
+                    CompositionLocalProvider(
+                        LocalGlassColors provides defaultGlassColors(dark, MusicAccent),
+                        LocalMusicDark provides dark,
+                    ) {
+                        GlasmioBackdropProvider(bottomBackdrop) {
+                            val dockModifier =
+                                Modifier.align(Alignment.BottomCenter)
+                                    .padding(horizontal = 20.dp)
+                                    .padding(bottom = 8.dp)
+                                    .glasmioNavigationScrollHint(navScroll.scrollHintProgress)
+                                    .navigationBarsPadding()
+                            MusicBottomDock(
+                                tabs,
+                                selectedTab,
+                                navScroll.compactProgress,
+                                landingTransition.progressState,
+                                searchEntryCompact,
+                                searchPage = active == Routes.Search,
+                                searchEditing = searchFocused,
+                                focusTransition = searchTransition.progressState,
+                                onFocusSearch = { searchEditing = true },
+                                onSearchPage = ::openSearchPage,
+                                onReturnFromSearch = { goBack() },
+                                onTab = { selectTabPage(it) },
+                                onExpand = navScroll::expand,
+                                onSearchBounds = { searchBounds = it },
+                                backdrop = bottomBackdrop,
+                                modifier = dockModifier,
+                                onVoice = {
+                                    try {
+                                        voice.launch(
+                                            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                                .putExtra(
+                                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                                )
+                                                .putExtra(
+                                                    RecognizerIntent.EXTRA_PROMPT,
+                                                    text_search_music,
+                                                )
+                                        )
+                                    } catch (_: android.content.ActivityNotFoundException) {
+                                        android.widget.Toast.makeText(
+                                                context,
+                                                text_voice_input_unavailable,
+                                                android.widget.Toast.LENGTH_SHORT,
+                                            )
+                                            .show()
+                                    }
+                                },
+                                miniPlayer = miniPlayer,
+                            )
+                        }
+                    }
+                }
+                entries.values
+                    .flatMap { it.menus.values }
+                    .forEach { menu ->
+                        key(menu) {
+                            if (menu.expanded) {
+                                CompositionLocalProvider(
+                                    LocalGlassColors provides
+                                        defaultGlassColors(menu.dark, MusicAccent),
+                                    LocalMusicDark provides menu.dark,
+                                ) {
+                                    MusicNativeMenu(
+                                        menu.items,
+                                        menu.anchor,
+                                        navigationBackdrop,
+                                    ) {
+                                        menu.expanded = false
                                     }
                                 }
                             }
                         }
-                }
+                    }
             }
+        }
     }
 }

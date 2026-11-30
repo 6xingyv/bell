@@ -26,12 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -58,9 +53,8 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderScrollState
 import io.github.neoruaa.glasmio.scaffold.GlasmioPageBody
 import io.github.neoruaa.glasmio.scaffold.GlasmioPullToRefreshBox
-import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderCollapse
-import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
-import kotlinx.coroutines.launch
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderCollapseState
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
 
 @Composable
 actual fun MusicPage(
@@ -83,13 +77,15 @@ actual fun MusicPage(
         )
             list.animateScrollToItem(0)
     }
-    val collapse = rememberGlasmioHeaderCollapse(list)
-    val edge = rememberGlasmioHeaderScrollEdge(list)
-    val currentCollapse = rememberUpdatedState(if (alwaysShowTopBarTitle) 1f else collapse)
-    val currentEdge = rememberUpdatedState(edge)
+    val collapse = rememberGlasmioHeaderCollapseState(list)
+    val edge = rememberGlasmioHeaderScrollEdgeState(list)
+    val edgeProgress = remember(edge) { { edge.value } }
     val scroll =
-        remember(alwaysShowTopBarTitle) {
-            GlasmioHeaderScrollState({ currentCollapse.value }, { currentEdge.value })
+        remember(alwaysShowTopBarTitle, collapse, edgeProgress) {
+            GlasmioHeaderScrollState(
+                { if (alwaysShowTopBarTitle) 1f else collapse.value },
+                edgeProgress,
+            )
         }
     SideEffect { page?.scroll = scroll }
     val host = LocalNativeMusicPadding.current
@@ -118,7 +114,7 @@ actual fun MusicPage(
                 if (groupedPage)
                     defaultGlassColors(LocalMusicDark.current, MusicAccent).groupedBackground
                 else if (LocalMusicDark.current) Color.Transparent else Color.White,
-            topBarBlurProgress = edge,
+            topBarBlurProgress = edgeProgress,
             background = pageBackground,
         ) { bodyPadding ->
             val pageList: @Composable () -> Unit = {
@@ -137,12 +133,12 @@ actual fun MusicPage(
                                 modifier =
                                     Modifier.fillMaxWidth()
                                         .graphicsLayer {
-                                            alpha = 1f - collapse
-                                            scaleX = 1f - .04f * collapse
+                                            alpha = 1f - collapse.value
+                                            scaleX = 1f - .04f * collapse.value
                                             scaleY = scaleX
                                             transformOrigin = TransformOrigin(0f, .5f)
                                         }
-                                        .blur(6.dp * collapse)
+                                        .blur(6.dp * collapse.value)
                                         .offset(y = if (searchLanding) 0.dp else (-10).dp)
                                         .padding(
                                             horizontal =
@@ -171,7 +167,6 @@ actual fun MusicPage(
 @Composable
 actual fun MusicAlphabetIndex(sections: List<Pair<String, Int>>) {
     val list = LocalNativeMusicEntry.current?.list ?: return
-    val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
         Column(
             Modifier.width(20.dp)
@@ -181,31 +176,26 @@ actual fun MusicAlphabetIndex(sections: List<Pair<String, Int>>) {
                         if (sections.isNotEmpty()) {
                             val index =
                                 (y / size.height * sections.size).toInt().coerceIn(sections.indices)
-                            scope.launch { list.scrollToItem(sections[index].second) }
+                            list.requestScrollToItem(sections[index].second)
                         }
                     }
                     detectTapGestures { jump(it.y) }
                 }
                 .pointerInput(sections) {
-                    detectDragGestures(
-                        onDragStart = { position ->
-                            if (sections.isNotEmpty()) {
-                                val index =
-                                    (position.y / size.height * sections.size)
-                                        .toInt()
-                                        .coerceIn(sections.indices)
-                                scope.launch { list.scrollToItem(sections[index].second) }
-                            }
-                        }
-                    ) { change, _ ->
+                    var lastSection = -1
+                    fun jump(y: Float) {
+                        if (sections.isEmpty() || size.height == 0) return
+                        val index = (y / size.height * sections.size).toInt().coerceIn(sections.indices)
+                        if (index == lastSection) return
+                        lastSection = index
+                        list.requestScrollToItem(sections[index].second)
+                    }
+                    detectDragGestures(onDragStart = { position ->
+                        lastSection = -1
+                        jump(position.y)
+                    }) { change, _ ->
                         change.consume()
-                        if (sections.isNotEmpty()) {
-                            val index =
-                                (change.position.y / size.height * sections.size)
-                                    .toInt()
-                                    .coerceIn(sections.indices)
-                            scope.launch { list.scrollToItem(sections[index].second) }
-                        }
+                        jump(change.position.y)
                     }
                 },
             horizontalAlignment = Alignment.CenterHorizontally,

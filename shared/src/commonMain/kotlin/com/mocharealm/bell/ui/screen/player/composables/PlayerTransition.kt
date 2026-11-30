@@ -8,17 +8,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil3.compose.LocalPlatformContext
@@ -53,27 +54,36 @@ internal fun Modifier.recordPlayerSurface(
     }
 }
 
-internal fun Modifier.recordMiniPlayerContent(layer: GraphicsLayer) = drawWithContent {
-    layer.record { this@drawWithContent.drawContent() }
-    drawLayer(layer)
+internal fun Modifier.recordMiniPlayerContent(
+    layer: GraphicsLayer,
+    capture: () -> Boolean,
+) = drawWithContent {
+    if (capture()) layer.record { this@drawWithContent.drawContent() } else drawContent()
 }
 
 /** The sheet keeps its content aspect ratio while its terminal dock bounds change. */
-private fun Modifier.playerRectangle(bounds: () -> Rect, root: () -> Rect) =
-    layout { measurable, constraints ->
-        val rect = bounds()
-        val origin = root().topLeft
-        val placeable =
-            measurable.measure(
-                Constraints.fixed(
+@Composable
+private fun Modifier.playerRectangle(bounds: () -> Rect, root: () -> Rect): Modifier {
+    val panelSize by
+        remember(bounds) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                val rect = bounds()
+                IntSize(
                     rect.width.roundToInt().coerceAtLeast(1),
                     rect.height.roundToInt().coerceAtLeast(1),
                 )
-            )
+            }
+        }
+    return layout { measurable, constraints ->
+        val size = panelSize
+        val placeable = measurable.measure(Constraints.fixed(size.width, size.height))
         layout(constraints.maxWidth, constraints.maxHeight) {
+            val rect = bounds()
+            val origin = root().topLeft
             placeable.place((rect.left - origin.x).roundToInt(), (rect.top - origin.y).roundToInt())
         }
     }
+}
 
 private fun liveShape(current: () -> Shape): Shape =
     object : Shape {
@@ -89,15 +99,16 @@ internal fun MusicPlayerSurface(
     corners: PlayerWindowCorners,
 ) {
     if (!motion.inProgress) return
-    val progress = motion.progress
-    val shape = playerPanelShape(progress, corners)
-    val shadowProgress = (progress / .18f).coerceIn(0f, 1f)
-    val shadowFade = shadowProgress * shadowProgress * (3f - 2f * shadowProgress)
-    val miniPaint = remember { Paint() }
     Box(
         Modifier.playerRectangle(motion::panelBounds, { motion.screenBounds })
-            .shadow(16.dp * (1f - progress) * shadowFade, shape, clip = false)
-            .clip(shape)
+            .graphicsLayer {
+                val progress = motion.progress
+                val amount = (progress / .18f).coerceIn(0f, 1f)
+                val shadowFade = amount * amount * (3f - 2f * amount)
+                shadowElevation = 16.dp.toPx() * (1f - progress) * shadowFade
+                shape = playerPanelShape(progress, corners)
+                clip = true
+            }
             .drawWithContent {
                 val p = motion.progress
                 // Live glass samples the navigation content at these current bounds.
@@ -111,34 +122,38 @@ internal fun MusicPlayerSurface(
                 // glass header and nested content produced the detached white bar/ghosts.
                 if (miniContent.size.width > 0 && miniContent.size.height > 0 && p < .18f) {
                     val scale = size.width / miniContent.size.width
-                    miniPaint.alpha = 1f - p / .18f
-                    drawContext.canvas.saveLayer(Rect(Offset.Zero, size), miniPaint)
-                    try {
-                        withTransform({ scale(scale, scale, Offset.Zero) }) {
-                            drawLayer(miniContent)
-                        }
-                    } finally {
-                        drawContext.canvas.restore()
+                    miniContent.alpha = 1f - p / .18f
+                    withTransform({ scale(scale, scale, Offset.Zero) }) {
+                        drawLayer(miniContent)
                     }
                 }
             }
     ) {
-        MusicPlayerGlassLayer(Modifier.fillMaxSize(), shape, halfResolution = progress > .6f)
+        PlayerTransitionGlass(motion, corners)
     }
 }
 
 @Composable
-internal fun MusicPlayingArtworkOverlay(session: Session?, itemId: String?, motion: PlayerMotion) {
-    if (
-        !motion.inProgress ||
-            motion.thumbnailInMini == null ||
-            motion.miniBounds == null ||
-            motion.albumArtBounds == null
+private fun PlayerTransitionGlass(motion: PlayerMotion, corners: PlayerWindowCorners) {
+    val progress = motion.progress
+    // The glass renderer reads the corner radii from the concrete shape type.
+    MusicPlayerGlassLayer(
+        Modifier.fillMaxSize(),
+        playerPanelShape(progress, corners),
+        halfResolution = progress > .45f,
     )
-        return
-    val image =
-        motion.expandedArtwork?.takeIf { it.session == session && it.itemId == itemId }?.image
-            ?: motion.miniArtwork?.takeIf { it.session == session && it.itemId == itemId }?.image
+}
+
+@Composable
+internal fun MusicPlayingArtworkOverlay(
+    session: Session?,
+    itemId: String?,
+    sessionRevision: Long,
+    offline: Boolean,
+    motion: PlayerMotion,
+) {
+    if (!motion.inProgress || motion.thumbnailInMini == null || motion.miniBounds == null) return
+    val image = motion.artwork(session, itemId, sessionRevision, offline)
     val context = LocalPlatformContext.current
     val painter = remember(image, context) { image?.asPainter(context) }
     val borderColor = Color.White.copy(alpha = .12f)

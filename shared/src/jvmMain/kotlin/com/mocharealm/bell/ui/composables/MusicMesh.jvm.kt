@@ -15,7 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import com.mocharealm.bell.domain.playback.AudioSnapshot
+import com.mocharealm.bell.ui.screen.player.PlayerAudioUiState
 import com.mocharealm.bell.ui.screen.player.composables.DesktopMeshAlbum
 import com.mocharealm.bell.ui.screen.player.mesh.AlbumTextureProcessor
 import com.mocharealm.bell.ui.screen.player.mesh.BHPMesh
@@ -44,7 +44,8 @@ import org.jetbrains.skia.VertexMode
 internal actual fun MusicMeshBackground(
     itemId: String,
     source: String?,
-    audio: AudioSnapshot,
+    audio: PlayerAudioUiState,
+    animate: Boolean,
     audioReactive: Boolean,
     readSpectrumPower: (FloatArray) -> Boolean,
     loadArtworkPixels: suspend (String) -> ByteArray,
@@ -107,13 +108,13 @@ internal actual fun MusicMeshBackground(
     val spectrum =
         rememberMusicSpectrum(
             readSpectrumPower,
-            audioReactive && !audio.paused,
+            audioReactive && !audio.paused && animate,
             itemId to audio.revision,
         )
     var elapsed by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(audio.paused) {
+    LaunchedEffect(audio.paused, animate) {
         var previous = 0L
-        if (!audio.paused)
+        if (!audio.paused && animate)
             runMeshFrames(33_333_333L, { true }) { now ->
                 if (previous != 0L) elapsed += now - previous
                 previous = now

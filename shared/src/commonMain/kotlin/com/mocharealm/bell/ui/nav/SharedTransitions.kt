@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -18,6 +19,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -29,6 +31,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.translate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
@@ -46,23 +49,88 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil3.Image
 import com.mocharealm.bell.domain.model.Session
+import com.mocharealm.bell.ui.composables.decodedArtworkPixels
+import com.mocharealm.bell.ui.composables.dominantMusicColor
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal val LocalMusicSharedScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
 internal val LocalMusicAnimatedScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
 
-internal data class ArtworkOrigin(val itemId: String, val token: String)
+internal data class ArtworkOrigin(
+    val itemId: String,
+    val token: String,
+    val animateCover: Boolean,
+    val backgroundColor: Color?,
+) {
+    val coverKey: String
+        get() = token.coverKey()
+}
+
+internal fun String.coverKey() = if (startsWith("container:")) "cover:$this" else this
 
 internal class ArtworkNavigation {
     var origin by mutableStateOf<ArtworkOrigin?>(null)
     val origins = mutableStateMapOf<String, ArtworkOrigin>()
     val containers = mutableMapOf<String, MusicContainerGeometry>()
+    private val artworkSources = mutableMapOf<String, Int>()
+    private val artwork = mutableMapOf<String, MutableState<SharedArtworkImage?>>()
+
+    suspend fun open(itemId: String, token: String, animateCover: Boolean) {
+        val previous = origin
+        val color = artwork[token.coverKey()]?.value?.backgroundColor()
+        val next = ArtworkOrigin(itemId, token, animateCover, color)
+        origins[itemId] = next
+        origin = next
+        previous?.coverKey?.takeIf { it != next.coverKey }?.let(::discardUnusedArtwork)
+    }
+
+    fun artworkSlot(key: String) = artwork.getOrPut(key) { mutableStateOf(null) }
+
+    fun attachArtwork(key: String) {
+        artworkSources[key] = (artworkSources[key] ?: 0) + 1
+    }
+
+    fun releaseArtwork(key: String) {
+        val count = (artworkSources[key] ?: 1) - 1
+        if (count > 0) artworkSources[key] = count else artworkSources.remove(key)
+        discardUnusedArtwork(key)
+    }
+
+    private fun discardUnusedArtwork(key: String) {
+        if (key !in artworkSources && origin?.coverKey != key) artwork.remove(key)
+    }
+}
+
+internal data class SharedArtworkImage(
+    val sessionRevision: Long,
+    val itemId: String,
+    val primaryTag: String?,
+    val mediaRevision: Int,
+    val offline: Boolean,
+    val width: Int,
+    val image: Image,
+) {
+    private var color: Color? = null
+
+    suspend fun backgroundColor(): Color? =
+        color
+            ?: withContext(Dispatchers.Default) {
+                    runCatching {
+                        decodedArtworkPixels(image)
+                            .takeIf { it.isNotEmpty() }
+                            ?.let(::dominantMusicColor)
+                    }
+                        .getOrNull()
+                }
+                .also { color = it }
 }
 
 internal val LocalArtworkNavigation = staticCompositionLocalOf<ArtworkNavigation?> { null }
@@ -73,6 +141,7 @@ internal data class ArtworkLink(val key: String, val open: () -> Unit)
 internal fun rememberArtworkLink(
     itemId: String,
     container: Boolean = true,
+    animateCover: Boolean = true,
     open: () -> Unit,
 ): ArtworkLink {
     val token =
@@ -81,14 +150,15 @@ internal fun rememberArtworkLink(
         }
     val navigation = LocalArtworkNavigation.current
     val latestOpen = rememberUpdatedState(open)
-    return remember(token, itemId, navigation) {
+    val scope = rememberCoroutineScope()
+    return remember(token, itemId, navigation, animateCover, scope) {
+        var opening: Job? = null
         ArtworkLink(token) {
-            navigation?.let {
-                val origin = ArtworkOrigin(itemId, token)
-                it.origin = origin
-                it.origins[itemId] = origin
-            }
-            latestOpen.value()
+            if (opening?.isActive != true)
+                opening = scope.launch {
+                    navigation?.open(itemId, token, animateCover)
+                    latestOpen.value()
+                }
         }
     }
 }
@@ -183,7 +253,7 @@ internal fun musicSharedContainer(
             .sharedBounds(
                 rememberSharedContentState(key, config),
                 animated,
-                boundsTransform = { _, _ -> spring(dampingRatio = 1f, stiffness = 420f) },
+                boundsTransform = AlbumBoundsTransform,
                 resizeMode =
                     SharedTransitionScope.ResizeMode.scaleToBounds(
                         androidx.compose.ui.layout.ContentScale.FillWidth,
@@ -223,7 +293,13 @@ internal enum class PlayerArtworkRole {
     Expanded,
 }
 
-internal data class DecodedPlayerArtwork(val session: Session, val itemId: String, val image: Image)
+internal data class DecodedPlayerArtwork(
+    val session: Session,
+    val itemId: String,
+    val sessionRevision: Long,
+    val offline: Boolean,
+    val image: Image,
+)
 
 internal val LocalPlayerArtworkRole = staticCompositionLocalOf<PlayerArtworkRole?> { null }
 internal val LocalPlayerMotion = staticCompositionLocalOf<PlayerMotion?> { null }
@@ -328,8 +404,18 @@ internal class PlayerMotion(private val scope: CoroutineScope) {
     val inProgress by derivedStateOf(structuralEqualityPolicy()) { progress > 0f && progress < 1f }
     val pastMidpoint by derivedStateOf(structuralEqualityPolicy()) { progress > .5f }
     val showMiniTransitionContent by derivedStateOf(structuralEqualityPolicy()) { progress < .18f }
-    var miniArtwork by mutableStateOf<DecodedPlayerArtwork?>(null)
-    var expandedArtwork by mutableStateOf<DecodedPlayerArtwork?>(null)
+    var playingArtwork by mutableStateOf<DecodedPlayerArtwork?>(null)
+    var previousArtwork by mutableStateOf<DecodedPlayerArtwork?>(null)
+
+    fun artwork(session: Session?, itemId: String?, revision: Long, offline: Boolean): Image? {
+        fun matches(artwork: DecodedPlayerArtwork?) =
+            artwork != null &&
+                artwork.session == session &&
+                artwork.itemId == itemId &&
+                artwork.sessionRevision == revision &&
+                artwork.offline == offline
+        return playingArtwork?.takeIf(::matches)?.image ?: previousArtwork?.takeIf(::matches)?.image
+    }
 
     val progress
         get() = animation.value
@@ -455,7 +541,7 @@ internal fun PlayerMotion.coverBounds(): Rect? {
             mini.left + glass.left + thumbnail.right * scaleX,
             mini.top + glass.top + thumbnail.bottom * scaleY,
         )
-    val large = albumArtBounds ?: return null
+    val large = albumArtBounds ?: return small
     fun sheetCover(p: Float): Rect {
         val amount = smooth(p / .45f)
         val left = blend(mini.left, screenBounds.left, amount)

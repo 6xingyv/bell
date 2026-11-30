@@ -19,6 +19,7 @@ import com.mocharealm.bell.ui.screen.library.FavoriteViewModel
 import com.mocharealm.bell.ui.screen.library.LibraryViewModel
 import com.mocharealm.bell.ui.screen.player.PlaybackUiState
 import com.mocharealm.bell.ui.screen.player.PlayerActions
+import com.mocharealm.bell.ui.screen.player.PlayerAudioUiState
 import com.mocharealm.bell.ui.screen.player.PlayerViewModel
 import com.mocharealm.bell.ui.screen.player.SyncPlayGroupViewModel
 import com.mocharealm.bell.ui.screen.settings.ClientPreferencesViewModel
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 internal data class BellAppPlaybackFeatures(
@@ -43,7 +45,13 @@ internal fun rememberPlaybackUiState(
     runtime: PlaybackRuntimeController,
     syncPlay: SyncPlayPlaybackCoordinator,
 ): StateFlow<PlaybackUiState> = remember {
-    combine(playback.state, queue.state, runtime.playback, syncPlay.state) {
+    val audioStatus =
+        runtime.playback
+            .map {
+                PlayerAudioUiState(it.paused, it.durationMs, it.buffering, it.revision)
+            }
+            .distinctUntilChanged()
+    combine(playback.state, queue.state, audioStatus, syncPlay.state) {
             sessionState,
             queueState,
             audio,
@@ -193,6 +201,7 @@ internal fun rememberBellAppPlaybackFeatures(
             PlayerViewModel(
                 playerState,
                 actions,
+                runtime.playback,
                 SyncPlayGroupViewModel(
                     syncPlay,
                     queue,

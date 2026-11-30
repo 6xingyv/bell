@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.visible
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -96,12 +97,14 @@ internal fun LibraryScreen(
     val latest = state.latest
     val errorText = state.error?.displayText()
     val editingSections = editing?.mode == LibraryEditMode.Sections
-    val sections =
+    val latestRows = remember(latest, gridColumns) { latest.chunked(gridColumns) }
+    val sections = remember(showDownloadedEntry, state.librarySections) {
         if (showDownloadedEntry) {
             librarySectionOptions(state.librarySections).filter { it.shown }.map { it.section }
         } else {
             LibrarySection.entries.filter { it != LibrarySection.Downloaded }
         }
+    }
 
     MusicPage(title ?: text_library, scrollToTopKey = editing?.mode) {
         item("library-pins") {
@@ -166,7 +169,7 @@ internal fun LibraryScreen(
                     )
                 }
             }
-        items(latest.chunked(gridColumns), key = { "latest:${it.first().id}" }) { row ->
+        items(latestRows, key = { "latest:${it.first().id}" }, contentType = { "album-grid-row" }) { row ->
             LibraryBrowseContent(!editingSections) {
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 22.dp),

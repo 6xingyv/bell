@@ -2,7 +2,9 @@
 package com.mocharealm.bell.ui.screen.player.composables
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -48,12 +50,12 @@ import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.player.PlayerPanel
 import com.mocharealm.bell.ui.screen.player.PlayerState
 import com.mocharealm.bell.ui.screen.player.PlayerViewModel
-import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import org.jetbrains.compose.resources.stringResource
 
 internal val MiniPlayerHeight = 48.dp
 internal val MiniPlayerNavigationGap = 8.dp
 
+@OptIn(ExperimentalAnimationApi::class)
 @Composable
 internal fun MusicMiniPlayer(
     state: PlayerState,
@@ -80,9 +82,12 @@ internal fun MusicMiniPlayer(
     val color = if (dark) Color.White else Color.Black
     val activeColor = MusicAccent
     val motion = LocalPlayerMotion.current
+    val artworkTransition = updateTransition(state.current, label = "Mini player artwork")
     val reportVisualBounds = remember(motion) { motion?.let { it::updateMiniGlassVisualBounds } }
     MusicGlass(
-        modifier.fillMaxWidth().height(MiniPlayerHeight).onSizeChanged { motion?.miniGlassSize = it },
+        modifier.fillMaxWidth().height(MiniPlayerHeight).onSizeChanged {
+            motion?.miniGlassSize = it
+        },
         24.dp,
         open,
         reportVisualBounds,
@@ -142,14 +147,11 @@ internal fun MusicMiniPlayer(
                 )
                 Spacer(Modifier.width(6.dp))
             }
-            Crossfade(
-                state.current?.let {
-                    viewModel.loadArtwork(it, 500, LocalMusicOffline.current)
-                },
-                Modifier.size(30.dp),
+            artworkTransition.Crossfade(
+                modifier = Modifier.size(30.dp),
                 animationSpec = tween(100),
-            ) { cover ->
-                val coverItem = remember(cover) { state.current }
+                contentKey = { it?.id },
+            ) { coverItem ->
                 MusicArtwork(
                     state.artwork,
                     coverItem,

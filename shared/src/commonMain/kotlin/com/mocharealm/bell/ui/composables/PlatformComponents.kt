@@ -143,6 +143,8 @@ expect fun MusicMenu(
 
 expect fun artworkPixels(data: ByteArray): IntArray
 
+internal expect fun decodedArtworkPixels(image: coil3.Image): IntArray
+
 data class MusicHeaderAction(
     val id: String,
     val icon: String,

@@ -2,7 +2,6 @@
 package com.mocharealm.bell.ui.nav
 
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -114,7 +113,7 @@ actual fun musicSharedArtwork(key: String?): Modifier {
         Modifier.sharedElement(
             rememberSharedContentState(key, config),
             animated,
-            boundsTransform = { _, _ -> spring(dampingRatio = 1f, stiffness = 420f) },
+            boundsTransform = AlbumBoundsTransform,
             clipInOverlayDuringTransition = MusicArtworkOverlayClip,
             zIndexInOverlay = 2f,
         )

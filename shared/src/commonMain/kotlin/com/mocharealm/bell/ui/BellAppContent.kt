@@ -63,10 +63,12 @@ import com.mocharealm.bell.resources.sort
 import com.mocharealm.bell.resources.suggest_less
 import com.mocharealm.bell.ui.composables.AmbientArtwork
 import com.mocharealm.bell.ui.composables.BellBackHandler
+import com.mocharealm.bell.ui.composables.LoadPlayerArtwork
 import com.mocharealm.bell.ui.composables.LocalMusicArtworkColors
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.LocalMusicDownloadProgress
 import com.mocharealm.bell.ui.composables.MusicAccent
+import com.mocharealm.bell.ui.composables.MusicArtworkBackdrop
 import com.mocharealm.bell.ui.composables.MusicLibraryDialog
 import com.mocharealm.bell.ui.composables.MusicMenuSource
 import com.mocharealm.bell.ui.composables.MusicQueueNotice
@@ -95,7 +97,6 @@ import com.mocharealm.bell.ui.nav.routeTitle
 import com.mocharealm.bell.ui.screen.album.AlbumDetailContentState
 import com.mocharealm.bell.ui.screen.album.AlbumDetailStateHolder
 import com.mocharealm.bell.ui.screen.album.AlbumIntent
-import com.mocharealm.bell.ui.screen.album.FavoriteSongsBackground
 import com.mocharealm.bell.ui.screen.credits.CreditsIntent
 import com.mocharealm.bell.ui.screen.credits.CreditsState
 import com.mocharealm.bell.ui.screen.home.HomeIntent
@@ -108,6 +109,7 @@ import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.player.composables.MusicMiniPlayer
 import com.mocharealm.bell.ui.screen.player.composables.recordMiniPlayerContent
 import com.mocharealm.bell.ui.screen.player.composables.recordPlayerSurface
+import com.mocharealm.bell.ui.utils.DownloadedLibrary
 import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import com.mocharealm.bell.ui.utils.displayText
 import com.mocharealm.bell.ui.utils.rememberMenuStrings
@@ -245,6 +247,18 @@ internal fun BellAppContent(
     val libraryScreenState by appFeatures.libraryState.collectAsState()
     val catalogState by appFeatures.catalogState.collectAsState()
     val downloadState by appFeatures.downloadState.collectAsState()
+    val downloadedLibrary =
+        remember(
+            downloadState.library,
+            downloadState.downloaded,
+            catalogState.albums,
+            catalogState.songs,
+            catalogState.artists,
+            catalogState.playlists,
+            libraryPreferences,
+        ) {
+            DownloadedLibrary(downloadState, catalogState, libraryPreferences)
+        }
     val libraryActions = appFeatures.libraryActions
     val libraryDialogState by appFeatures.libraryDialogState.collectAsState()
     val libraryDialogActions = appFeatures.libraryDialogActions
@@ -252,12 +266,6 @@ internal fun BellAppContent(
     val playerViewModel = appFeatures.player
     val playerFeatureState by playerViewModel.state.collectAsState()
     val albumViewModel = appFeatures.album
-    val albumFeatureState by albumViewModel.state.collectAsState()
-    val artistsViewModel = appFeatures.artists
-    val playlistsViewModel = appFeatures.playlists
-    val playlistsState by playlistsViewModel.state.collectAsState()
-    val artistViewModel = appFeatures.artist
-    val artistFeatureState by artistViewModel.state.collectAsState()
     val creditsViewModel = appFeatures.credits
     val creditsFeatureState by appFeatures.creditsState.collectAsState()
     val searchViewModel = appFeatures.search
@@ -401,6 +409,15 @@ internal fun BellAppContent(
                             val tabletMode = maxWidth >= 600.dp
                             val heightPx = with(LocalDensity.current) { maxHeight.toPx() }
                             val velocityThreshold = with(LocalDensity.current) { 700.dp.toPx() }
+                            LoadPlayerArtwork(
+                                playerMotion,
+                                playerFeatureState.artwork,
+                                playerFeatureState.current,
+                                maxWidth,
+                                maxHeight,
+                                miniOfflineOnly,
+                                playerViewModel::loadArtwork,
+                            )
                             Box(
                                 Modifier.fillMaxSize()
                                     .drawWithContent {
@@ -425,6 +442,7 @@ internal fun BellAppContent(
                                     BellAppPageContext(
                                         catalogState = catalogState,
                                         downloadState = downloadState,
+                                        downloadedLibrary = downloadedLibrary,
                                         session = session,
                                         libraryPreferences = libraryPreferences,
                                         pageKey = pageKey,
@@ -463,6 +481,7 @@ internal fun BellAppContent(
                                     BellAppHeaderContext(
                                         catalogState = catalogState,
                                         downloadState = downloadState,
+                                        downloadedLibrary = downloadedLibrary,
                                         session = session,
                                         libraryPreferences = libraryPreferences,
                                         detailOwners = detailOwners,
@@ -505,6 +524,13 @@ internal fun BellAppContent(
                                     background = { key ->
                                         val detail = detailOwners[RouteKey(key)]?.state?.value
                                         val detailAlbum = detail?.album
+                                        val albumColor =
+                                            if (key.startsWith("album:")) {
+                                                artworkNavigation.origins[
+                                                        key.removePrefix("album:")
+                                                            .removeSuffix(":offline")]
+                                                    ?.backgroundColor
+                                            } else null
                                         CompositionLocalProvider(
                                             LocalMusicOffline provides (detail?.offline ?: false)
                                         ) {
@@ -517,20 +543,28 @@ internal fun BellAppContent(
                                                         )
                                                 )
                                             else if (Routes.isFavoriteSongs(key))
-                                                Box(
-                                                    Modifier.fillMaxSize()
-                                                        .background(FavoriteSongsBackground)
+                                                MusicArtworkBackdrop()
+                                            else if (albumColor != null)
+                                                MusicArtworkBackdrop(
+                                                    albumColor,
+                                                    animateColorChanges = false,
                                                 )
                                             else if (
                                                 key.startsWith("album:") && detailAlbum != null
                                             )
                                                 AmbientArtwork(
-                                                    albumFeatureState.artwork,
+                                                    albumViewModel.state
+                                                        .collectAsState()
+                                                        .value
+                                                        .artwork,
                                                     detailAlbum,
                                                     detail.offline,
                                                     libraryActions.loadArtwork,
                                                     albumViewModel::loadArtworkPixels,
+                                                    animateColorChanges = false,
                                                 )
+                                            else if (key.startsWith("album:"))
+                                                MusicArtworkBackdrop(animateColorChanges = false)
                                             else
                                                 Box(
                                                     Modifier.fillMaxSize()
@@ -592,7 +626,9 @@ internal fun BellAppContent(
                                                 transitionContent =
                                                     Modifier.recordMiniPlayerContent(
                                                         miniContentLayer
-                                                    ),
+                                                    ) {
+                                                        playerMotion.inProgress
+                                                    },
                                                 tabletMode = tabletMode,
                                                 onPanel = { panel ->
                                                     playerViewModel.accept(
@@ -636,6 +672,8 @@ internal fun BellAppContent(
                                     BellPlayerOverlayState(
                                         current = playerFeatureState.current,
                                         session = session,
+                                        sessionRevision =
+                                            playerFeatureState.artwork.sessionRevision,
                                         audio = playerFeatureState.audio,
                                         artwork =
                                             catalogState.musicArtworkState(

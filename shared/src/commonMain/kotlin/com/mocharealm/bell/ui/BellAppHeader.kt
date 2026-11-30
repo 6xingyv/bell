@@ -32,11 +32,12 @@ import com.mocharealm.bell.ui.screen.library.LibraryPreferencesUiState
 import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.settings.settingsLocalePickerTitle
 import com.mocharealm.bell.ui.utils.BellStrings
-import com.mocharealm.bell.ui.utils.downloadedLibraryPreferences
+import com.mocharealm.bell.ui.utils.DownloadedLibrary
 
 internal data class BellAppHeaderContext(
     val catalogState: LibraryFeatureState,
     val downloadState: DownloadState,
+    val downloadedLibrary: DownloadedLibrary,
     val session: Session?,
     val libraryPreferences: LibraryPreferencesUiState,
     val detailOwners: Map<RouteKey, AlbumDetailStateHolder>,
@@ -135,7 +136,7 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
             downloaded = downloadState.downloaded,
         )
     val catalog =
-        if (offline) com.mocharealm.bell.ui.utils.downloadedCatalog(downloadState, catalogState)
+        if (offline) context.downloadedLibrary.catalog
         else
             com.mocharealm.bell.domain.repository.SavedLibrary(
                 albums = catalogState.albums,
@@ -145,7 +146,7 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
                 latest = catalogState.latest,
             )
     val snapshotPreferences =
-        if (offline) downloadedLibraryPreferences(libraryPreferences, downloadState, catalogState)
+        if (offline) context.downloadedLibrary.preferences
         else libraryPreferences
     val credit = creditsSnapshots[RouteKey(key)]?.item.takeIf { key.startsWith("credits:") }
     val album =

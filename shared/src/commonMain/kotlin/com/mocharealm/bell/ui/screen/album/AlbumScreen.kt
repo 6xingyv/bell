@@ -29,9 +29,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.Res
-import com.mocharealm.bell.resources.album_track_summary
 import com.mocharealm.bell.resources.album_duration_minutes
 import com.mocharealm.bell.resources.album_track_count
+import com.mocharealm.bell.resources.album_track_summary
 import com.mocharealm.bell.resources.disc_number
 import com.mocharealm.bell.resources.favorite_songs
 import com.mocharealm.bell.resources.mix_title
@@ -39,12 +39,14 @@ import com.mocharealm.bell.resources.play
 import com.mocharealm.bell.resources.play_album
 import com.mocharealm.bell.ui.composables.AlbumArtistLink
 import com.mocharealm.bell.ui.composables.AlbumDownloadButton
+import com.mocharealm.bell.ui.composables.DefaultMusicArtworkColor
 import com.mocharealm.bell.ui.composables.LocalMusicTabletMode
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.MusicTrackRow
+import com.mocharealm.bell.ui.composables.artworkRequestWidth
 import com.mocharealm.bell.ui.composables.fittedMusicArtwork
 import com.mocharealm.bell.ui.composables.musicSwipeDivider
 import com.mocharealm.bell.ui.composables.rememberMusicArtworkColor
@@ -59,10 +61,8 @@ import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import com.mocharealm.bell.ui.utils.LocalMusicPlayerPlus
 import com.mocharealm.bell.ui.utils.formatLocalizedDate
 import com.mocharealm.bell.ui.utils.musicBackground
-import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.pluralStringResource
-
-internal val FavoriteSongsBackground = Color(0xFF51171D)
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun AlbumScreen(
@@ -105,26 +105,33 @@ fun AlbumScreen(
             else listOf(1 to songs)
         }
     val multiDisc = discs.size > 1
+    val artworkOrigin = LocalArtworkNavigation.current?.origins?.get(album.id)
     val albumAccent =
-        if (favoriteSongs) FavoriteSongsBackground
+        if (favoriteSongs) DefaultMusicArtworkColor
         else
-            rememberMusicArtworkColor(
-                    state.artwork,
-                    album,
-                    LocalMusicOffline.current,
-                    viewModel::loadArtwork,
-                    viewModel::loadArtworkPixels,
-                )
-                .value
+            artworkOrigin?.backgroundColor
+                ?: rememberMusicArtworkColor(
+                        state.artwork,
+                        album,
+                        LocalMusicOffline.current,
+                        viewModel::loadArtwork,
+                        viewModel::loadArtworkPixels,
+                    )
+                    .value
     val (coverWidth, coverHeight) =
         fittedMusicArtwork(258.dp, 258.dp, album.primaryImageAspectRatio ?: 1f)
-    val coverKey =
-        LocalArtworkNavigation.current?.origins?.get(album.id)?.token?.let {
-            if (it.startsWith("container:")) "cover:$it" else it
-        }
+    val coverKey = artworkOrigin?.coverKey
+    val animateCover = artworkOrigin?.animateCover == true
+    val coverResolution =
+        if (coverKey == null) null
+        else
+            with(androidx.compose.ui.platform.LocalDensity.current) {
+                artworkRequestWidth(coverWidth.toPx())
+            }
     val cover: @Composable () -> Unit = {
         val modifier = Modifier.size(coverWidth, coverHeight)
-        if (favoriteSongs) FavoriteSongsCover(modifier, 9.dp, coverKey, shadow = 12.dp)
+        if (favoriteSongs)
+            FavoriteSongsCover(modifier, 9.dp, coverKey.takeIf { animateCover }, shadow = 12.dp)
         else
             MusicArtwork(
                 state.artwork,
@@ -134,6 +141,9 @@ fun AlbumScreen(
                 9.dp,
                 sharedKey = coverKey,
                 shadowElevation = 12.dp,
+                resolutionHint = coverResolution,
+                sharedDestination = coverKey != null,
+                animateSharedArtwork = animateCover,
             )
     }
     CompositionLocalProvider(LocalMusicPlayerPlus provides true) {

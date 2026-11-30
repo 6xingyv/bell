@@ -3,7 +3,6 @@ package com.mocharealm.bell.ui.nav
 
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.ExperimentalDeferredTransitionApi
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,7 +51,7 @@ actual fun musicSharedArtwork(key: String?): Modifier {
         Modifier.sharedElement(
             rememberSharedContentState(key, config),
             animated,
-            boundsTransform = { _, _ -> spring(dampingRatio = 1f, stiffness = 420f) },
+            boundsTransform = AlbumBoundsTransform,
             clipInOverlayDuringTransition = MusicArtworkOverlayClip,
             zIndexInOverlay = 2f,
         )

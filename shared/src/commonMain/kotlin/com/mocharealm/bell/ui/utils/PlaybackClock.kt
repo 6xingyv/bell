@@ -57,7 +57,8 @@ fun rememberPlaybackPosition(playback: StateFlow<AudioSnapshot>): IntState {
                 position.intValue = cursor.update(sample, monotonicMillis())
             }
             update()
-            if (!sample.paused) while (true) withFrameNanos { update() }
+            if (!sample.paused && !sample.buffering && !sample.ended)
+                while (true) withFrameNanos { update() }
         }
     }
     return position

@@ -18,7 +18,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.mocharealm.bell.domain.playback.AudioSnapshot
+import com.mocharealm.bell.ui.screen.player.PlayerAudioUiState
 import com.mocharealm.bell.domain.playback.MusicSpectrum
 import com.mocharealm.bell.ui.screen.player.mesh.MeshAlbum
 import com.mocharealm.bell.ui.screen.player.mesh.MeshGradientRenderer
@@ -34,7 +34,8 @@ import kotlinx.coroutines.withContext
 internal actual fun MusicMeshBackground(
     itemId: String,
     source: String?,
-    audio: AudioSnapshot,
+    audio: PlayerAudioUiState,
+    animate: Boolean,
     audioReactive: Boolean,
     readSpectrumPower: (FloatArray) -> Boolean,
     loadArtworkPixels: suspend (String) -> ByteArray,
@@ -59,7 +60,7 @@ internal actual fun MusicMeshBackground(
     val spectrum =
         rememberMusicSpectrum(
             readSpectrumPower,
-            audioReactive && !audio.paused && visible,
+            audioReactive && !audio.paused && visible && animate,
             itemId to audio.revision,
         )
     LaunchedEffect(source) {
@@ -90,12 +91,12 @@ internal actual fun MusicMeshBackground(
             frame++
         }
     }
-    LaunchedEffect(album, audio.paused, visible, audioReactive) {
-        renderer.isPlaying = !audio.paused && visible
+    LaunchedEffect(album, audio.paused, visible, animate, audioReactive) {
+        renderer.isPlaying = !audio.paused && visible && animate
         renderer.audioStrength = if (audioReactive) 1f else 0f
         if (!renderer.isPlaying) renderer.spectrum = MusicSpectrum.Zero
         renderer.resetFrameClock()
-        if (visible)
+        if (visible && animate)
             runMeshFrames(33_333_333L, { renderer.needsAnimation }) { time ->
                 renderer.spectrum =
                     if (renderer.isPlaying && audioReactive) spectrum.value else MusicSpectrum.Zero

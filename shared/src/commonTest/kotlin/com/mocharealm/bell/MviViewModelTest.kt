@@ -5,6 +5,7 @@ import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.defaultMusicError
 import com.mocharealm.bell.domain.playback.AudioSnapshot
+import com.mocharealm.bell.ui.screen.player.PlayerAudioUiState
 import com.mocharealm.bell.ui.nav.NavigationIntent
 import com.mocharealm.bell.ui.nav.NavigationViewModel
 import com.mocharealm.bell.ui.nav.Routes
@@ -74,7 +75,7 @@ class MviViewModelTest {
                         null,
                         emptyList(),
                         -1,
-                        AudioSnapshot(),
+                        PlayerAudioUiState(),
                         LyricDocument(),
                         false,
                         false,
@@ -101,6 +102,7 @@ class MviViewModelTest {
                     remove = {},
                     enqueue = {},
                 ),
+                playback = MutableStateFlow(AudioSnapshot()),
             )
         try {
             viewModel.accept(PlayerIntent.SelectPanel(PlayerPanel.Lyrics))

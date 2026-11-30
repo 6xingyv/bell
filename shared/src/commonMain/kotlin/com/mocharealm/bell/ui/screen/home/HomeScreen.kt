@@ -25,6 +25,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,7 +34,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.home_empty_description
 import com.mocharealm.bell.resources.made_for_you
@@ -65,11 +66,15 @@ import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.musicShape
 import com.mocharealm.bell.ui.nav.MusicPage
+import com.mocharealm.bell.ui.nav.coverKey
 import com.mocharealm.bell.ui.nav.musicCorners
 import com.mocharealm.bell.ui.nav.musicSharedContainer
 import com.mocharealm.bell.ui.nav.rememberArtworkLink
 import com.mocharealm.bell.ui.screen.home.composables.MusicShelf
 import com.mocharealm.bell.ui.utils.LocalMusicPlayerPlus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -89,24 +94,40 @@ internal fun HomeScreen(
     val observedState by viewModel.state.collectAsState()
     val screenState = observedState
     val loadArtwork = remember(viewModel) { viewModel::loadArtwork }
-    val genreShelves =
-        remember(screenState.genres, screenState.albums) {
-            screenState.genres
-                .asSequence()
-                .mapNotNull { genre ->
-                    val matching =
-                        screenState.albums
-                            .asSequence()
-                            .filter {
-                                it.type == "MusicAlbum" &&
-                                    it.genres.any { name -> name.equals(genre.name, true) }
+    val genreShelves by
+        key(screenState.artwork.sessionRevision) {
+            produceState(
+                emptyList<Pair<Item, List<Item>>>(),
+                screenState.genres,
+                screenState.albums,
+            ) {
+                value =
+                    withContext(Dispatchers.Default) {
+                        if (screenState.genres.isEmpty()) return@withContext emptyList()
+                        val albumsByGenre =
+                            screenState.genres.associate {
+                                it.name.lowercase() to mutableListOf<Item>()
                             }
-                            .take(12)
+                        for (album in screenState.albums) {
+                            ensureActive()
+                            if (album.type != "MusicAlbum") continue
+                            for (genre in album.genres) {
+                                val shelf = albumsByGenre[genre.lowercase()] ?: continue
+                                if (shelf.size < 12 && shelf.lastOrNull() !== album)
+                                    shelf.add(album)
+                            }
+                        }
+                        screenState.genres
+                            .asSequence()
+                            .mapNotNull { genre ->
+                                albumsByGenre[genre.name.lowercase()]
+                                    ?.takeIf { it.isNotEmpty() }
+                                    ?.let { genre to it }
+                            }
+                            .take(4)
                             .toList()
-                    matching.takeIf { it.isNotEmpty() }?.let { genre to it }
-                }
-                .take(4)
-                .toList()
+                    }
+            }
         }
 
     val recommendationList = rememberLazyListState()
@@ -136,19 +157,20 @@ internal fun HomeScreen(
                             recommendationList,
                             snapPosition = SnapPosition.Start,
                         ),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    contentPadding =
+                        PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(screenState.recommendations, key = { it.id }) { item ->
                         val link =
-                            rememberArtworkLink(item.id) {
+                            rememberArtworkLink(item.id, animateCover = false) {
                                 viewModel.accept(HomeIntent.OpenItem(item))
                             }
-                        val cardShape = musicShape(9.dp)
+                        val cardShape = remember { musicShape(9.dp) }
                         val reflectionColorFilter = remember {
                             ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.5f) })
                         }
-                        Box(Modifier.width(240.dp).padding(top = 14.dp).height(320.dp)) {
+                        Box(Modifier.width(240.dp).padding(top = 10.dp).height(320.dp)) {
                             Box(
                                 Modifier.fillMaxSize()
                                     .shadow(
@@ -195,6 +217,8 @@ internal fun HomeScreen(
                                             .height(240.dp),
                                         loadArtwork,
                                         0.dp,
+                                        sharedKey = link.key.coverKey(),
+                                        animateSharedArtwork = false,
                                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                         showBorder = false,
                                     )
@@ -206,14 +230,8 @@ internal fun HomeScreen(
                                                 compositingStrategy = CompositingStrategy.Offscreen
                                                 clip = true
                                             }
-                                            .drawWithContent {
-                                                drawContent()
-                                                drawRect(
-                                                    Color.Black.copy(alpha = .3f),
-                                                    blendMode = BlendMode.Overlay,
-                                                )
-                                                drawRect(Color.Black.copy(alpha = .3f))
-                                                drawRect(
+                                            .drawWithCache {
+                                                val reflectionFade =
                                                     Brush.verticalGradient(
                                                         colors =
                                                             listOf(
@@ -224,9 +242,17 @@ internal fun HomeScreen(
                                                             ),
                                                         startY = size.height * .2f,
                                                         endY = size.height * .6f,
-                                                    ),
-                                                    blendMode = BlendMode.DstIn,
-                                                )
+                                                    )
+                                                val shade = Color.Black.copy(alpha = .3f)
+                                                onDrawWithContent {
+                                                    drawContent()
+                                                    drawRect(shade, blendMode = BlendMode.Overlay)
+                                                    drawRect(shade)
+                                                    drawRect(
+                                                        reflectionFade,
+                                                        blendMode = BlendMode.DstIn,
+                                                    )
+                                                }
                                             }
                                     ) {
                                         MusicArtwork(
@@ -307,7 +333,8 @@ internal fun HomeScreen(
                     state = mixList,
                     flingBehavior =
                         rememberSnapFlingBehavior(mixList, snapPosition = SnapPosition.Start),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    contentPadding =
+                        PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(screenState.mixes, key = { it.seed.id }) { mix ->

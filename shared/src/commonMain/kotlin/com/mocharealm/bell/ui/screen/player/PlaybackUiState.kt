@@ -5,7 +5,14 @@ import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.ListeningState
 import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.PlaybackHistoryEntry
-import com.mocharealm.bell.domain.playback.AudioSnapshot
+
+/** Engine status rendered by the UI. Position samples go directly to the playback clock. */
+data class PlayerAudioUiState(
+    val paused: Boolean = true,
+    val durationMs: Long = 0,
+    val buffering: Boolean = false,
+    val revision: Long = 0,
+)
 
 /** Playback-only projection composed from the queue, engine, session and SyncPlay owners. */
 data class PlaybackUiState(
@@ -17,7 +24,7 @@ data class PlaybackUiState(
     val queueContext: String? = null,
     val autoPlay: Boolean = false,
     val autoMix: Boolean = false,
-    val audio: AudioSnapshot = AudioSnapshot(),
+    val audio: PlayerAudioUiState = PlayerAudioUiState(),
     val buffering: Boolean = false,
     val lyrics: LyricDocument = LyricDocument(),
     val repeat: Boolean = false,

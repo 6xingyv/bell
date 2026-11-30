@@ -433,6 +433,7 @@ internal fun LibraryFeatureState.musicArtworkState(
     MusicArtworkState(
         sessionAvailable = session != null,
         currentId = currentId,
+        playerSession = session,
         songs = songs,
         albums = albums,
         mediaRevision = downloads.mediaRevision,

@@ -12,6 +12,7 @@ import com.mocharealm.bell.ui.mvi.FeatureViewModel
 import com.mocharealm.bell.ui.screen.library.FavoriteDetailPort
 import com.mocharealm.bell.ui.screen.library.LibraryFeatureState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface AlbumDetailIntent {
     data class Show(val item: Item, val offline: Boolean) : AlbumDetailIntent
@@ -43,7 +45,8 @@ class AlbumDetailStateHolder(
 ) : FeatureViewModel<AlbumDetailIntent>(), FavoriteDetailPort {
     private data class CachedPage(val album: Item, val tracks: List<Item>, val at: Long)
 
-    private val mutableState = MutableStateFlow(AlbumDetailContentState())
+    private val mutableState =
+        MutableStateFlow(AlbumDetailContentState(album = routeSeed, offline = routeOffline))
     val state = mutableState.asStateFlow()
     override val activeAlbum: Item?
         get() = state.value.album
@@ -68,6 +71,8 @@ class AlbumDetailStateHolder(
         val seed = item to offlineOnly
         if (currentRouteSeed == seed) return
         currentRouteSeed = seed
+        if (state.value.album?.id != item.id || state.value.offline != offlineOnly)
+            show(item, offline = offlineOnly)
         routeJob?.cancel()
         routeJob = scope.launch { open(item, offlineOnly) }
     }
@@ -135,13 +140,14 @@ class AlbumDetailStateHolder(
                             ?: catalog.songs.filter { it.albumId == item.id })
                         .filter { it.id in ids }
             val albums =
-                if (item.type == "MusicArtist")
+                if (item.type == "MusicArtist") {
+                    val trackAlbumIds = tracks.mapNotNullTo(hashSetOf()) { it.albumId }
                     catalog.albums.filter { album ->
                         album.albumArtists.any { it.id == item.id } ||
                             album.albumArtist == item.name ||
-                            tracks.any { it.albumId == album.id }
+                            album.id in trackAlbumIds
                     }
-                else emptyList()
+                } else emptyList()
             if (request == requestId && activeSession.value == session)
                 show(album, tracks, albums, offline = true)
             return
@@ -151,7 +157,9 @@ class AlbumDetailStateHolder(
         val knownTracks =
             cached?.tracks
                 ?: if (item.type == "MusicAlbum")
-                    library.value.songs.filter { it.albumId == item.id }
+                    withContext(Dispatchers.Default) {
+                        library.value.songs.filter { it.albumId == item.id }
+                    }
                 else emptyList()
         if (request != requestId || activeSession.value != session) return
         show(cached?.album ?: item, knownTracks)
@@ -176,7 +184,9 @@ class AlbumDetailStateHolder(
                             ?.tracks
                             .orEmpty()
                     item.id.startsWith("jellify-album:") ->
-                        library.value.songs.filter { it.album == item.name }
+                        withContext(Dispatchers.Default) {
+                            library.value.songs.filter { it.album == item.name }
+                        }
                     item.type == "Playlist" ->
                         repositories.playlists.playlistTracks(session, item.id)
                     item.type == "MusicGenre" ->

@@ -8,10 +8,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.IntState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -70,19 +72,18 @@ internal fun musicMarqueeOffset(currentTimeMillis: Int, cycleDistance: Float): F
     return progress * progress * (3f - 2f * progress) * cycleDistance
 }
 
-/** The independent animation clock is sampled during drawing only for overflowing text. */
 @Composable
 internal fun MusicPlayerMarqueeText(
     value: String,
     style: TextStyle,
     alpha: Float,
-    currentTimeMillis: () -> Int,
     modifier: Modifier = Modifier,
     leftFade: Dp = 8.dp,
     rightFade: Dp = 8.dp,
     color: Color = Color.White,
     blendMode: BlendMode = BlendMode.Plus,
     offsetX: () -> Float = { 0f },
+    animate: Boolean = true,
 ) {
     val measurer = rememberTextMeasurer()
     val layout =
@@ -105,13 +106,26 @@ internal fun MusicPlayerMarqueeText(
     val plusPaint =
         if (blendMode == BlendMode.Plus) rememberMusicPlusPaint()
         else remember(blendMode) { Paint().apply { this.blendMode = blendMode } }
+    val textWidth = layout.getLineRight(0) - layout.getLineLeft(0)
+    var viewportWidth by remember { mutableIntStateOf(0) }
+    var animationTime by remember(value) { mutableIntStateOf(0) }
+    val marqueeActive = animate && alpha > 0f && viewportWidth > 0 && textWidth - viewportWidth > .5f
+    LaunchedEffect(marqueeActive, value) {
+        if (!marqueeActive) {
+            animationTime = 0
+            return@LaunchedEffect
+        }
+        val origin = withFrameNanos { it }
+        while (true) withFrameNanos { now ->
+            animationTime = ((now - origin) / 1_000_000L % Int.MAX_VALUE).toInt()
+        }
+    }
     Canvas(
-        modifier.fillMaxWidth().height(height).semantics {
+        modifier.fillMaxWidth().height(height).onSizeChanged { viewportWidth = it.width }.semantics {
             text = AnnotatedString(value)
         }
     ) {
         if (alpha <= 0f || size.width <= 0f) return@Canvas
-        val textWidth = layout.getLineRight(0) - layout.getLineLeft(0)
         val overflowing = textWidth - size.width > .5f
         val translation = offsetX()
         val fading = overflowing || translation != 0f
@@ -121,7 +135,7 @@ internal fun MusicPlayerMarqueeText(
         val bottom = layout.size.height * 1.5f
         val distance = musicMarqueeCycleDistance(textWidth, size.width, left, right)
         val offset =
-            (if (overflowing) musicMarqueeOffset(currentTimeMillis(), distance) else 0f) -
+            (if (overflowing && animate) musicMarqueeOffset(animationTime, distance) else 0f) -
                 translation
         val movingGlyphs = colorGlyphs?.let { glyphs ->
             Path().apply {
@@ -170,19 +184,6 @@ internal fun MusicPlayerMarqueeText(
 }
 
 @Composable
-internal fun rememberMetadataAnimationClock(): IntState {
-    val time = remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        var origin = 0L
-        while (true) withFrameNanos { now ->
-            if (origin == 0L) origin = now
-            time.intValue = ((now - origin) / 1_000_000L % Int.MAX_VALUE).toInt()
-        }
-    }
-    return time
-}
-
-@Composable
 internal fun MusicPlayerMetadata(
     title: String,
     artist: String,
@@ -190,8 +191,6 @@ internal fun MusicPlayerMetadata(
     artistActions: List<MusicMenuAction> = emptyList(),
     expanded: Float = 0f,
 ) {
-    val animationTime = rememberMetadataAnimationClock()
-    val currentTimeMillis = { animationTime.intValue }
     val base =
         LocalTextStyle.current.copy(
             fontFamily = MaterialTheme.typography.bodyLarge.fontFamily,
@@ -211,7 +210,6 @@ internal fun MusicPlayerMetadata(
                 fontWeight = FontWeight.SemiBold,
             ),
             1f,
-            currentTimeMillis,
         )
         MusicTextMenu(artistActions, Modifier.fillMaxWidth()) {
             MusicPlayerMarqueeText(
@@ -222,7 +220,6 @@ internal fun MusicPlayerMetadata(
                     fontWeight = FontWeight.Normal,
                 ),
                 .4f,
-                currentTimeMillis,
             )
         }
     }

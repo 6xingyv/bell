@@ -5,11 +5,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.Session
-import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.ui.composables.AmbientArtwork
 import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.composables.MusicOutputMenu
@@ -22,6 +26,7 @@ import com.mocharealm.bell.ui.nav.PlayerWindowCorners
 import com.mocharealm.bell.ui.nav.playerDrag
 import com.mocharealm.bell.ui.screen.library.LibraryMenuActions
 import com.mocharealm.bell.ui.screen.library.LibraryMenuState
+import com.mocharealm.bell.ui.screen.player.PlayerAudioUiState
 import com.mocharealm.bell.ui.screen.player.PlayerScreen
 import com.mocharealm.bell.ui.screen.player.PlayerScreenActions
 import com.mocharealm.bell.ui.screen.player.PlayerViewModel
@@ -33,7 +38,8 @@ import com.mocharealm.bell.ui.utils.BellStrings
 internal data class BellPlayerOverlayState(
     val current: Item?,
     val session: Session?,
-    val audio: AudioSnapshot,
+    val sessionRevision: Long,
+    val audio: PlayerAudioUiState,
     val artwork: MusicArtworkState,
     val menu: LibraryMenuState,
     val offlineOnly: Boolean,
@@ -60,6 +66,10 @@ internal fun BellPlayerOverlay(
 ) {
     val current = state.current ?: return
     if (!motion.visible) return
+    val fullyOpen by
+        remember(motion) {
+            derivedStateOf(structuralEqualityPolicy()) { motion.progress == 1f }
+        }
 
     val screenActions =
         PlayerScreenActions(
@@ -114,7 +124,15 @@ internal fun BellPlayerOverlay(
         )
 
     CompositionLocalProvider(LocalPlayerArtworkRole provides PlayerArtworkRole.Expanded) {
-        Box(Modifier.fillMaxSize().recordPlayerSurface(playerLayer) { motion.progress == 1f }) {
+        Box(
+            Modifier.fillMaxSize()
+                .recordPlayerSurface(
+                    playerLayer,
+                    recordWhenHidden = { motion.inProgress },
+                    drawOriginal = { fullyOpen },
+                )
+                .graphicsLayer()
+        ) {
             PlayerScreen(
                 dismiss = { motion.settle(false) },
                 viewModel = viewModel,
@@ -124,5 +142,11 @@ internal fun BellPlayerOverlay(
         }
     }
     MusicPlayerSurface(motion, miniContentLayer, playerLayer, windowCorners)
-    MusicPlayingArtworkOverlay(state.session, current.id, motion)
+    MusicPlayingArtworkOverlay(
+        state.session,
+        current.id,
+        state.sessionRevision,
+        state.offlineOnly,
+        motion,
+    )
 }

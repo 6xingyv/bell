@@ -18,7 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.copy
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.browse_music
 import com.mocharealm.bell.resources.clear
@@ -55,7 +58,14 @@ import com.mocharealm.bell.ui.composables.musicShape
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.screen.search.composables.MusicSearchRow
 import com.mocharealm.bell.ui.screen.search.composables.toMusicArtworkState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
+
+private val GenreTileColors = listOf(
+    Color(0xFFD72A6B), Color(0xFF4979D8), Color(0xFFA78A0B), Color(0xFF7041B5), Color(0xFFE45638),
+)
 
 @Composable
 internal fun SearchScreen(viewModel: SearchViewModel) {
@@ -78,6 +88,31 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
     val onSearchFocusChanged = LocalMusicSearchFocusChange.current
     LaunchedEffect(viewModel) { viewModel.accept(SearchIntent.RefreshHome) }
     val focused = LocalMusicSearchFocused.current
+    val genreRows = remember(screenState.genres, gridColumns) {
+        screenState.genres.chunked(gridColumns)
+    }
+    val genreArtwork = if (!focused && query.isBlank()) {
+        key(screenState.sessionRevision) {
+            val genres = screenState.genres
+            val albums = screenState.library.albums
+            val songs = screenState.library.songs
+            produceState<Map<String, Item>?>(null, genres, albums, songs) {
+                value = withContext(Dispatchers.Default) {
+                    val missing = genres.mapTo(hashSetOf()) { it.name.lowercase() }
+                    val matches = mutableMapOf<String, Item>()
+                    for (item in albums.asSequence() + songs.asSequence()) {
+                        ensureActive()
+                        if (missing.isEmpty()) break
+                        for (genre in item.genres) {
+                            val name = genre.lowercase()
+                            if (missing.remove(name)) matches[name] = item
+                        }
+                    }
+                    matches
+                }
+            }.value
+        }
+    } else null
     MusicPage(text_search, largeTitle = !focused && !tabletMode) {
         if (!nativeSearch && !tabletMode)
             item(key = "search-field") {
@@ -136,29 +171,15 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
             if (screenState.searchHistory.isEmpty())
                 item { EmptyMusic(text_recent_searches, text_search_history_empty) }
         } else if (query.isBlank()) {
-            items(screenState.genres.chunked(gridColumns)) { row ->
+            items(genreRows, key = { it.first().id }, contentType = { "genre-grid-row" }) { row ->
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     row.forEach { genre ->
-                        val colors =
-                            listOf(
-                                Color(0xFFD72A6B),
-                                Color(0xFF4979D8),
-                                Color(0xFFA78A0B),
-                                Color(0xFF7041B5),
-                                Color(0xFFE45638),
-                            )
-                        val color = colors[(genre.name.hashCode() and Int.MAX_VALUE) % colors.size]
-                        val art =
-                            screenState.library.albums.firstOrNull {
-                                it.genres.any { tag -> tag.equals(genre.name, true) }
-                            }
-                                ?: screenState.library.songs.firstOrNull {
-                                    it.genres.any { tag -> tag.equals(genre.name, true) }
-                                }
-                                ?: genre
+                        val color =
+                            GenreTileColors[(genre.name.hashCode() and Int.MAX_VALUE) % GenreTileColors.size]
+                        val art = genreArtwork?.let { it[genre.name.lowercase()] ?: genre }
                         Box(
                             Modifier.weight(1f)
                                 .aspectRatio(1.78f)
@@ -172,7 +193,7 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
                                 modifier = Modifier.fillMaxSize(),
                                 loadArtwork = loadArtwork,
                                 radius = 14.dp,
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                contentScale = ContentScale.Crop,
                             )
                             Box(
                                 Modifier.fillMaxSize()

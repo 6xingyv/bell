@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.ui.composables.ListeningAvatar
@@ -69,19 +70,6 @@ internal fun PlayerArtworkHeader(
     revealControls: () -> Unit,
 ) {
     val followsQueueScroll = panel == PlayerPanel.Queue && !tabletLandscape
-    val headerInfo =
-        if (followsQueueScroll)
-            queueList.layoutInfo.visibleItemsInfo.firstOrNull { it.key == QueueCurrentHeaderKey }
-        else null
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val headerOffset =
-        if (followsQueueScroll)
-            with(density) {
-                (headerInfo?.offset ?: if (queueList.layoutInfo.totalItemsCount == 0) 0 else -10000)
-                    .toDp()
-            }
-        else 0.dp
-
     Box(
         Modifier.fillMaxSize().drawWithContent {
             if (followsQueueScroll)
@@ -104,7 +92,14 @@ internal fun PlayerArtworkHeader(
             else drawContent()
         }
     ) {
-        Box(Modifier.fillMaxSize().offset(y = headerOffset)) {
+        val scrollOffset =
+            if (followsQueueScroll) Modifier.offset {
+                val layout = queueList.layoutInfo
+                val header = layout.visibleItemsInfo.firstOrNull { it.key == QueueCurrentHeaderKey }
+                val y = header?.offset ?: if (layout.totalItemsCount == 0) 0 else -10_000
+                IntOffset(0, y)
+            } else Modifier
+        Box(Modifier.fillMaxSize().then(scrollOffset)) {
             MusicArtwork(
                 state.artwork,
                 item,

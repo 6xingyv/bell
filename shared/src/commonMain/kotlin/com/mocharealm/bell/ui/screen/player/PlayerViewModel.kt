@@ -8,17 +8,13 @@ import com.mocharealm.bell.domain.model.PlaybackHistoryEntry
 import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.mvi.FeatureViewModel
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 
 data class PlayerState(
     val current: Item?,
     val queue: List<Item>,
     val queueIndex: Int,
-    val audio: AudioSnapshot,
+    val audio: PlayerAudioUiState,
     val lyrics: LyricDocument,
     val shuffle: Boolean,
     val repeat: Boolean,
@@ -140,14 +136,9 @@ class PlayerViewModel
 internal constructor(
     val state: StateFlow<PlayerState>,
     private val actions: PlayerActions,
+    val playback: StateFlow<AudioSnapshot>,
     private val syncPlayGroups: SyncPlayGroupViewModel? = null,
 ) : FeatureViewModel<PlayerIntent>() {
-
-    val playback: StateFlow<AudioSnapshot> =
-        state
-            .map { playerState -> playerState.audio }
-            .distinctUntilChanged()
-            .stateIn(scope, SharingStarted.Eagerly, state.value.audio)
 
     fun loadArtwork(item: Item, width: Int, offlineOnly: Boolean): String? =
         actions.loadArtwork(item, width, offlineOnly)

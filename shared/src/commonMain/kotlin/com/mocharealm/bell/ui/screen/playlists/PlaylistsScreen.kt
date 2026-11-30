@@ -20,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -35,8 +34,10 @@ import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.LocalMusicGridColumns
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicArtwork
+import com.mocharealm.bell.ui.composables.MusicArtworkPlaceholderIcon
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicText
+import com.mocharealm.bell.ui.composables.musicArtworkPlaceholderBackground
 import com.mocharealm.bell.ui.composables.musicShape
 import com.mocharealm.bell.ui.nav.Routes
 import com.mocharealm.bell.ui.nav.musicSharedArtwork
@@ -143,7 +144,7 @@ internal fun FavoriteSongsCover(
     sharedKey: String? = null,
     shadow: Dp = 0.dp,
 ) {
-    val background = if (LocalMusicDark.current) Color(0xFF29292B) else Color(0xFFEEEEEF)
+    val background = musicArtworkPlaceholderBackground(LocalMusicDark.current)
     val shape = musicShape(radius)
     BoxWithConstraints(
         modifier
@@ -153,6 +154,6 @@ internal fun FavoriteSongsCover(
             .background(background),
         contentAlignment = Alignment.Center,
     ) {
-        MusicIcon("star.fill", MusicAccent, maxWidth * .55f)
+        MusicArtworkPlaceholderIcon("star.fill", MusicAccent, minOf(maxWidth, maxHeight))
     }
 }

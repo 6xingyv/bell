@@ -39,7 +39,7 @@ internal fun MusicShelf(
         Modifier.fillMaxWidth(),
         state = list,
         flingBehavior = rememberSnapFlingBehavior(list, snapPosition = SnapPosition.Start),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(items, key = { it.id }) { item ->
