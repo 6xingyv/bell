@@ -30,9 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -239,8 +239,6 @@ internal fun PlayerScreen(
     val lyric = lyricPresentation.lyric
     val lyricsTypography = rememberMusicLyricsTypography(clientPreferences)
     val position = rememberPlaybackPosition(viewModel.playback)
-    val deviceVolume = rememberDeviceVolume()
-    var volume by remember { mutableFloatStateOf(deviceVolume.current) }
     var seek by remember(item.id) { mutableStateOf<Float?>(null) }
     val duration =
         (screenState.audio.durationMs.takeIf { it > 0 } ?: item.durationMs).coerceAtLeast(1)
@@ -250,6 +248,16 @@ internal fun PlayerScreen(
     var lyricsShareSource by remember(item.id) { mutableStateOf<Rect?>(null) }
     var lyricsExcerpt by remember(item.id) { mutableStateOf<LyricsExcerpt?>(null) }
     var lyricsShareVisible by remember(item.id) { mutableStateOf(false) }
+    val chromeVisible by
+        remember(motion) {
+            derivedStateOf { (motion?.progress ?: 1f) > .18f }
+        }
+    val deviceVolume =
+        rememberDeviceVolume(
+            interceptVolumeKeys =
+                chromeVisible && hidden < .999f && !lyricsShareVisible && !listeningSheet,
+            onVolumeKey = ::revealControls,
+        )
     fun openLyricsShare(excerpt: LyricsExcerpt, source: Rect?) {
         lyricsShareSource = source
         lyricsExcerpt = excerpt
@@ -621,11 +629,8 @@ internal fun PlayerScreen(
                                     seek = null
                                     revealControls()
                                 },
-                                volume = volume,
-                                onVolumeChange = {
-                                    volume = it
-                                    deviceVolume.set(it)
-                                },
+                                volume = deviceVolume.current,
+                                onVolumeChange = deviceVolume::set,
                                 dragModifier = dragModifier,
                                 textPreviousTrack = text_previous_track,
                                 textPlay = text_play,

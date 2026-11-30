@@ -82,9 +82,7 @@ actual fun MusicOutputMenu(
 ) {
     val context = LocalContext.current
     val router = remember(context) { MediaRouter2.getInstance(context) }
-    fun activeController() =
-        router.controllers.lastOrNull { !it.isReleased && it.id != router.systemController.id }
-            ?: router.systemController
+    fun activeController() = router.activeMusicController()
     val audio = remember(context) { context.getSystemService(AudioManager::class.java) }
     val permissions = remember {
         arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)

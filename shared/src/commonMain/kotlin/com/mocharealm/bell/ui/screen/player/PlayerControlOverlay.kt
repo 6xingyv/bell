@@ -133,6 +133,7 @@ internal fun PlayerControlOverlay(
                     Modifier.weight(1f),
                     color = Color.White.copy(alpha = .6f),
                     label = textVolume,
+                    animateValueChanges = true,
                 )
                 MusicIcon("volume", Color.White.copy(alpha = .45f), 20.dp)
             }

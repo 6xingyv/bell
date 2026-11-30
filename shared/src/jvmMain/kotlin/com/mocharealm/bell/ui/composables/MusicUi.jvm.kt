@@ -48,12 +48,17 @@ actual fun artworkPixels(data: ByteArray): IntArray {
 @Composable actual fun MusicSystemBars(lightContent: Boolean) {}
 
 @Composable
-actual fun rememberDeviceVolume(): DeviceVolume = remember {
+actual fun rememberDeviceVolume(
+    interceptVolumeKeys: Boolean,
+    onVolumeKey: () -> Unit,
+): DeviceVolume = remember {
     object : DeviceVolume {
-        override var current = .5f
+        private val volume = androidx.compose.runtime.mutableFloatStateOf(.5f)
+        override val current
+            get() = volume.floatValue
 
         override fun set(value: Float) {
-            current = value
+            volume.floatValue = value
         }
 
         override fun outputSettings() {

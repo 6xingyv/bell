@@ -5,6 +5,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -22,13 +23,16 @@ import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.R
 import com.mocharealm.bell.domain.playback.PlaybackServiceController
 import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
+import com.mocharealm.bell.ui.composables.AndroidVolumeKeyHost
 import com.mocharealm.bell.ui.composables.BellAppLocale
 import com.mocharealm.bell.ui.composables.BellButton
 import com.mocharealm.bell.ui.composables.BellPage
 import com.mocharealm.bell.ui.composables.BellTheme
 import org.koin.core.context.GlobalContext
 
-class MainActivity : ComponentActivity() {
+class MainActivity : ComponentActivity(), AndroidVolumeKeyHost {
+    override var playerVolumeKeyHandler: ((Int) -> Unit)? = null
+    private val capturedVolumeKeys = mutableSetOf<Int>()
     private var localNetworkGranted by mutableStateOf(false)
     private val permissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -39,9 +43,36 @@ class MainActivity : ComponentActivity() {
         }
 
     override fun onStop() {
+        capturedVolumeKeys.clear()
         if (localNetworkGranted)
             GlobalContext.getOrNull()?.get<PlaybackServiceController>()?.persistPlaybackNow()
         super.onStop()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val key = event.keyCode
+        if (
+            key == KeyEvent.KEYCODE_VOLUME_UP ||
+                key == KeyEvent.KEYCODE_VOLUME_DOWN ||
+                key == KeyEvent.KEYCODE_VOLUME_MUTE
+        ) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    val handler = playerVolumeKeyHandler
+                    if (event.repeatCount == 0) {
+                        if (handler == null) capturedVolumeKeys.remove(key)
+                        else capturedVolumeKeys.add(key)
+                    }
+                    if (key in capturedVolumeKeys) {
+                        if (key != KeyEvent.KEYCODE_VOLUME_MUTE || event.repeatCount == 0)
+                            handler?.invoke(key)
+                        return true
+                    }
+                }
+                KeyEvent.ACTION_UP -> if (capturedVolumeKeys.remove(key)) return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

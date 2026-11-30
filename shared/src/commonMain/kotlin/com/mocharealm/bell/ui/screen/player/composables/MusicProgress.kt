@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.player.composables
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.copy
@@ -16,8 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -56,9 +61,30 @@ fun MusicProgress(
     track: Color = Color.White.copy(alpha = .2f),
     label: String = stringResource(Res.string.playback_progress),
     indeterminate: Boolean = false,
+    animateValueChanges: Boolean = false,
 ) {
     val onChange by rememberUpdatedState(change)
     val onFinished by rememberUpdatedState(finished)
+    val animatedValue =
+        if (animateValueChanges) remember { Animatable(value.coerceIn(0f, 1f)) } else null
+    var touchValue by remember { mutableStateOf<Float?>(null) }
+    var touching by remember { mutableStateOf(false) }
+    var completedGestures by remember { mutableIntStateOf(0) }
+    if (animatedValue != null) {
+        val target = value.coerceIn(0f, 1f).takeUnless { touching }
+        val gesture = completedGestures
+        LaunchedEffect(target, gesture) {
+            if (target == null) return@LaunchedEffect
+            // Resume from the released position, even if a system update arrived mid-drag.
+            touchValue?.let {
+                animatedValue.snapTo(it)
+                if (touching || completedGestures != gesture) return@LaunchedEffect
+                touchValue = null
+            }
+            if (animatedValue.value != target)
+                animatedValue.animateTo(target, tween(150, easing = LinearOutSlowInEasing))
+        }
+    }
     val sweep =
         if (indeterminate) {
             val transition = rememberInfiniteTransition(label = "buffering progress")
@@ -85,20 +111,33 @@ fun MusicProgress(
                     true
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(animateValueChanges) {
                 awaitEachGesture {
                     val first = awaitFirstDown(requireUnconsumed = true)
                     first.consume()
-                    onChange((first.position.x / size.width).coerceIn(0f, 1f))
-                    var pressed = true
-                    while (pressed) {
-                        val event = awaitPointerEvent()
-                        val pointer = event.changes.firstOrNull { it.id == first.id } ?: break
-                        pointer.consume()
-                        onChange((pointer.position.x / size.width).coerceIn(0f, 1f))
-                        pressed = pointer.pressed
+                    fun update(x: Float) {
+                        val fraction = (x / size.width).coerceIn(0f, 1f)
+                        if (animateValueChanges) touchValue = fraction
+                        onChange(fraction)
                     }
-                    onFinished()
+                    if (animateValueChanges) touching = true
+                    try {
+                        update(first.position.x)
+                        var pressed = true
+                        while (pressed) {
+                            val event = awaitPointerEvent()
+                            val pointer = event.changes.firstOrNull { it.id == first.id } ?: break
+                            pointer.consume()
+                            update(pointer.position.x)
+                            pressed = pointer.pressed
+                        }
+                        onFinished()
+                    } finally {
+                        if (animateValueChanges) {
+                            touching = false
+                            completedGestures++
+                        }
+                    }
                 }
             }
     ) {
@@ -110,13 +149,18 @@ fun MusicProgress(
         val outline =
             Path().apply { addRoundRect(RoundRect(0f, y, size.width, y + h, CornerRadius(h / 2))) }
         clipPath(outline) {
+            val displayedValue = touchValue ?: animatedValue?.value ?: value
             if (indeterminate)
                 drawWithMusicPlus(plusPaint) {
                     drawRect(color, Offset(size.width * sweep.value, y), Size(size.width * .35f, h))
                 }
-            else if (value > 0)
+            else if (displayedValue > 0)
                 drawWithMusicPlus(plusPaint) {
-                    drawRect(color, Offset(0f, y), Size(size.width * value.coerceIn(0f, 1f), h))
+                    drawRect(
+                        color,
+                        Offset(0f, y),
+                        Size(size.width * displayedValue.coerceIn(0f, 1f), h),
+                    )
                 }
         }
     }

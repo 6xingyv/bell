@@ -103,7 +103,11 @@ interface DeviceVolume {
 
 @Composable expect fun rememberMusicSharer(): (String) -> Unit
 
-@Composable expect fun rememberDeviceVolume(): DeviceVolume
+@Composable
+expect fun rememberDeviceVolume(
+    interceptVolumeKeys: Boolean,
+    onVolumeKey: () -> Unit,
+): DeviceVolume
 
 @Composable expect fun MusicSystemBars(lightContent: Boolean)
 

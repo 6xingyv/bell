@@ -3,8 +3,6 @@ package com.mocharealm.bell.ui.composables
 
 import android.app.Activity
 import android.content.Intent
-import android.media.AudioManager
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -46,7 +44,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.kyant.capsule.ContinuousRoundedRectangle
@@ -110,37 +107,6 @@ actual fun MusicSystemBars(lightContent: Boolean) {
             WindowCompat.getInsetsController(it.window, it.window.decorView).apply {
                 isAppearanceLightStatusBars = !lightContent
                 isAppearanceLightNavigationBars = !lightContent
-            }
-        }
-    }
-}
-
-@Composable
-actual fun rememberDeviceVolume(): DeviceVolume {
-    val context = LocalContext.current
-    return remember(context) {
-        object : DeviceVolume {
-            val audio = context.getSystemService(AudioManager::class.java)
-            override val current
-                get() =
-                    audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() /
-                        audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-
-            override fun set(value: Float) {
-                audio.setStreamVolume(
-                    AudioManager.STREAM_MUSIC,
-                    (value * audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
-                        .toInt()
-                        .coerceAtLeast(0),
-                    0,
-                )
-            }
-
-            override fun outputSettings() {
-                context.startActivity(
-                    Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
             }
         }
     }
