@@ -94,6 +94,7 @@ internal fun musicSymbolCodePoint(name: String): Int? =
         "dot.radiowaves.left.and.right" -> 0x100319
         "ellipsis" -> 0x100360
         "forward.fill" -> 0x10028C
+        "gear" -> 0x10035F
         "hand.thumbsdown" -> 0x100281
         "house.fill" -> 0x10039F
         "info" -> 0x100173

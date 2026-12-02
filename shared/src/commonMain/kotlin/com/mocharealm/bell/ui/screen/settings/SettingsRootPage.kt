@@ -81,7 +81,7 @@ internal fun SettingsRoot(
                 SettingsGroup(groupColor) {
                     SettingsNavigationRow(
                         general,
-                        "gearshape.fill",
+                        "gear",
                         Color(0xFF8E8E93),
                         foreground,
                         secondary,
