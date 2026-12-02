@@ -214,16 +214,9 @@ internal fun SettingsNavigationRow(
             else {
                 {
                     if (hasTile) {
-                        Box(
-                            Modifier.size(30.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(tileColor),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            MusicIcon(symbol, Color.White, 17.dp)
-                        }
+                        SettingsIconTile(symbol, tileColor, 17.dp)
                     } else {
-                        MusicIcon(symbol, foreground, 21.dp)
+                        SettingsIconGlyph(symbol, foreground, 21.dp)
                     }
                 }
             },
@@ -389,12 +382,7 @@ internal fun SettingsAboutRow(
     SettingsListRow(
         title = title,
         leading = {
-            Box(
-                Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(tileColor),
-                contentAlignment = Alignment.Center,
-            ) {
-                MusicIcon(symbol, Color.White, 16.dp)
-            }
+            SettingsIconTile(symbol, tileColor, 16.dp)
         },
         onClick = onClick,
         showTopSeparator = showTopSeparator,

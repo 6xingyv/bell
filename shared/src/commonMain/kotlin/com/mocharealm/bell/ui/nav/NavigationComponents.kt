@@ -3,6 +3,7 @@ package com.mocharealm.bell.ui.nav
 
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.ui.composables.MusicHeader
@@ -23,6 +24,8 @@ internal expect fun MusicNavigationHost(
     sidebar: BellSidebar,
     content: @Composable (String) -> Unit,
 )
+
+internal expect fun groupedMusicPageBackground(dark: Boolean): Color
 
 @Composable
 expect fun MusicPage(

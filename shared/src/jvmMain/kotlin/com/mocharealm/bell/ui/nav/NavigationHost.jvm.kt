@@ -172,6 +172,9 @@ internal actual fun MusicNavigationHost(
     }
 }
 
+internal actual fun groupedMusicPageBackground(dark: Boolean): Color =
+    if (dark) Color.Black else Color(0xFFF2F2F7)
+
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 actual fun MusicPage(
@@ -198,7 +201,7 @@ actual fun MusicPage(
             Modifier.fillMaxSize()
                 .background(
                     if (LocalMusicGroupedPage.current) {
-                        if (LocalMusicDark.current) Color.Black else Color(0xFFF2F2F7)
+                        groupedMusicPageBackground(LocalMusicDark.current)
                     } else {
                         Color.Transparent
                     }

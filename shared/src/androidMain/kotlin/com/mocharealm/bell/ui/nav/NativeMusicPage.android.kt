@@ -56,6 +56,9 @@ import io.github.neoruaa.glasmio.scaffold.GlasmioPullToRefreshBox
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderCollapseState
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdgeState
 
+internal actual fun groupedMusicPageBackground(dark: Boolean): Color =
+    defaultGlassColors(dark, MusicAccent).groupedBackground
+
 @Composable
 actual fun MusicPage(
     title: String,
@@ -111,8 +114,7 @@ actual fun MusicPage(
             contentPadding = padding,
             backdrop = pageBackdrop,
             backgroundColor =
-                if (groupedPage)
-                    defaultGlassColors(LocalMusicDark.current, MusicAccent).groupedBackground
+                if (groupedPage) groupedMusicPageBackground(LocalMusicDark.current)
                 else if (LocalMusicDark.current) Color.Transparent else Color.White,
             topBarBlurProgress = edgeProgress,
             background = pageBackground,
@@ -185,15 +187,18 @@ actual fun MusicAlphabetIndex(sections: List<Pair<String, Int>>) {
                     var lastSection = -1
                     fun jump(y: Float) {
                         if (sections.isEmpty() || size.height == 0) return
-                        val index = (y / size.height * sections.size).toInt().coerceIn(sections.indices)
+                        val index =
+                            (y / size.height * sections.size).toInt().coerceIn(sections.indices)
                         if (index == lastSection) return
                         lastSection = index
                         list.requestScrollToItem(sections[index].second)
                     }
-                    detectDragGestures(onDragStart = { position ->
-                        lastSection = -1
-                        jump(position.y)
-                    }) { change, _ ->
+                    detectDragGestures(
+                        onDragStart = { position ->
+                            lastSection = -1
+                            jump(position.y)
+                        }
+                    ) { change, _ ->
                         change.consume()
                         jump(change.position.y)
                     }
