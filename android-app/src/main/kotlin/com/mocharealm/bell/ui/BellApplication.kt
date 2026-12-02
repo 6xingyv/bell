@@ -13,7 +13,7 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.network.ktor3.KtorNetworkFetcherFactory
-import com.mocharealm.bell.data.network.JellyfinApi
+import com.mocharealm.bell.data.network.mediabrowser.MediaBrowserApi
 import com.mocharealm.bell.data.network.repositories
 import com.mocharealm.bell.data.platform.AndroidAudio
 import com.mocharealm.bell.data.platform.AndroidDiagnosticReporter
@@ -37,7 +37,7 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
         val diagnostics = AndroidDiagnosticReporter(this)
         diagnostics.initialize()
         val api =
-            JellyfinApi(
+            MediaBrowserApi(
                 client,
                 deviceName = { com.mocharealm.bell.data.platform.androidDeviceName(this) },
                 supportsVolumeControl = true,

@@ -25,10 +25,19 @@ data class Session(
     val addresses: List<String> = listOf(server),
     val addressAssist: Boolean = false,
     val storageServer: String = server,
+    val protocol: ServerProtocol = ServerProtocol.Jellyfin,
 ) {
     fun sameServer(other: Session): Boolean =
         if (serverId.isNotBlank() && other.serverId.isNotBlank()) serverId == other.serverId
         else addresses.any { it in other.addresses } || server == other.server
+}
+
+@Serializable
+enum class ServerProtocol {
+    Jellyfin,
+    Emby,
+    Subsonic,
+    Plex,
 }
 
 @Serializable

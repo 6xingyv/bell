@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import com.mocharealm.bell.data.network.JellyfinApi
+import com.mocharealm.bell.data.network.mediabrowser.MediaBrowserApi
 import com.mocharealm.bell.data.network.repositories
 import com.mocharealm.bell.data.platform.DesktopAudio
 import com.mocharealm.bell.data.platform.DesktopDiagnosticReporter
@@ -47,7 +47,7 @@ fun main() {
             client,
             diagnostics = diagnostics,
         )
-    val api = JellyfinApi(client)
+    val api = MediaBrowserApi(client)
     val media =
         FileMediaLibrary(
             java.io.File(root, "media"),

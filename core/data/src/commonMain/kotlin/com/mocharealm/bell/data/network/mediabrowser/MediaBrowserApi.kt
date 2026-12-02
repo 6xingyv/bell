@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
-package com.mocharealm.bell.data.network
+package com.mocharealm.bell.data.network.mediabrowser
 
+import com.mocharealm.bell.data.network.OfflineMediaSource
+import com.mocharealm.bell.data.network.decodeRemotePlayback
+import com.mocharealm.bell.data.network.readMusicArtwork
+import com.mocharealm.bell.data.network.toRemoteTicks
+import com.mocharealm.bell.data.network.wireJson
 import com.mocharealm.bell.domain.model.AccountDevice
 import com.mocharealm.bell.domain.model.ArtworkImageType
 import com.mocharealm.bell.domain.model.AudioQuality
@@ -13,6 +18,7 @@ import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.MusicErrorKind
 import com.mocharealm.bell.domain.model.PlaylistInfo
 import com.mocharealm.bell.domain.model.SearchHints
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.SyncPlayAction
 import com.mocharealm.bell.domain.model.SyncPlayCommandEvent
@@ -43,12 +49,8 @@ import com.mocharealm.bell.domain.repository.SearchRepository
 import com.mocharealm.bell.domain.repository.SyncPlayRepository
 import com.mocharealm.bell.domain.repository.UserDataRepository
 import io.ktor.client.HttpClient
-import io.ktor.client.HttpClientConfig
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
-import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
@@ -66,7 +68,6 @@ import io.ktor.http.Url
 import io.ktor.http.appendPathSegments
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLParameter
-import io.ktor.serialization.kotlinx.json.json
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlin.io.encoding.Base64
@@ -74,7 +75,6 @@ import kotlin.time.Instant
 import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -89,27 +89,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
-val wireJson = Json {
-    ignoreUnknownKeys = true
-    explicitNulls = false
-    coerceInputValues = true
-}
-
-fun configureClient(config: HttpClientConfig<*>) =
-    with(config) {
-        expectSuccess = true
-        install(ContentNegotiation) { json(wireJson) }
-        install(WebSockets)
-        install(HttpTimeout) {
-            requestTimeoutMillis = 30_000
-            connectTimeoutMillis = 10_000
-        }
-    }
-
-class JellyfinApi(
+open class MediaBrowserApi(
     val client: HttpClient,
     private val deviceName: () -> String = { "Bell" },
     private val supportsVolumeControl: Boolean = false,
+    private val dialect: MediaBrowserDialect = AutoMediaBrowserDialect,
 ) :
     AccountRepository,
     CatalogRepository,
@@ -134,12 +118,17 @@ class JellyfinApi(
         }
 
     override suspend fun users(s: Session): List<com.mocharealm.bell.domain.model.User> =
-        client.get("${s.server}/Users") { authenticate(s) }.body()
+        if (supports(s, MediaBrowserFeature.SyncPlay))
+            client.get("${s.server}/Users") { authenticate(s) }.body()
+        else emptyList()
 
     override suspend fun groups(s: Session): List<com.mocharealm.bell.domain.model.ListeningGroup> =
-        client.get("${s.server}/SyncPlay/List") { authenticate(s) }.body()
+        if (supports(s, MediaBrowserFeature.SyncPlay))
+            client.get("${s.server}/SyncPlay/List") { authenticate(s) }.body()
+        else emptyList()
 
     override suspend fun serverTime(s: Session): SyncPlayServerTime? {
+        if (!supports(s, MediaBrowserFeature.SyncPlay)) return null
         val response: JsonObject = client.get("${s.server}/GetUtcTime") { authenticate(s) }.body()
         fun epoch(name: String) =
             response[name]?.jsonPrimitive?.contentOrNull?.let { value ->
@@ -159,6 +148,7 @@ class JellyfinApi(
             .orEmpty()
 
     override suspend fun request(s: Session, request: SyncPlayRequest): SyncPlayResponse {
+        if (!supports(s, MediaBrowserFeature.SyncPlay)) return SyncPlayResponse()
         val response =
             client.post("${s.server}/SyncPlay/${request.action.wireName()}") {
                 authenticate(s)
@@ -179,6 +169,7 @@ class JellyfinApi(
     }
 
     override fun events(s: Session) = flow {
+        if (!supports(s, MediaBrowserFeature.SyncPlay)) return@flow
         val url =
             URLBuilder(s.server)
                 .apply {
@@ -553,8 +544,19 @@ class JellyfinApi(
 
     override suspend fun load(url: String) = readMusicArtwork(url, client)
 
-    private fun auth(deviceId: String, token: String? = null) =
-        "MediaBrowser Client=\"Bell\", Device=\"${deviceName().encodeURLParameter()}\", DeviceId=\"$deviceId\", Version=\"0.1.0\"" +
+    private fun auth(
+        deviceId: String,
+        token: String? = null,
+        protocol: ServerProtocol = dialect.protocol,
+        userId: String? = null,
+    ): String =
+        "${when (protocol) {
+            ServerProtocol.Emby -> EmbyDialect.authorizationScheme
+            ServerProtocol.Jellyfin -> JellyfinDialect.authorizationScheme
+            else -> error("${protocol} requires its own network adapter")
+        }}" +
+            (userId?.let { " UserId=\"$it\"," } ?: "") +
+            " Client=\"Bell\", Device=\"${deviceName().encodeURLParameter()}\", DeviceId=\"$deviceId\", Version=\"0.1.0\"" +
             (token?.let { ", Token=\"$it\"" } ?: "")
 
     fun normalizeServer(value: String): String {
@@ -581,10 +583,14 @@ class JellyfinApi(
         deviceId: String,
     ): Session {
         val base = normalizeServer(server)
+        val selectedDialect = discoverDialect(base)
         val result =
             client
                 .post("$base/Users/AuthenticateByName") {
-                    header(HttpHeaders.Authorization, auth(deviceId))
+                    header(
+                        HttpHeaders.Authorization,
+                        auth(deviceId, protocol = selectedDialect.protocol),
+                    )
                     contentType(ContentType.Application.Json)
                     setBody(
                         buildJsonObject {
@@ -594,19 +600,43 @@ class JellyfinApi(
                     )
                 }
                 .body<Authentication>()
-        return Session(base, result.token, result.user, deviceId, serverId = result.serverId)
+        return Session(
+            base,
+            result.token,
+            result.user,
+            deviceId,
+            serverId = result.serverId,
+            protocol = selectedDialect.protocol,
+        )
     }
 
-    override suspend fun authorizeQuickConnect(session: Session, code: String): Boolean =
-        client
+    private suspend fun discoverDialect(server: String): MediaBrowserDialect {
+        if (dialect !is AutoMediaBrowserDialect) return dialect
+        return try {
+            val info = client.get("$server/System/Info/Public").body<JsonObject>()
+            val product = info["ProductName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (product.contains("emby", ignoreCase = true)) EmbyDialect else JellyfinDialect
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            JellyfinDialect
+        }
+    }
+
+    override suspend fun authorizeQuickConnect(session: Session, code: String): Boolean {
+        requireFeature(session, MediaBrowserFeature.QuickConnect)
+        return client
             .post("${session.server}/QuickConnect/Authorize") {
                 authenticate(session)
                 parameter("code", code)
             }
             .body()
+    }
 
-    override suspend fun quickConnectEnabled(session: Session): Boolean =
-        client.get("${session.server}/QuickConnect/Enabled").body()
+    override suspend fun quickConnectEnabled(session: Session): Boolean {
+        requireFeature(session, MediaBrowserFeature.QuickConnect)
+        return client.get("${session.server}/QuickConnect/Enabled") { authenticate(session) }.body()
+    }
 
     @Serializable
     private data class Devices(@SerialName("Items") val items: List<AccountDevice> = emptyList())
@@ -675,8 +705,26 @@ class JellyfinApi(
     }
 
     private fun HttpRequestBuilder.authenticate(s: Session) {
-        header(HttpHeaders.Authorization, auth(s.deviceId, s.token))
+        if (s.protocol == ServerProtocol.Emby) {
+            header(
+                HttpHeaders.Authorization,
+                auth(s.deviceId, protocol = s.protocol, userId = s.user.id),
+            )
+            header("X-Emby-Token", s.token)
+        } else header(HttpHeaders.Authorization, auth(s.deviceId, s.token, s.protocol, s.user.id))
     }
+
+    private fun requireFeature(session: Session, feature: MediaBrowserFeature) {
+        musicRequire(supports(session, feature), MusicErrorKind.InvalidArgument)
+    }
+
+    private fun supports(session: Session, feature: MediaBrowserFeature) =
+        when (session.protocol) {
+            ServerProtocol.Jellyfin -> JellyfinDialect.supports(feature)
+            ServerProtocol.Emby -> EmbyDialect.supports(feature)
+            ServerProtocol.Subsonic,
+            ServerProtocol.Plex -> false
+        }
 
     override suspend fun items(
         s: Session,
@@ -1137,7 +1185,7 @@ class JellyfinApi(
     }
 }
 
-fun JellyfinApi.repositories() =
+internal fun MediaBrowserApi.asRepositories() =
     BellRepositories(
         account = this,
         catalog = this,
