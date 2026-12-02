@@ -21,6 +21,7 @@ import com.mocharealm.bell.resources.pin_playlist
 import com.mocharealm.bell.resources.pin_song
 import com.mocharealm.bell.resources.remove_download
 import com.mocharealm.bell.resources.share
+import com.mocharealm.bell.resources.share_artist
 import com.mocharealm.bell.resources.share_lyrics
 import com.mocharealm.bell.resources.show_credits
 import com.mocharealm.bell.resources.suggest_less
@@ -57,6 +58,7 @@ fun rememberMenuStrings(): BellStrings =
             Res.string.pin_playlist to stringResource(Res.string.pin_playlist),
             Res.string.pin_song to stringResource(Res.string.pin_song),
             Res.string.share to stringResource(Res.string.share),
+            Res.string.share_artist to stringResource(Res.string.share_artist),
             Res.string.share_lyrics to stringResource(Res.string.share_lyrics),
             Res.string.show_credits to stringResource(Res.string.show_credits),
             Res.string.suggest_less to stringResource(Res.string.suggest_less),

@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -43,7 +44,6 @@ import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.account
 import com.mocharealm.bell.resources.create_playlist
-import com.mocharealm.bell.resources.create_station
 import com.mocharealm.bell.resources.done_editing
 import com.mocharealm.bell.resources.edit_pins
 import com.mocharealm.bell.resources.edit_sections
@@ -56,10 +56,8 @@ import com.mocharealm.bell.resources.play_all
 import com.mocharealm.bell.resources.settings
 import com.mocharealm.bell.resources.settings_reset
 import com.mocharealm.bell.resources.share
-import com.mocharealm.bell.resources.share_artist
 import com.mocharealm.bell.resources.shuffle
 import com.mocharealm.bell.resources.sort
-import com.mocharealm.bell.resources.suggest_less
 import com.mocharealm.bell.ui.composables.AmbientArtwork
 import com.mocharealm.bell.ui.composables.BellBackHandler
 import com.mocharealm.bell.ui.composables.ListeningGroupsSheet
@@ -74,6 +72,8 @@ import com.mocharealm.bell.ui.composables.MusicMenuSource
 import com.mocharealm.bell.ui.composables.MusicQueueNotice
 import com.mocharealm.bell.ui.composables.MusicSystemBars
 import com.mocharealm.bell.ui.composables.MusicText
+import com.mocharealm.bell.ui.composables.artistDetailMenu
+import com.mocharealm.bell.ui.composables.collectionMenu
 import com.mocharealm.bell.ui.composables.musicShape
 import com.mocharealm.bell.ui.composables.rememberMusicSharer
 import com.mocharealm.bell.ui.composables.songMenu
@@ -111,6 +111,8 @@ import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.player.composables.MusicMiniPlayer
 import com.mocharealm.bell.ui.screen.player.composables.recordMiniPlayerContent
 import com.mocharealm.bell.ui.screen.player.composables.recordPlayerSurface
+import com.mocharealm.bell.ui.screen.search.SearchIntent
+import com.mocharealm.bell.ui.screen.search.composables.LocalSearchResultMenu
 import com.mocharealm.bell.ui.utils.DownloadedLibrary
 import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import com.mocharealm.bell.ui.utils.displayText
@@ -195,7 +197,6 @@ internal fun BellAppContent(
         BellAppHeaderStrings(
             account = stringResource(Res.string.account),
             createPlaylist = stringResource(Res.string.create_playlist),
-            createStation = stringResource(Res.string.create_station),
             editPins = stringResource(Res.string.edit_pins),
             editSections = stringResource(Res.string.edit_sections),
             doneEditing = stringResource(Res.string.done_editing),
@@ -207,10 +208,8 @@ internal fun BellAppContent(
             resetLyricsStyle = stringResource(Res.string.settings_reset),
             settings = stringResource(Res.string.settings),
             share = stringResource(Res.string.share),
-            shareArtist = stringResource(Res.string.share_artist),
             shuffle = stringResource(Res.string.shuffle),
             sort = stringResource(Res.string.sort),
-            suggestLess = stringResource(Res.string.suggest_less),
         )
 
     val clientPreferences = preferences
@@ -390,6 +389,20 @@ internal fun BellAppContent(
         albumViewModel.accept(AlbumIntent.Close)
     }
     val share = rememberMusicSharer()
+    val searchMenuState =
+        remember(session, libraryPreferences, catalogState, downloadState) {
+            catalogState.libraryMenuState(session, libraryPreferences, catalogState, downloadState)
+        }
+    val searchMenuActions =
+        remember(appFeatures.libraryMenuActions, searchViewModel) {
+            appFeatures.libraryMenuActions.copy(
+                favorite = { searchViewModel.accept(SearchIntent.Favorite(it)) }
+            )
+        }
+    val albumTracksById =
+        remember(catalogState.songs) {
+            lazy { catalogState.songs.groupBy { it.albumId } }
+        }
     val miniOfflineOnly = LocalMusicOffline.current && playerFeatureState.remote == null
     MusicSystemBars(
         playerMotion.pastMidpoint ||
@@ -407,6 +420,52 @@ internal fun BellAppContent(
                     LocalMusicPlayerBackdropHost provides playerBackdrop,
                     LocalArtworkNavigation provides artworkNavigation,
                     LocalPlayerMotion provides playerMotion,
+                    LocalSearchResultMenu provides
+                        { item ->
+                            when (item.type) {
+                                "Audio" ->
+                                    songMenu(
+                                        menuStrings,
+                                        searchMenuState,
+                                        searchMenuActions,
+                                        item,
+                                        share,
+                                    )
+                                "MusicAlbum" -> {
+                                    val cached = albumTracksById.value[item.id].orEmpty()
+                                    val tracks by
+                                        produceState(cached, session, item.id, cached) {
+                                            value = cached.ifEmpty {
+                                                searchViewModel.loadAlbumTracks(item.id)
+                                            }
+                                        }
+                                    collectionMenu(
+                                        menuStrings,
+                                        searchMenuState,
+                                        searchMenuActions,
+                                        item,
+                                        remember(tracks) {
+                                            tracks.sortedWith(
+                                                compareBy<Item> {
+                                                        (it.discNumber ?: 1).coerceAtLeast(1)
+                                                    }
+                                                    .thenBy { it.number ?: Int.MAX_VALUE }
+                                            )
+                                        },
+                                        share,
+                                    )
+                                }
+                                "MusicArtist" ->
+                                    artistDetailMenu(
+                                        menuStrings,
+                                        searchMenuState,
+                                        searchMenuActions,
+                                        item,
+                                        share,
+                                    )
+                                else -> emptyList()
+                            }
+                        },
                 ) {
                     MusicMenuSource {
                         BoxWithConstraints(

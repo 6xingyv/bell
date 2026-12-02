@@ -17,6 +17,7 @@ import com.mocharealm.bell.resources.sort
 import com.mocharealm.bell.ui.composables.MusicHeader
 import com.mocharealm.bell.ui.composables.MusicHeaderAction
 import com.mocharealm.bell.ui.composables.MusicMenuAction
+import com.mocharealm.bell.ui.composables.artistDetailMenu
 import com.mocharealm.bell.ui.composables.collectionMenu
 import com.mocharealm.bell.ui.composables.songMenu
 import com.mocharealm.bell.ui.nav.RouteKey
@@ -58,7 +59,6 @@ internal data class BellAppHeaderContext(
 internal data class BellAppHeaderStrings(
     val account: String,
     val createPlaylist: String,
-    val createStation: String,
     val editPins: String,
     val editSections: String,
     val doneEditing: String,
@@ -70,10 +70,8 @@ internal data class BellAppHeaderStrings(
     val resetLyricsStyle: String,
     val settings: String,
     val share: String,
-    val shareArtist: String,
     val shuffle: String,
     val sort: String,
-    val suggestLess: String,
 )
 
 internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHeader {
@@ -98,7 +96,6 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
     val artistsViewModel = appFeatures.artists
     val text_account = strings.account
     val text_create_playlist = strings.createPlaylist
-    val text_create_station = strings.createStation
     val editPins = strings.editPins
     val editSections = strings.editSections
     val doneEditing = strings.doneEditing
@@ -110,10 +107,8 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
     val text_reset = strings.resetLyricsStyle
     val text_settings = strings.settings
     val text_share = strings.share
-    val text_share_artist = strings.shareArtist
     val text_shuffle = strings.shuffle
     val text_sort = strings.sort
-    val text_suggest_less = strings.suggestLess
     val routeDetailState = detailOwners[RouteKey(key)]?.state?.value ?: AlbumDetailContentState()
     val offline = Routes.isDownloaded(key) || routeDetailState.offline
     val snapshot =
@@ -142,8 +137,7 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
                 latest = catalogState.latest,
             )
     val snapshotPreferences =
-        if (offline) context.downloadedLibrary.preferences
-        else libraryPreferences
+        if (offline) context.downloadedLibrary.preferences else libraryPreferences
     val credit = creditsSnapshots[RouteKey(key)]?.item.takeIf { key.startsWith("credits:") }
     val album =
         (snapshot.album ?: artistSnapshot.artist ?: routeDetailState.album).takeIf {
@@ -266,25 +260,17 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
                         "ellipsis",
                         text_more,
                         menu =
-                            listOf(
-                                MusicMenuAction(
-                                    text_create_station,
-                                    "radio",
-                                ) {
-                                    appFeatures.libraryMenuActions.station(album)
-                                },
-                                MusicMenuAction(
-                                    text_share_artist,
-                                    "share",
-                                ) {
-                                    share("${session?.server}/web/#/details?id=${album.id}")
-                                },
-                                MusicMenuAction(
-                                    text_suggest_less,
-                                    "dislike",
-                                ) {
-                                    appFeatures.libraryMenuActions.suggestLess(album)
-                                },
+                            artistDetailMenu(
+                                menuStrings,
+                                catalogState.libraryMenuState(
+                                    session,
+                                    snapshotPreferences,
+                                    catalogState,
+                                    downloadState,
+                                ),
+                                appFeatures.libraryMenuActions,
+                                album,
+                                share,
                             ),
                     ),
                 )

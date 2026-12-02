@@ -77,6 +77,9 @@ internal fun rememberBellAppSearchFeature(
             reportError = library::reportError,
             refreshHome = { library.requestReload(force = false) },
             loadArtwork = loadArtwork,
+            loadAlbumTracks = { session, albumId ->
+                repositories.catalog.items(session, "Audio", parent = albumId)
+            },
         )
     }
     return rememberFeatureViewModel(sessions) {

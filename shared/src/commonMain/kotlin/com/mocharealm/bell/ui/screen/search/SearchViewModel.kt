@@ -62,6 +62,7 @@ internal data class SearchActions(
     val reportError: (Exception) -> Unit,
     val refreshHome: () -> Unit,
     val loadArtwork: (Item, Int, Boolean) -> String?,
+    val loadAlbumTracks: suspend (Session, String) -> List<Item> = { _, _ -> emptyList() },
 )
 
 class SearchViewModel
@@ -124,6 +125,18 @@ internal constructor(
 
     fun loadArtwork(item: Item, width: Int, offlineOnly: Boolean) =
         actions.loadArtwork(item, width, offlineOnly)
+
+    internal suspend fun loadAlbumTracks(albumId: String): List<Item> {
+        val activeSession = session.value ?: return emptyList()
+        return try {
+            actions.loadAlbumTracks(activeSession, albumId).takeIf { session.value == activeSession }
+                .orEmpty()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
 
     fun setSearchScope(value: SearchScope) {
         mutable.value = mutable.value.copy(searchScope = value)

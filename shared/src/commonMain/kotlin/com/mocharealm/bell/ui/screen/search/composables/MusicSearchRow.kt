@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,6 +41,11 @@ import com.mocharealm.bell.ui.composables.MusicMenuStyle
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.nav.rememberArtworkLink
 import org.jetbrains.compose.resources.stringResource
+
+internal val LocalSearchResultMenu =
+    staticCompositionLocalOf<@Composable (Item) -> List<MusicMenuAction>> {
+        { emptyList() }
+    }
 
 @Composable
 internal fun MusicSearchRow(
@@ -95,29 +101,24 @@ internal fun MusicSearchRow(
         }
         if (item.type == "Audio") MusicDownloadMarker(item, downloaded, Color.Gray)
         MusicMenu(
-            buildList {
-                add(
-                    MusicMenuAction(text_open, "play") {
-                        onOpen()
+            modifier = Modifier.size(40.dp),
+            style = MusicMenuStyle.Plain,
+            expandedActions = {
+                LocalSearchResultMenu.current(item).ifEmpty {
+                    buildList {
+                        add(MusicMenuAction(text_open, "play", action = onOpen))
+                        add(
+                            MusicMenuAction(
+                                if (item.userData.favorite) text_unfavorite else text_favorites,
+                                if (item.userData.favorite) "star.fill" else "star",
+                                action = onFavorite,
+                            )
+                        )
+                        if (item.type == "Audio")
+                            add(MusicMenuAction(text_add_to_queue, "queue", action = onEnqueue))
                     }
-                )
-                add(
-                    MusicMenuAction(
-                        if (item.userData.favorite) text_unfavorite else text_favorites,
-                        if (item.userData.favorite) "star.fill" else "star",
-                    ) {
-                        onFavorite()
-                    }
-                )
-                if (item.type == "Audio")
-                    add(
-                        MusicMenuAction(text_add_to_queue, "queue") {
-                            onEnqueue()
-                        }
-                    )
+                }
             },
-            Modifier.size(40.dp),
-            MusicMenuStyle.Plain,
         )
     }
     Box(

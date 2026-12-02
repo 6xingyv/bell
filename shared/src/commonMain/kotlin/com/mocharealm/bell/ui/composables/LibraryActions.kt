@@ -53,6 +53,7 @@ import com.mocharealm.bell.resources.remove_download
 import com.mocharealm.bell.resources.save
 import com.mocharealm.bell.resources.search_library
 import com.mocharealm.bell.resources.share
+import com.mocharealm.bell.resources.share_artist
 import com.mocharealm.bell.resources.share_lyrics
 import com.mocharealm.bell.resources.show_credits
 import com.mocharealm.bell.resources.suggest_less
@@ -164,6 +165,21 @@ internal fun songMenu(
         }
     )
 }
+
+internal fun artistDetailMenu(
+    strings: BellStrings,
+    state: LibraryMenuState,
+    actions: LibraryMenuActions,
+    artist: Item,
+    share: (String) -> Unit,
+): List<MusicMenuAction> =
+    listOf(
+        MusicMenuAction(strings[Res.string.create_station], "radio") { actions.station(artist) },
+        MusicMenuAction(strings[Res.string.share_artist], "share") {
+            share("${state.server}/web/#/details?id=${artist.id}")
+        },
+        MusicMenuAction(strings[Res.string.suggest_less], "dislike") { actions.suggestLess(artist) },
+    )
 
 internal fun collectionMenu(
     strings: BellStrings,
