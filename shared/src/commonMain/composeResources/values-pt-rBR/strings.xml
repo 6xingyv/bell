@@ -307,4 +307,7 @@
     </plurals>
     <string name="this_device">Este dispositivo</string>
     <string name="playing_on_device">Reproduzindo em %1$s</string>
+    <string name="pinned_items">Itens fixados</string>
+    <string name="edit_sidebar">Editar</string>
+    <string name="hide_sidebar">Ocultar barra lateral</string>
 </resources>

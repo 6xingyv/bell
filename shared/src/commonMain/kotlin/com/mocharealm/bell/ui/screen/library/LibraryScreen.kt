@@ -28,16 +28,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.visible
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.copy
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -45,9 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.error
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.resources.Res
@@ -98,13 +96,16 @@ internal fun LibraryScreen(
     val errorText = state.error?.displayText()
     val editingSections = editing?.mode == LibraryEditMode.Sections
     val latestRows = remember(latest, gridColumns) { latest.chunked(gridColumns) }
-    val sections = remember(showDownloadedEntry, state.librarySections) {
-        if (showDownloadedEntry) {
-            librarySectionOptions(state.librarySections).filter { it.shown }.map { it.section }
-        } else {
-            LibrarySection.entries.filter { it != LibrarySection.Downloaded }
+    val sections =
+        remember(showDownloadedEntry, state.librarySections) {
+            if (showDownloadedEntry) {
+                librarySectionOptions(state.librarySections)
+                    .filter { it.shown && !it.section.sidebarOnly }
+                    .map { it.section }
+            } else {
+                LibrarySection.entries.filter { !it.sidebarOnly && it != LibrarySection.Downloaded }
+            }
         }
-    }
 
     MusicPage(title ?: text_library, scrollToTopKey = editing?.mode) {
         item("library-pins") {
@@ -169,7 +170,11 @@ internal fun LibraryScreen(
                     )
                 }
             }
-        items(latestRows, key = { "latest:${it.first().id}" }, contentType = { "album-grid-row" }) { row ->
+        items(
+            latestRows,
+            key = { "latest:${it.first().id}" },
+            contentType = { "album-grid-row" },
+        ) { row ->
             LibraryBrowseContent(!editingSections) {
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 22.dp),
@@ -251,30 +256,50 @@ private fun LibrarySectionRow(
 }
 
 @Composable
+internal fun LibrarySelectionCheck(
+    checked: Boolean,
+    label: String,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Box(
+        Modifier.size(25.dp)
+            .toggleable(
+                value = checked,
+                interactionSource = null,
+                indication = null,
+                role = Role.Checkbox,
+                onValueChange = onCheckedChange,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        MusicIcon(
+            if (checked) "checkmark.circle.fill" else "circle",
+            if (checked) MusicAccent else libraryControlColor(),
+            23.dp,
+            label,
+        )
+    }
+}
+
+@Composable
 private fun LibrarySectionEditor(editing: LibraryEditing) {
-    val options = editing.sections
+    val options = editing.sections.filterNot { it.section.sidebarOnly }
     val haptics = LocalHapticFeedback.current
     val moveUp = stringResource(Res.string.move_song_up)
     val moveDown = stringResource(Res.string.move_song_down)
     val reorder = stringResource(Res.string.reorder_section)
     val liftColor = if (LocalMusicDark.current) Color(0xFF252527) else Color(0xFFF7F7F8)
     fun move(from: Int, to: Int): Boolean {
-        if (from !in options.indices || to !in options.indices || from == to) return false
-        editing.sections = options.toMutableList().apply { add(to, removeAt(from)) }
-        return true
+        if (from !in options.indices || to !in options.indices) return false
+        return editing.moveSection(options[from].section.route, options[to].section.route)
     }
+
     ReorderableColumn(
         list = options,
         onSettle = { from, to -> move(from, to) },
         onMove = { haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) },
     ) { index, option, dragging ->
         ReorderableItem(modifier = Modifier.fillMaxWidth()) {
-            val toggle = {
-                editing.sections =
-                    editing.sections.map {
-                        if (it.section == option.section) it.copy(shown = !it.shown) else it
-                    }
-            }
             LibrarySectionRow(
                 option.section,
                 Modifier.background(if (dragging) liftColor else Color.Transparent)
@@ -284,24 +309,11 @@ private fun LibrarySectionEditor(editing: LibraryEditing) {
                         }
                     ),
                 selection = {
-                    Box(
-                        Modifier.size(25.dp)
-                            .clickable(role = Role.Checkbox, onClick = toggle)
-                            .semantics {
-                                toggleableState =
-                                    if (option.shown) {
-                                        androidx.compose.ui.state.ToggleableState.On
-                                    } else androidx.compose.ui.state.ToggleableState.Off
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MusicIcon(
-                            if (option.shown) "checkmark.circle.fill" else "circle",
-                            if (option.shown) MusicAccent else libraryControlColor(),
-                            23.dp,
-                            stringResource(option.section.title),
-                        )
-                    }
+                    LibrarySelectionCheck(
+                        checked = option.shown,
+                        label = stringResource(option.section.title),
+                        onCheckedChange = { editing.setSectionShown(option.section, it) },
+                    )
                 },
             ) {
                 Box(
@@ -317,7 +329,9 @@ private fun LibrarySectionEditor(editing: LibraryEditing) {
                             customActions = buildList {
                                 if (index > 0)
                                     add(
-                                        CustomAccessibilityAction(moveUp) { move(index, index - 1) }
+                                        CustomAccessibilityAction(moveUp) {
+                                            move(index, index - 1)
+                                        }
                                     )
                                 if (index < options.lastIndex)
                                     add(

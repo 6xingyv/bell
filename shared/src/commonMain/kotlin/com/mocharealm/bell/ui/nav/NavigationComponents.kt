@@ -9,7 +9,7 @@ import com.mocharealm.bell.ui.composables.MusicHeader
 import com.mocharealm.bell.ui.screen.search.SearchViewModel
 
 @Composable
-expect fun MusicNavigationHost(
+internal expect fun MusicNavigationHost(
     route: String,
     backStack: List<String>,
     selectedTab: String,
@@ -20,6 +20,7 @@ expect fun MusicNavigationHost(
     onSearch: () -> Unit,
     background: @Composable (String) -> Unit,
     miniPlayer: @Composable () -> Unit,
+    sidebar: BellSidebar,
     content: @Composable (String) -> Unit,
 )
 

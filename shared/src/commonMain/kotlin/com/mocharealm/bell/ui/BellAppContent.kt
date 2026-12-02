@@ -78,6 +78,7 @@ import com.mocharealm.bell.ui.composables.musicShape
 import com.mocharealm.bell.ui.composables.rememberMusicSharer
 import com.mocharealm.bell.ui.composables.songMenu
 import com.mocharealm.bell.ui.nav.ArtworkNavigation
+import com.mocharealm.bell.ui.nav.BellSidebar
 import com.mocharealm.bell.ui.nav.LocalArtworkNavigation
 import com.mocharealm.bell.ui.nav.LocalMusicPlayerBackdropHost
 import com.mocharealm.bell.ui.nav.LocalPlayerArtworkRole
@@ -713,6 +714,20 @@ internal fun BellAppContent(
                                             }
                                         }
                                     },
+                                    sidebar =
+                                        BellSidebar(
+                                            pins = libraryPreferences.pins,
+                                            sections = libraryPreferences.sections,
+                                            artwork = playerFeatureState.artwork,
+                                            actions = libraryActions,
+                                            accountName = session.user.name,
+                                            avatarUrl =
+                                                appFeatures.accountAvatar(
+                                                    session,
+                                                    catalogState.userImageTag,
+                                                ),
+                                            navigate = ::navigate,
+                                        ),
                                     content = { key ->
                                         if (key.startsWith("album:")) {
                                             // Navigation keeps the outgoing page composed during

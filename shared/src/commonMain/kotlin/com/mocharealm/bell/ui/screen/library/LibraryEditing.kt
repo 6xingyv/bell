@@ -11,6 +11,7 @@ import com.mocharealm.bell.resources.albums
 import com.mocharealm.bell.resources.artists
 import com.mocharealm.bell.resources.downloaded
 import com.mocharealm.bell.resources.playlists
+import com.mocharealm.bell.resources.recently_added
 import com.mocharealm.bell.resources.songs
 import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.nav.Routes
@@ -20,7 +21,9 @@ internal enum class LibrarySection(
     val route: String,
     val title: StringResource,
     val icon: String,
+    val sidebarOnly: Boolean = false,
 ) {
+    RecentlyAdded(Routes.Recent, Res.string.recently_added, "clock", sidebarOnly = true),
     Playlists(Routes.Playlists, Res.string.playlists, "playlist"),
     Artists(Routes.Artists, Res.string.artists, "microphone"),
     Albums(Routes.Albums, Res.string.albums, "albums"),
@@ -57,17 +60,18 @@ internal fun librarySectionOptions(saved: List<String>): List<LibrarySectionOpti
                 }
             }
             .distinctBy { it.section }
-    return configured +
+    val (sidebarDefaults, otherDefaults) =
         LibrarySection.entries
-            .filter { section ->
-                configured.none { it.section == section }
-            }
+            .filter { section -> configured.none { it.section == section } }
             .map { LibrarySectionOption(it, shown = it != LibrarySection.Songs) }
+            .partition { it.section.sidebarOnly }
+    return sidebarDefaults + configured + otherDefaults
 }
 
 internal enum class LibraryEditMode {
     Pins,
     Sections,
+    Sidebar,
 }
 
 internal class LibraryEditing {
@@ -82,6 +86,15 @@ internal class LibraryEditing {
 
     var sections by mutableStateOf(emptyList<LibrarySectionOption>())
 
+    private val editsPins: Boolean
+        get() = mode == LibraryEditMode.Pins || mode == LibraryEditMode.Sidebar
+
+    fun editSidebar(order: List<String>, saved: List<String>) {
+        editPins(order)
+        sections = librarySectionOptions(saved)
+        mode = LibraryEditMode.Sidebar
+    }
+
     fun editPins(order: List<String>) {
         pinOrder = order
         removedPins = emptySet()
@@ -94,7 +107,23 @@ internal class LibraryEditing {
     }
 
     fun removePin(id: String) {
-        removedPins = removedPins + id
+        setPinShown(id, false)
+    }
+
+    fun setPinShown(id: String, shown: Boolean) {
+        removedPins = if (shown) removedPins - id else removedPins + id
+    }
+
+    fun setSectionShown(section: LibrarySection, shown: Boolean) {
+        sections = sections.map { if (it.section == section) it.copy(shown = shown) else it }
+    }
+
+    fun moveSection(fromRoute: String, toRoute: String): Boolean {
+        val from = sections.indexOfFirst { it.section.route == fromRoute }
+        val to = sections.indexOfFirst { it.section.route == toRoute }
+        if (from == -1 || to == -1 || from == to) return false
+        sections = sections.toMutableList().apply { add(to, removeAt(from)) }
+        return true
     }
 
     fun movePin(ids: List<String>, from: Int, to: Int): Boolean {
@@ -104,15 +133,13 @@ internal class LibraryEditing {
     }
 
     fun finish(actions: LibraryActions) {
-        when (mode) {
-            LibraryEditMode.Pins -> actions.editPins(pinOrder, removedPins)
-            LibraryEditMode.Sections ->
-                actions.setSections(
-                    sections.map {
-                        if (it.shown) it.section.route else "-" + it.section.route
-                    }
-                )
-            null -> Unit
+        if (editsPins) actions.editPins(pinOrder, removedPins)
+        if (mode == LibraryEditMode.Sections || mode == LibraryEditMode.Sidebar) {
+            actions.setSections(
+                sections.map {
+                    if (it.shown) it.section.route else "-${it.section.route}"
+                }
+            )
         }
         close()
     }

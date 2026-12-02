@@ -347,4 +347,7 @@
     <plurals name="settings_items_count"><item quantity="other">%1$d 项</item></plurals>
     <string name="this_device">本机</string>
     <string name="playing_on_device">在 %1$s 上播放中</string>
+    <string name="pinned_items">固定项目</string>
+    <string name="edit_sidebar">编辑</string>
+    <string name="hide_sidebar">隐藏侧栏</string>
 </resources>

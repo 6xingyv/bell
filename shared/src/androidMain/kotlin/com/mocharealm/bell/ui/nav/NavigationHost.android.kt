@@ -14,9 +14,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -28,10 +28,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -50,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
@@ -58,8 +56,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.coerceAtMost
@@ -69,7 +67,6 @@ import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import com.mocharealm.bell.resources.Res
-import com.mocharealm.bell.resources.app_name
 import com.mocharealm.bell.resources.back
 import com.mocharealm.bell.resources.cancel
 import com.mocharealm.bell.resources.favorites
@@ -90,7 +87,6 @@ import com.mocharealm.bell.ui.composables.LocalMusicTabletMode
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicHeader
 import com.mocharealm.bell.ui.composables.MusicNativeMenu
-import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.NativeMusicPlayerBackdrop
 import com.mocharealm.bell.ui.screen.search.SearchViewModel
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -118,10 +114,6 @@ import io.github.neoruaa.glasmio.scaffold.navigation.iosTransitionSpec
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioNavigationScrollState
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioSearchTransition
-import io.github.neoruaa.glasmio.ui.GlasmioIconButton
-import io.github.neoruaa.glasmio.ui.GlasmioSidebarRow
-import io.github.neoruaa.glasmio.ui.GlasmioSidebarToggleIcon
-import io.github.neoruaa.glasmio.ui.GlasmioSidebarToolbar
 import io.github.neoruaa.glasmio.ui.GlasmioTabBar
 import io.github.neoruaa.glasmio.ui.GlasmioTabBarDefaults
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
@@ -129,7 +121,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-actual fun MusicNavigationHost(
+internal actual fun MusicNavigationHost(
     route: String,
     backStack: List<String>,
     selectedTab: String,
@@ -140,9 +132,9 @@ actual fun MusicNavigationHost(
     onSearch: () -> Unit,
     background: @Composable (String) -> Unit,
     miniPlayer: @Composable () -> Unit,
+    sidebar: BellSidebar,
     content: @Composable (String) -> Unit,
 ) {
-    val text_app_name = stringResource(Res.string.app_name)
     val text_cancel = stringResource(Res.string.cancel)
     val text_favorites = stringResource(Res.string.favorites)
     val text_home = stringResource(Res.string.home)
@@ -240,8 +232,18 @@ actual fun MusicNavigationHost(
         if (route == pendingBackTarget) pendingBackTarget = null
     }
     val active = backStack.lastOrNull() ?: route
-    val activeHeader = header(active)
     val tabletMode = LocalConfiguration.current.smallestScreenWidthDp >= 600
+    val adaptive = rememberGlasmioAdaptiveNavigationState()
+    val layout = if (tabletMode) GlasmioNavigationLayout.TopTabs else glasmioNavigationLayout()
+    val sidebarVisible = layout == GlasmioNavigationLayout.TopTabs && adaptive.sidebarExpanded
+    fun pageHeader(route: String): MusicHeader {
+        val spec = header(route)
+        return if (sidebarVisible)
+            spec.copy(actions = spec.actions.filterNot { it.id == "account" })
+        else spec
+    }
+    val activeHeader = pageHeader(active)
+    var sidebarEditing by remember { mutableStateOf(false) }
     val rootTabIconsSelected = active != Routes.Search
     val navScroll =
         rememberGlasmioNavigationScrollState(
@@ -258,8 +260,6 @@ actual fun MusicNavigationHost(
         playerBackdrop?.source = livePlayerBackdrop
     }
     val bottomBackdrop = rememberSharedGlassBackdrop(navigationBackdrop, navigationBackdrop)
-    val adaptive = rememberGlasmioAdaptiveNavigationState()
-    val layout = if (tabletMode) GlasmioNavigationLayout.TopTabs else glasmioNavigationLayout()
     val topTabs = layout == GlasmioNavigationLayout.TopTabs
     val direction = LocalLayoutDirection.current
     val density = LocalDensity.current.density
@@ -323,37 +323,16 @@ actual fun MusicNavigationHost(
         sidebarTransition = GlasmioSidebarTransition.Automatic,
         contentBackdrop = navigationBackdrop,
         sidebar = {
-            Column(
-                Modifier.fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 10.dp)
-            ) {
-                GlasmioSidebarToolbar(
-                    leading = { MusicText(text_app_name, 18, weight = FontWeight.SemiBold) },
-                    trailing = {
-                        GlasmioIconButton({ adaptive.sidebarExpanded = false }) {
-                            GlasmioSidebarToggleIcon()
-                        }
-                    },
-                )
-                GlasmioSidebarRow(
-                    text_search,
-                    SfSymbol.Search,
-                    active == Routes.Search,
-                    onClick = { openSearchPage() },
-                )
-                LazyColumn {
-                    items(tabs, key = { it.key }) { tab ->
-                        GlasmioSidebarRow(
-                            tab.label,
-                            tab.symbol,
-                            active == tab.key,
-                            onClick = { selectTabPage(tab.key) },
-                        )
-                    }
-                }
-            }
+            BellTabletSidebar(
+                sidebar = sidebar,
+                active = active,
+                dark = activeHeader.dark,
+                visible = sidebarVisible,
+                onSearch = ::openSearchPage,
+                onTab = ::selectTabPage,
+                onClose = adaptive::toggleSidebar,
+                onEditingChange = { sidebarEditing = it },
+            )
         },
         overlay = {
             if (topTabs) {
@@ -415,7 +394,7 @@ actual fun MusicNavigationHost(
                         val name = key as String
                         nativeMusicHeaderSpec(
                             name = name,
-                            spec = if (name == active) activeHeader else header(name),
+                            spec = if (name == active) activeHeader else pageHeader(name),
                             page = entry(name),
                             searchFocused = searchFocused,
                             tabletMode = tabletMode,
@@ -506,7 +485,8 @@ actual fun MusicNavigationHost(
                                 },
                                 entryProvider = { key ->
                                     NavEntry(key = key, contentKey = key) {
-                                        val spec = if (key == active) activeHeader else header(key)
+                                        val spec =
+                                            if (key == active) activeHeader else pageHeader(key)
                                         val animation = LocalNavAnimatedContentScope.current
                                         entry(key).animation = animation
                                         CompositionLocalProvider(
@@ -674,6 +654,15 @@ actual fun MusicNavigationHost(
                         }
                     }
             }
+        }
+        if (sidebarVisible && sidebarEditing) {
+            Box(
+                Modifier.fillMaxSize()
+                    .glasmioAdaptiveContent()
+                    .background(Color.Black.copy(alpha = .22f))
+                    .clickable(interactionSource = null, indication = null, onClick = {})
+                    .clearAndSetSemantics {}
+            )
         }
     }
 }

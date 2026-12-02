@@ -2,6 +2,7 @@
 package com.mocharealm.bell.ui.nav
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,10 +14,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,7 +28,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
@@ -32,15 +38,21 @@ import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.app_name
 import com.mocharealm.bell.resources.back
 import com.mocharealm.bell.resources.search
+import com.mocharealm.bell.resources.user_avatar
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.LocalMusicGroupedPage
+import com.mocharealm.bell.ui.composables.MusicAccent
+import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicHeader
+import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicText
+import com.mocharealm.bell.ui.screen.library.librarySectionOptions
 import com.mocharealm.bell.ui.screen.search.SearchViewModel
+import com.mocharealm.bell.ui.screen.settings.SettingsAvatar
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-actual fun MusicNavigationHost(
+internal actual fun MusicNavigationHost(
     route: String,
     backStack: List<String>,
     selectedTab: String,
@@ -51,6 +63,7 @@ actual fun MusicNavigationHost(
     onSearch: () -> Unit,
     background: @Composable (String) -> Unit,
     miniPlayer: @Composable () -> Unit,
+    sidebar: BellSidebar,
     content: @Composable (String) -> Unit,
 ) {
     val text_app_name = stringResource(Res.string.app_name)
@@ -61,16 +74,93 @@ actual fun MusicNavigationHost(
         background(route)
         Row(Modifier.fillMaxSize()) {
             Column(
-                Modifier.width(160.dp).fillMaxHeight().padding(16.dp),
+                Modifier.width(200.dp).fillMaxHeight().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                MusicText(text_app_name, 24, weight = androidx.compose.ui.text.font.FontWeight.Bold)
-                listOf(Routes.Home, Routes.Library).forEach { label ->
-                    TextButton({ onTab(label) }) { Text(routeTitle(label)) }
+                MusicText(text_app_name, 24, weight = FontWeight.Bold)
+                LazyColumn(Modifier.weight(1f)) {
+                    items(listOf(Routes.Home, Routes.Library), key = { it }) { label ->
+                        TextButton({ onTab(label) }) { Text(routeTitle(label)) }
+                    }
+                    items(sidebar.pins, key = { "pin:${it.id}" }) { item ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .height(52.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .clickable { sidebar.actions.openItem(item, false) }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MusicArtwork(
+                                sidebar.artwork,
+                                item,
+                                Modifier.size(34.dp),
+                                sidebar.actions.loadArtwork,
+                                radius = 7.dp,
+                                showBorder = false,
+                                animateSharedArtwork = false,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            MusicText(item.name, 14, weight = FontWeight.Medium)
+                        }
+                    }
+                    items(
+                        librarySectionOptions(sidebar.sections).filter {
+                            it.shown && !it.section.sidebarOnly
+                        },
+                        key = { it.section.route },
+                    ) { option ->
+                        val section = option.section
+                        val selected = route == section.route
+                        val dark = LocalMusicDark.current
+                        val foreground =
+                            when {
+                                selected -> MusicAccent
+                                dark -> Color.White.copy(alpha = .72f)
+                                else -> Color.Black.copy(alpha = .68f)
+                            }
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(
+                                    if (selected) MusicAccent.copy(alpha = .13f)
+                                    else Color.Transparent
+                                )
+                                .clickable { sidebar.navigate(section.route) }
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MusicIcon(section.icon, foreground, 19.dp)
+                            Spacer(Modifier.width(14.dp))
+                            MusicText(
+                                stringResource(section.title),
+                                14,
+                                foreground,
+                                FontWeight.Medium,
+                            )
+                        }
+                    }
                 }
                 TextButton(onSearch) { Text(text_search) }
                 if (backStack.size > 1)
                     TextButton({ onBack(backStack[backStack.lastIndex - 1]) }) { Text(text_back) }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { sidebar.navigate(Routes.Settings) }
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsAvatar(
+                        sidebar.accountName,
+                        sidebar.avatarUrl,
+                        stringResource(Res.string.user_avatar),
+                        42.dp,
+                    )
+                    Spacer(Modifier.width(11.dp))
+                    MusicText(sidebar.accountName, 14, weight = FontWeight.SemiBold, lines = 1)
+                }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 content(route)
