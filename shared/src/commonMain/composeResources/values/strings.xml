@@ -157,6 +157,10 @@
     <string name="search_music">Search music</string>
     <string name="search_placeholder">Artists, songs, albums, and more</string>
     <string name="server_address">Server address</string>
+    <string name="server_type">Server type</string>
+    <string name="server_type_choose">Choose</string>
+    <string name="server_type_detecting">Detecting…</string>
+    <string name="server_type_plex_sign_in">Plex account sign-in is not available yet.</string>
     <string name="settings">Settings</string>
     <string name="settings_audio">Audio</string>
     <string name="settings_data">Data</string>

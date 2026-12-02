@@ -4,6 +4,7 @@ package com.mocharealm.bell.data.network.mediabrowser
 import com.mocharealm.bell.data.network.OfflineMediaSource
 import com.mocharealm.bell.data.network.decodeRemotePlayback
 import com.mocharealm.bell.data.network.readMusicArtwork
+import com.mocharealm.bell.data.network.subsonic.SubsonicApi
 import com.mocharealm.bell.data.network.toRemoteTicks
 import com.mocharealm.bell.data.network.wireJson
 import com.mocharealm.bell.domain.model.AccountDevice
@@ -107,16 +108,22 @@ open class MediaBrowserApi(
     RemotePlaybackRepository,
     OfflineMediaSource,
     SyncPlayRepository {
+    private val subsonic = SubsonicApi(client)
+    private val Session.isSubsonic
+        get() = protocol == ServerProtocol.Subsonic
+
     override suspend fun credits(
         s: Session,
         id: String,
     ): com.mocharealm.bell.domain.model.CreditDocument? =
-        try {
-            val response = client.get("${s.server}/AppleMusic/Credits/$id") { authenticate(s) }
-            if (response.status == HttpStatusCode.NoContent) null else response.body()
-        } catch (e: ClientRequestException) {
-            if (e.response.status == HttpStatusCode.NotFound) null else throw e
-        }
+        if (s.isSubsonic) null
+        else
+            try {
+                val response = client.get("${s.server}/AppleMusic/Credits/$id") { authenticate(s) }
+                if (response.status == HttpStatusCode.NoContent) null else response.body()
+            } catch (e: ClientRequestException) {
+                if (e.response.status == HttpStatusCode.NotFound) null else throw e
+            }
 
     override suspend fun users(s: Session): List<com.mocharealm.bell.domain.model.User> =
         if (supports(s, MediaBrowserFeature.SyncPlay))
@@ -141,12 +148,14 @@ open class MediaBrowserApi(
     }
 
     override suspend fun serverName(s: Session): String =
-        client
-            .get("${s.server}/System/Info/Public") { authenticate(s) }
-            .body<JsonObject>()["ServerName"]
-            ?.jsonPrimitive
-            ?.contentOrNull
-            .orEmpty()
+        if (s.isSubsonic) subsonic.serverType(s)
+        else
+            client
+                .get("${s.server}/System/Info/Public") { authenticate(s) }
+                .body<JsonObject>()["ServerName"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+                .orEmpty()
 
     override suspend fun request(s: Session, request: SyncPlayRequest): SyncPlayResponse {
         if (!supports(s, MediaBrowserFeature.SyncPlay)) return SyncPlayResponse()
@@ -238,20 +247,22 @@ open class MediaBrowserApi(
     }
 
     override suspend fun playbackDevices(session: Session): List<RemotePlaybackDevice> =
-        client
-            .get("${session.server}/Sessions") {
-                authenticate(session)
-                parameter("controllableByUserId", session.user.id)
-            }
-            .body<List<RemotePlaybackDevice>>()
-            .filter {
-                it.id.isNotBlank() &&
-                    it.deviceId != session.deviceId &&
-                    it.active &&
-                    it.reachable &&
-                    it.controllable &&
-                    it.mediaTypes.any { type -> type.equals("Audio", ignoreCase = true) }
-            }
+        if (session.isSubsonic) emptyList()
+        else
+            client
+                .get("${session.server}/Sessions") {
+                    authenticate(session)
+                    parameter("controllableByUserId", session.user.id)
+                }
+                .body<List<RemotePlaybackDevice>>()
+                .filter {
+                    it.id.isNotBlank() &&
+                        it.deviceId != session.deviceId &&
+                        it.active &&
+                        it.reachable &&
+                        it.controllable &&
+                        it.mediaTypes.any { type -> type.equals("Audio", ignoreCase = true) }
+                }
 
     override suspend fun playOnDevice(
         session: Session,
@@ -583,14 +594,38 @@ open class MediaBrowserApi(
         password: String,
         deviceId: String,
     ): Session {
+        return login(server, username, password, deviceId, null)
+    }
+
+    override suspend fun detectServerProtocol(server: String): ServerProtocol? =
+        ServerProtocolProbe(client).detect(normalizeServer(server))
+
+    override suspend fun login(
+        server: String,
+        username: String,
+        password: String,
+        deviceId: String,
+        protocol: ServerProtocol?,
+    ): Session {
         val base = normalizeServer(server)
-        val selectedDialect = discoverDialect(base)
+        val selected =
+            protocol
+                ?: if (dialect is AutoMediaBrowserDialect)
+                    detectServerProtocol(base) ?: dialect.protocol
+                else dialect.protocol
+        if (selected == ServerProtocol.Subsonic) {
+            return subsonic.login(base, username, password, deviceId)
+        }
+        musicRequire(selected != ServerProtocol.Plex, MusicErrorKind.InvalidArgument)
+        val apiBase =
+            if (selected == ServerProtocol.Emby) ServerProtocolProbe(client).embyBase(base) ?: base
+            else base
         val result =
             client
-                .post("$base/Users/AuthenticateByName") {
+                .post("$apiBase/Users/AuthenticateByName") {
                     header(
                         HttpHeaders.Authorization,
-                        auth(deviceId, protocol = selectedDialect.protocol),
+                        auth(deviceId, protocol = selected),
                     )
                     contentType(ContentType.Application.Json)
                     setBody(
@@ -602,26 +637,13 @@ open class MediaBrowserApi(
                 }
                 .body<Authentication>()
         return Session(
-            base,
+            apiBase,
             result.token,
             result.user,
             deviceId,
             serverId = result.serverId,
-            protocol = selectedDialect.protocol,
+            protocol = selected,
         )
-    }
-
-    private suspend fun discoverDialect(server: String): MediaBrowserDialect {
-        if (dialect !is AutoMediaBrowserDialect) return dialect
-        return try {
-            val info = client.get("$server/System/Info/Public").body<JsonObject>()
-            val product = info["ProductName"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            if (product.contains("emby", ignoreCase = true)) EmbyDialect else JellyfinDialect
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            JellyfinDialect
-        }
     }
 
     override suspend fun authorizeQuickConnect(session: Session, code: String): Boolean {
@@ -637,8 +659,10 @@ open class MediaBrowserApi(
     override suspend fun supportsQuickConnect(session: Session): Boolean {
         if (!supports(session, MediaBrowserFeature.QuickConnect)) return false
         return try {
-            client.get("${session.server}/QuickConnect/Enabled") { authenticate(session) }
-                .status.value in 200..299
+            client
+                .get("${session.server}/QuickConnect/Enabled") { authenticate(session) }
+                .status
+                .value in 200..299
         } catch (error: ResponseException) {
             when (error.response.status) {
                 HttpStatusCode.NotFound,
@@ -698,6 +722,12 @@ open class MediaBrowserApi(
 
     override suspend fun changeServerAddress(session: Session, address: String): Session {
         val candidate = normalizeServer(address)
+        if (session.isSubsonic) {
+            // The standard protocol has no stable server ID for verifying alternate addresses.
+            musicRequire(candidate == session.server, MusicErrorKind.InvalidServer)
+            subsonic.validate(session)
+            return session
+        }
         suspend fun publicInfo(server: String): JsonObject =
             client.get("$server/System/Info/Public").body()
         val replacement = publicInfo(candidate)
@@ -721,6 +751,7 @@ open class MediaBrowserApi(
     }
 
     private fun HttpRequestBuilder.authenticate(s: Session) {
+        musicRequire(!s.isSubsonic, MusicErrorKind.InvalidArgument)
         if (s.protocol == ServerProtocol.Emby) {
             header(
                 HttpHeaders.Authorization,
@@ -749,6 +780,7 @@ open class MediaBrowserApi(
         search: String?,
         favorites: Boolean,
     ): List<Item> {
+        if (s.isSubsonic) return subsonic.items(s, type, parent, search, favorites)
         val result = mutableListOf<Item>()
         do {
             val page =
@@ -784,28 +816,36 @@ open class MediaBrowserApi(
     }
 
     override suspend fun lyrics(s: Session, id: String): LyricDocument =
-        try {
-            client.get("${s.server}/Audio/$id/Lyrics") { authenticate(s) }.body()
-        } catch (e: ClientRequestException) {
-            if (e.response.status == HttpStatusCode.NotFound) LyricDocument() else throw e
-        }
+        if (s.isSubsonic) {
+            val song = subsonic.song(s, id)
+            subsonic.lyrics(s, song.albumArtist.orEmpty(), song.name)
+        } else
+            try {
+                client.get("${s.server}/Audio/$id/Lyrics") { authenticate(s) }.body()
+            } catch (e: ClientRequestException) {
+                if (e.response.status == HttpStatusCode.NotFound) LyricDocument() else throw e
+            }
 
     override suspend fun lyricDocument(s: Session, id: String): JsonObject =
-        try {
-            client.get("${s.server}/Audio/$id/Lyrics") { authenticate(s) }.body()
-        } catch (e: ClientRequestException) {
-            if (e.response.status == HttpStatusCode.NotFound) buildJsonObject {} else throw e
-        }
+        if (s.isSubsonic) wireJson.encodeToJsonElement(lyrics(s, id)).jsonObject
+        else
+            try {
+                client.get("${s.server}/Audio/$id/Lyrics") { authenticate(s) }.body()
+            } catch (e: ClientRequestException) {
+                if (e.response.status == HttpStatusCode.NotFound) buildJsonObject {} else throw e
+            }
 
     override suspend fun playlistTracks(s: Session, id: String): List<Item> =
-        client
-            .get("${s.server}/Playlists/$id/Items") {
-                authenticate(s)
-                parameter("UserId", s.user.id)
-                parameter("Fields", "PrimaryImageAspectRatio")
-            }
-            .body<Items>()
-            .items
+        if (s.isSubsonic) subsonic.playlist(s, id).entry.map { it.toItem() }
+        else
+            client
+                .get("${s.server}/Playlists/$id/Items") {
+                    authenticate(s)
+                    parameter("UserId", s.user.id)
+                    parameter("Fields", "PrimaryImageAspectRatio")
+                }
+                .body<Items>()
+                .items
 
     override suspend fun offlinePlaylistTracks(s: Session, id: String): List<Item> =
         playlistTracks(s, id)
@@ -826,34 +866,73 @@ open class MediaBrowserApi(
         limit: Int,
         extra: Map<String, String>,
     ): List<Item> =
-        client
-            .get("${s.server}/Items") {
-                authenticate(s)
-                parameter("UserId", s.user.id)
-                parameter("Recursive", true)
-                parameter("IncludeItemTypes", type)
-                parameter("SortBy", sort)
-                parameter("SortOrder", if (descending) "Descending" else "Ascending")
-                parameter("Limit", limit)
-                parameter("Fields", "Genres,DateCreated,CanDelete,Overview,PrimaryImageAspectRatio")
-                extra.forEach { (key, value) -> parameter(key, value) }
+        if (s.isSubsonic) subsonicQuery(s, type, sort, descending, limit, extra)
+        else
+            client
+                .get("${s.server}/Items") {
+                    authenticate(s)
+                    parameter("UserId", s.user.id)
+                    parameter("Recursive", true)
+                    parameter("IncludeItemTypes", type)
+                    parameter("SortBy", sort)
+                    parameter("SortOrder", if (descending) "Descending" else "Ascending")
+                    parameter("Limit", limit)
+                    parameter(
+                        "Fields",
+                        "Genres,DateCreated,CanDelete,Overview,PrimaryImageAspectRatio",
+                    )
+                    extra.forEach { (key, value) -> parameter(key, value) }
+                }
+                .body<Items>()
+                .items
+
+    private suspend fun subsonicQuery(
+        session: Session,
+        type: String,
+        sort: String,
+        descending: Boolean,
+        limit: Int,
+        extra: Map<String, String>,
+    ): List<Item> {
+        extra["Ids"]?.let { ids ->
+            return ids.split(',').mapNotNull { subsonic.item(session, it) }
+        }
+        if (type == "MusicAlbum" && sort == "DateCreated" && extra.isEmpty())
+            return subsonic.albums(session, "newest", limit.coerceIn(1, 500))
+        if (type == "Audio" && sort == "DatePlayed" && extra.isEmpty()) return emptyList()
+        val items =
+            subsonic.items(
+                session,
+                type,
+                extra["ParentId"],
+                extra["SearchTerm"],
+                extra["Filters"] == "IsFavorite",
+            )
+        val sorted =
+            when (sort) {
+                "DateCreated" -> items.sortedBy { it.created }
+                "ProductionYear" -> items.sortedBy { it.year }
+                else -> items.sortedBy { it.name.lowercase() }
             }
-            .body<Items>()
-            .items
+        return (if (descending) sorted.asReversed() else sorted).take(limit)
+    }
 
     override suspend fun recommendations(s: Session): List<Item> =
-        client
-            .get("${s.server}/Items/Suggestions") {
-                authenticate(s)
-                parameter("UserId", s.user.id)
-                parameter("Type", "MusicAlbum")
-                parameter("Limit", 16)
-                parameter("Fields", "PrimaryImageAspectRatio")
-            }
-            .body<Items>()
-            .items
+        if (s.isSubsonic) subsonic.albums(s, "random", 16)
+        else
+            client
+                .get("${s.server}/Items/Suggestions") {
+                    authenticate(s)
+                    parameter("UserId", s.user.id)
+                    parameter("Type", "MusicAlbum")
+                    parameter("Limit", 16)
+                    parameter("Fields", "PrimaryImageAspectRatio")
+                }
+                .body<Items>()
+                .items
 
     override suspend fun genres(s: Session): List<Item> {
+        if (s.isSubsonic) return emptyList()
         val result = mutableListOf<Item>()
         do {
             val page =
@@ -875,17 +954,21 @@ open class MediaBrowserApi(
     }
 
     override suspend fun mix(s: Session, seed: String): List<Item> =
-        client
-            .get("${s.server}/Items/$seed/InstantMix") {
-                authenticate(s)
-                parameter("UserId", s.user.id)
-                parameter("Limit", 30)
-                parameter("Fields", "Genres,CanDelete,PrimaryImageAspectRatio")
-            }
-            .body<Items>()
-            .items
+        if (s.isSubsonic) emptyList()
+        else
+            client
+                .get("${s.server}/Items/$seed/InstantMix") {
+                    authenticate(s)
+                    parameter("UserId", s.user.id)
+                    parameter("Limit", 30)
+                    parameter("Fields", "Genres,CanDelete,PrimaryImageAspectRatio")
+                }
+                .body<Items>()
+                .items
 
     override suspend fun search(s: Session, term: String, favorites: Boolean): List<Item> {
+        if (s.isSubsonic)
+            return subsonic.search(s, term).filter { !favorites || it.userData.favorite }
         if (favorites)
             return query(
                 s,
@@ -926,30 +1009,35 @@ open class MediaBrowserApi(
         }
 
     override suspend fun item(s: Session, id: String): Item =
-        client
-            .get("${s.server}/Items/$id") {
-                authenticate(s)
-                parameter("UserId", s.user.id)
-                parameter(
-                    "Fields",
-                    "People,Genres,CanDelete,DateCreated,SortName,Overview,MediaSources,MediaStreams,ProviderIds,Tags,Studios,ExternalUrls,PrimaryImageAspectRatio",
-                )
-            }
-            .body()
+        if (s.isSubsonic) requireNotNull(subsonic.item(s, id))
+        else
+            client
+                .get("${s.server}/Items/$id") {
+                    authenticate(s)
+                    parameter("UserId", s.user.id)
+                    parameter(
+                        "Fields",
+                        "People,Genres,CanDelete,DateCreated,SortName,Overview,MediaSources,MediaStreams,ProviderIds,Tags,Studios,ExternalUrls,PrimaryImageAspectRatio",
+                    )
+                }
+                .body()
 
     override suspend fun itemDocument(s: Session, id: String): JsonObject =
-        client
-            .get("${s.server}/Items/$id") {
-                authenticate(s)
-                parameter("UserId", s.user.id)
-                parameter(
-                    "Fields",
-                    "People,Genres,CanDelete,DateCreated,SortName,Overview,MediaSources,MediaStreams,ProviderIds,Tags,Studios,ExternalUrls,PrimaryImageAspectRatio",
-                )
-            }
-            .body()
+        if (s.isSubsonic) wireJson.encodeToJsonElement(item(s, id)).jsonObject
+        else
+            client
+                .get("${s.server}/Items/$id") {
+                    authenticate(s)
+                    parameter("UserId", s.user.id)
+                    parameter(
+                        "Fields",
+                        "People,Genres,CanDelete,DateCreated,SortName,Overview,MediaSources,MediaStreams,ProviderIds,Tags,Studios,ExternalUrls,PrimaryImageAspectRatio",
+                    )
+                }
+                .body()
 
     override suspend fun artists(s: Session): List<Item> {
+        if (s.isSubsonic) return subsonic.artists(s)
         val result = mutableListOf<Item>()
         do {
             val page =
@@ -972,19 +1060,23 @@ open class MediaBrowserApi(
     }
 
     override fun avatar(s: Session, tag: String?): String =
-        URLBuilder("${s.server}/UserImage")
-            .apply {
-                parameters.append("userId", s.user.id)
-                parameters.append("api_key", s.token)
-                tag?.let { parameters.append("tag", it) }
-            }
-            .buildString()
+        if (s.isSubsonic) ""
+        else
+            URLBuilder("${s.server}/UserImage")
+                .apply {
+                    parameters.append("userId", s.user.id)
+                    parameters.append("api_key", s.token)
+                    tag?.let { parameters.append("tag", it) }
+                }
+                .buildString()
 
     override suspend fun profile(s: Session): UserProfile =
-        client.get("${s.server}/Users/${s.user.id}") { authenticate(s) }.body()
+        if (s.isSubsonic) UserProfile()
+        else client.get("${s.server}/Users/${s.user.id}") { authenticate(s) }.body()
 
     override suspend fun playlistInfo(s: Session, id: String): PlaylistInfo =
-        client.get("${s.server}/Playlists/$id/Users/${s.user.id}") { authenticate(s) }.body()
+        if (s.isSubsonic) PlaylistInfo(public = subsonic.playlist(s, id).public)
+        else client.get("${s.server}/Playlists/$id/Users/${s.user.id}") { authenticate(s) }.body()
 
     private suspend fun preferenceDocument(s: Session): JsonObject =
         client
@@ -996,6 +1088,7 @@ open class MediaBrowserApi(
             .body()
 
     override suspend fun preferences(s: Session): LibraryPreferences {
+        if (s.isSubsonic) return LibraryPreferences()
         val custom = preferenceDocument(s)["CustomPrefs"] as? JsonObject ?: JsonObject(emptyMap())
         fun strings(key: LibraryPreferenceKey): List<String>? =
             custom[key.value]?.jsonPrimitive?.contentOrNull?.let { encoded ->
@@ -1090,10 +1183,12 @@ open class MediaBrowserApi(
     }
 
     override fun stream(s: Session, id: String, quality: AudioQuality): String =
-        audioStream(s, id, quality, 0)
+        if (s.isSubsonic) subsonic.streamUrl(s, id, quality.bitrate?.div(1000))
+        else audioStream(s, id, quality, 0)
 
     override fun timeSeekUrl(s: Session, id: String, quality: AudioQuality): ((Long) -> String)? =
-        if (quality.bitrate == null) null else { position -> audioStream(s, id, quality, position) }
+        if (s.isSubsonic || quality.bitrate == null) null
+        else { position -> audioStream(s, id, quality, position) }
 
     private fun audioStream(
         s: Session,
@@ -1121,15 +1216,18 @@ open class MediaBrowserApi(
     }
 
     override fun stream(s: Session, id: String): String =
-        URLBuilder("${s.server}/Audio/$id/stream")
-            .apply {
-                parameters.append("static", "true")
-                parameters.append("api_key", s.token)
-                parameters.append("deviceId", s.deviceId)
-            }
-            .buildString()
+        if (s.isSubsonic) subsonic.streamUrl(s, id)
+        else
+            URLBuilder("${s.server}/Audio/$id/stream")
+                .apply {
+                    parameters.append("static", "true")
+                    parameters.append("api_key", s.token)
+                    parameters.append("deviceId", s.deviceId)
+                }
+                .buildString()
 
     override fun image(s: Session, item: Item, width: Int): String {
+        if (s.isSubsonic) return subsonic.artworkUrl(s, item, width).orEmpty()
         val imageItem =
             if (item.type == "Audio" && item.imageTags["Primary"] == null) item.albumId ?: item.id
             else item.id
@@ -1167,6 +1265,7 @@ open class MediaBrowserApi(
     override fun artworkUrl(s: Session, item: Item, width: Int): String = image(s, item, width)
 
     override suspend fun favorite(s: Session, item: Item, value: Boolean) {
+        if (s.isSubsonic) return subsonic.favorite(s, item, value)
         val path = "${s.server}/Users/${s.user.id}/FavoriteItems/${item.id}"
         if (value) client.post(path) { authenticate(s) }
         else client.delete(path) { authenticate(s) }
@@ -1182,6 +1281,12 @@ open class MediaBrowserApi(
         playingEntryId: String?,
         volume: Int?,
     ) {
+        if (s.isSubsonic) {
+            if (event.isEmpty()) subsonic.scrobble(s, item.id, submission = false)
+            if (event == "/Stopped" && position >= 30_000)
+                subsonic.scrobble(s, item.id, submission = true)
+            return
+        }
         client.post("${s.server}/Sessions/Playing$event") {
             authenticate(s)
             contentType(ContentType.Application.Json)

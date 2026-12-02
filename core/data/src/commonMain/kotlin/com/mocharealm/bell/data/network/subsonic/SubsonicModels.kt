@@ -25,6 +25,9 @@ data class SubsonicResponse(
     val song: SubsonicSong? = null,
     val searchResult3: SubsonicSearchResult? = null,
     val lyrics: SubsonicLyrics? = null,
+    val playlist: SubsonicPlaylist? = null,
+    val playlists: SubsonicPlaylists? = null,
+    val starred2: SubsonicStarred? = null,
 )
 
 @Serializable data class SubsonicError(val code: Int = 0, val message: String = "")
@@ -157,3 +160,30 @@ data class SubsonicLyrics(
 @Serializable data class SubsonicLyricLine(val value: String = "")
 
 private fun Double?.toTicks(): Long = ((this ?: 0.0) * 10_000_000.0).toLong()
+
+@Serializable data class SubsonicPlaylists(val playlist: List<SubsonicPlaylist> = emptyList())
+
+@Serializable
+data class SubsonicPlaylist(
+    val id: String,
+    val name: String,
+    val coverArt: String? = null,
+    val public: Boolean = false,
+    val owner: String? = null,
+    val entry: List<SubsonicSong> = emptyList(),
+) {
+    fun toItem() =
+        Item(
+            id = id,
+            name = name,
+            type = "Playlist",
+            imageTags = coverArt?.let { mapOf("SubsonicCoverArtId" to it) }.orEmpty(),
+        )
+}
+
+@Serializable
+data class SubsonicStarred(
+    val artist: List<SubsonicArtist> = emptyList(),
+    val album: List<SubsonicAlbum> = emptyList(),
+    val song: List<SubsonicSong> = emptyList(),
+)

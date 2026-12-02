@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.settings
 
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.repository.AccountRepository
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
@@ -39,9 +40,16 @@ internal class AccountSettingsActions(
         if (sessions.current.value == session) onAvatarChanged()
     }
 
-    suspend fun addServer(address: String, username: String, password: String) {
+    suspend fun detectServerProtocol(address: String) = account.detectServerProtocol(address)
+
+    suspend fun addServer(
+        address: String,
+        username: String,
+        password: String,
+        protocol: ServerProtocol,
+    ) {
         val previous = session()
-        val next = account.login(address, username, password, previous.deviceId)
+        val next = account.login(address, username, password, previous.deviceId, protocol)
         switchSession(previous, next)
     }
 

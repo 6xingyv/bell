@@ -6,6 +6,7 @@ import com.mocharealm.bell.domain.model.MusicError
 import com.mocharealm.bell.domain.model.MusicErrorKind
 import com.mocharealm.bell.domain.model.MusicException
 import com.mocharealm.bell.domain.model.PlaybackSource
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.repository.DiagnosticCode
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
@@ -53,8 +54,17 @@ internal fun mediaHash(value: String) =
         "%02x".format(it)
     }
 
-internal fun mediaScope(session: Session) =
-    mediaHash(session.storageServer.trimEnd('/').lowercase() + "/" + session.user.id)
+internal fun mediaScope(session: Session): String {
+    val account = session.storageServer.trimEnd('/').lowercase() + "/" + session.user.id
+    return mediaHash(
+        when (session.protocol) {
+            ServerProtocol.Subsonic,
+            ServerProtocol.Plex -> "${session.protocol.name}/$account"
+            ServerProtocol.Jellyfin,
+            ServerProtocol.Emby -> account
+        }
+    )
+}
 
 internal fun atomicMediaText(file: File, text: String) {
     val parent = requireNotNull(file.parentFile)

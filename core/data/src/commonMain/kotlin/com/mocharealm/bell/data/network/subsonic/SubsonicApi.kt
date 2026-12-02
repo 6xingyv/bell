@@ -3,9 +3,11 @@ package com.mocharealm.bell.data.network.subsonic
 
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.LyricDocument
+import com.mocharealm.bell.domain.model.MusicErrorKind
 import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.User
+import com.mocharealm.bell.domain.model.musicRequire
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -106,6 +108,130 @@ class SubsonicApi(private val client: HttpClient) {
             .lyrics
             ?.toLyricDocument() ?: LyricDocument()
 
+    internal suspend fun items(
+        session: Session,
+        types: String,
+        parent: String? = null,
+        search: String? = null,
+        favorites: Boolean = false,
+    ): List<Item> {
+        val requested = types.split(',')
+        if (!search.isNullOrBlank()) {
+            return search(session, search).filter {
+                it.type in requested && (!favorites || it.userData.favorite)
+            }
+        }
+        if (favorites) {
+            val starred = request(session, "getStarred2").starred2 ?: return emptyList()
+            return (starred.album.map(SubsonicAlbum::toItem) +
+                    starred.artist.map(SubsonicArtist::toItem) +
+                    starred.song.map(SubsonicSong::toItem))
+                .filter { it.type in requested }
+        }
+        return requested.flatMap { type ->
+            when (type) {
+                "MusicAlbum" ->
+                    if (parent == null) allAlbums(session) else artist(session, parent).second
+                "MusicArtist" -> artists(session)
+                "Playlist" ->
+                    request(session, "getPlaylists")
+                        .playlists
+                        ?.playlist
+                        .orEmpty()
+                        .map(SubsonicPlaylist::toItem)
+                "Audio" -> if (parent == null) allSongs(session) else album(session, parent).second
+                else -> emptyList()
+            }
+        }
+    }
+
+    internal suspend fun allAlbums(session: Session): List<Item> = pages { offset ->
+        request(
+                session,
+                "getAlbumList2",
+                mapOf(
+                    "type" to "alphabeticalByName",
+                    "size" to "200",
+                    "offset" to offset.toString(),
+                ),
+            )
+            .albumList2
+            ?.album
+            .orEmpty()
+            .map(SubsonicAlbum::toItem)
+    }
+
+    private suspend fun allSongs(session: Session): List<Item> = pages { offset ->
+        request(
+                session,
+                "search3",
+                mapOf(
+                    "query" to "",
+                    "artistCount" to "0",
+                    "albumCount" to "0",
+                    "songCount" to "200",
+                    "songOffset" to offset.toString(),
+                ),
+            )
+            .searchResult3
+            ?.song
+            .orEmpty()
+            .map(SubsonicSong::toItem)
+    }
+
+    private suspend fun pages(load: suspend (Int) -> List<Item>): List<Item> {
+        val result = linkedMapOf<String, Item>()
+        var offset = 0
+        while (true) {
+            val page = load(offset)
+            val previousSize = result.size
+            page.forEach { result[it.id] = it }
+            if (page.isEmpty() || result.size == previousSize) break
+            offset += page.size
+        }
+        return result.values.toList()
+    }
+
+    internal suspend fun item(session: Session, id: String): Item? {
+        for (method in listOf("getSong", "getAlbum", "getArtist", "getPlaylist")) {
+            val result =
+                try {
+                    request(session, method, mapOf("id" to id))
+                } catch (error: SubsonicRequestError) {
+                    if (error.code != 70) throw error
+                    continue
+                }
+            val item =
+                result.song?.toItem()
+                    ?: result.album?.toItem()
+                    ?: result.artist?.toItem()
+                    ?: result.playlist?.toItem()
+            if (item != null) return item
+        }
+        return null
+    }
+
+    internal suspend fun playlist(session: Session, id: String): SubsonicPlaylist =
+        requireNotNull(request(session, "getPlaylist", mapOf("id" to id)).playlist)
+
+    internal suspend fun validate(session: Session) {
+        request(session, "ping")
+    }
+
+    internal suspend fun scrobble(session: Session, id: String, submission: Boolean) {
+        request(session, "scrobble", mapOf("id" to id, "submission" to submission.toString()))
+    }
+
+    internal suspend fun favorite(session: Session, item: Item, value: Boolean) {
+        val key =
+            when (item.type) {
+                "MusicAlbum" -> "albumId"
+                "MusicArtist" -> "artistId"
+                else -> "id"
+            }
+        request(session, if (value) "star" else "unstar", mapOf(key to item.id))
+    }
+
     suspend fun star(session: Session, id: String) {
         request(session, "star", mapOf("id" to id))
     }
@@ -130,8 +256,16 @@ class SubsonicApi(private val client: HttpClient) {
         request(session, "unstar", mapOf("artistId" to id))
     }
 
-    fun streamUrl(session: Session, id: String): String =
-        authenticatedUrl(session, "stream", mapOf("id" to id))
+    fun streamUrl(session: Session, id: String, maxBitRate: Int? = null): String =
+        authenticatedUrl(
+            session,
+            "stream",
+            buildMap {
+                put("id", id)
+                if (maxBitRate != null) put("maxBitRate", maxBitRate.toString())
+                else put("format", "raw")
+            },
+        )
 
     fun artworkUrl(session: Session, item: Item, size: Int? = null): String? =
         item.imageTags["SubsonicCoverArtId"]?.let { coverArtUrl(session, it, size) }
@@ -167,9 +301,9 @@ class SubsonicApi(private val client: HttpClient) {
                 }
                 .buildString()
         val response = client.get(url).body<SubsonicEnvelope>().response
-        check(response.status == "ok") {
-            response.error?.let { "Subsonic API error ${it.code}: ${it.message}" }
-                ?: "Subsonic API returned status ${response.status}"
+        if (response.status != "ok") {
+            musicRequire(response.error?.code !in 40..50, MusicErrorKind.Unauthorized)
+            throw SubsonicRequestError(response.error?.code, response.error?.message.orEmpty())
         }
         return response
     }
@@ -221,3 +355,5 @@ class SubsonicApi(private val client: HttpClient) {
         return pair[0] to pair[1]
     }
 }
+
+private class SubsonicRequestError(val code: Int?, message: String) : IllegalStateException(message)

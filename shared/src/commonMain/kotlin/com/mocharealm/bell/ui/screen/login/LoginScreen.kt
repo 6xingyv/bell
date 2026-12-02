@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.error
@@ -32,6 +31,8 @@ import com.mocharealm.bell.ui.composables.BellGroup
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.referenceTopInset
+import com.mocharealm.bell.ui.screen.settings.ServerProtocolSelector
+import com.mocharealm.bell.ui.screen.settings.rememberServerProtocolSelection
 import com.mocharealm.bell.ui.utils.displayText
 import org.jetbrains.compose.resources.stringResource
 
@@ -51,6 +52,12 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
     val form by viewModel.form.collectAsState()
     val savedServers by viewModel.inactive.collectAsState()
     val server = form.server
+    val protocol =
+        rememberServerProtocolSelection(
+            server,
+            !observedState.loading,
+            viewModel.detectServerProtocol,
+        )
     val user = form.user
     val password = form.password
     BellFormSurface {
@@ -69,6 +76,7 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
                         { viewModel.accept(LoginIntent.ServerChanged(it)) },
                         text_server_address,
                     )
+                    ServerProtocolSelector(protocol, !observedState.loading)
                     BellField(
                         user,
                         { viewModel.accept(LoginIntent.UserChanged(it)) },
@@ -86,9 +94,16 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
             item {
                 BellButton(
                     if (observedState.loading) text_connecting else text_connect_library,
-                    { viewModel.accept(LoginIntent.Submit) },
+                    {
+                        protocol.selected?.let {
+                            viewModel.accept(LoginIntent.SubmitWithProtocol(it))
+                        }
+                    },
                     Modifier.fillMaxWidth(),
-                    !observedState.loading && user.isNotBlank() && server.isNotBlank(),
+                    !observedState.loading &&
+                        user.isNotBlank() &&
+                        server.isNotBlank() &&
+                        protocol.canConnect,
                 )
             }
             if (savedServers.isNotEmpty()) {

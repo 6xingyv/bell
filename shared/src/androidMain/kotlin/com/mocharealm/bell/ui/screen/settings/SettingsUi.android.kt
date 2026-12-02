@@ -192,6 +192,6 @@ internal actual fun SettingsPopupSelector(
         selected = selected,
         items = options.keys.toList(),
         onSelected = onSelected,
-        label = { options.getValue(it) },
+        label = { options[it] ?: it },
     )
 }

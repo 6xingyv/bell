@@ -266,7 +266,7 @@ internal actual fun SettingsPopupSelector(
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MusicText(options.getValue(selected), 17, MusicAccent)
+                MusicText(options[selected] ?: selected, 17, MusicAccent)
                 MusicIcon("chevron.up.chevron.down", MusicAccent, 18.dp)
             }
         }

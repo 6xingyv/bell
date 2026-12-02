@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,6 +39,11 @@ internal fun ServerNameSettings(
     val operation = rememberSettingsAccountOperation()
     var showInput by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf(TextFieldValue()) }
+    var formRevision by remember { mutableStateOf(0) }
+    val protocol =
+        key(formRevision) {
+            rememberServerProtocolSelection(address.text, showInput, account::detectServerProtocol)
+        }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val add = stringResource(Res.string.settings_add_server)
@@ -88,6 +94,7 @@ internal fun ServerNameSettings(
                             showTopSeparator = servers.isNotEmpty(),
                             enabled = !operation.running,
                         ) {
+                            formRevision++
                             address = TextFieldValue()
                             username = ""
                             password = ""
@@ -128,14 +135,24 @@ internal fun ServerNameSettings(
                 SettingsAlertAction(
                     stringResource(Res.string.connect_library),
                     {
-                        operation.run {
-                            account.addServer(address.text.trim(), username.trim(), password)
-                            closeInput()
-                            done()
-                        }
+                        val selected = protocol.selected
+                        if (selected != null)
+                            operation.run {
+                                account.addServer(
+                                    address.text.trim(),
+                                    username.trim(),
+                                    password,
+                                    selected,
+                                )
+                                closeInput()
+                                done()
+                            }
                     },
                     enabled =
-                        address.text.isNotBlank() && username.isNotBlank() && !operation.running,
+                        address.text.isNotBlank() &&
+                            username.isNotBlank() &&
+                            !operation.running &&
+                            protocol.canConnect,
                 ),
             ),
     ) {
@@ -145,6 +162,7 @@ internal fun ServerNameSettings(
                 { address = it },
                 stringResource(Res.string.server_address),
             )
+            ServerProtocolSelector(protocol, !operation.running)
             BellField(username, { username = it }, stringResource(Res.string.username))
             BellField(
                 password,

@@ -2,6 +2,7 @@
 package com.mocharealm.bell.ui.screen.login
 
 import com.mocharealm.bell.domain.model.MusicError
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.ui.mvi.FeatureViewModel
 import kotlinx.coroutines.CancellationException
@@ -24,6 +25,8 @@ sealed interface LoginIntent {
 
     data object Submit : LoginIntent
 
+    data class SubmitWithProtocol(val protocol: ServerProtocol) : LoginIntent
+
     data class Login(val server: String, val user: String, val password: String) : LoginIntent
 }
 
@@ -32,6 +35,11 @@ class LoginViewModel(
     private val mapError: (Exception) -> MusicError,
     val inactive: StateFlow<List<Session>> = MutableStateFlow(emptyList()),
     private val resume: suspend (Session) -> Unit = {},
+    val detectServerProtocol: suspend (String) -> ServerProtocol? = { null },
+    private val loginWithProtocol: suspend (String, String, String, ServerProtocol?) -> Unit =
+        { server, user, password, _ ->
+            login(server, user, password)
+        },
 ) : FeatureViewModel<LoginIntent>() {
     private val formMutable = MutableStateFlow(LoginForm())
     val form: StateFlow<LoginForm> = formMutable
@@ -55,8 +63,14 @@ class LoginViewModel(
                 formMutable.value = current.copy(password = intent.value)
                 return
             }
-            LoginIntent.Submit -> {
-                submit(current.server, current.user, current.password)
+            LoginIntent.Submit,
+            is LoginIntent.SubmitWithProtocol -> {
+                submit(
+                    current.server,
+                    current.user,
+                    current.password,
+                    (intent as? LoginIntent.SubmitWithProtocol)?.protocol,
+                )
                 formMutable.value = current.copy(password = "")
                 return
             }
@@ -67,8 +81,13 @@ class LoginViewModel(
 
     fun resumeSavedServer(server: Session) = runLogin { resume(server) }
 
-    private fun submit(server: String, user: String, password: String) = runLogin {
-        login(server, user, password)
+    private fun submit(
+        server: String,
+        user: String,
+        password: String,
+        protocol: ServerProtocol? = null,
+    ) = runLogin {
+        loginWithProtocol(server, user, password, protocol)
     }
 
     private fun runLogin(connect: suspend () -> Unit) {

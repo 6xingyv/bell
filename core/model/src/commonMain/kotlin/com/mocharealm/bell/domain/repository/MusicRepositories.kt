@@ -10,11 +10,22 @@ import com.mocharealm.bell.domain.model.LibraryPreferenceKey
 import com.mocharealm.bell.domain.model.LibraryPreferences
 import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.PlaylistInfo
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.UserProfile
 
 interface AccountRepository {
     suspend fun login(server: String, username: String, password: String, deviceId: String): Session
+
+    suspend fun detectServerProtocol(server: String): ServerProtocol? = null
+
+    suspend fun login(
+        server: String,
+        username: String,
+        password: String,
+        deviceId: String,
+        protocol: ServerProtocol?,
+    ): Session = login(server, username, password, deviceId)
 
     suspend fun supportsQuickConnect(session: Session): Boolean = false
 

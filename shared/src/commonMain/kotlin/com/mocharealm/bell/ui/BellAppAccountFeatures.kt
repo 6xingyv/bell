@@ -126,6 +126,10 @@ internal fun rememberBellAppAccountFeatures(
                 login = { server, user, password ->
                     authenticate(server, user, password, deviceId)
                 },
+                detectServerProtocol = repositories.account::detectServerProtocol,
+                loginWithProtocol = { server, user, password, protocol ->
+                    authenticate(server, user, password, deviceId, protocol)
+                },
                 mapError = ::networkMusicError,
                 inactive = connections.inactive,
                 resume = accountActions::switchServer,

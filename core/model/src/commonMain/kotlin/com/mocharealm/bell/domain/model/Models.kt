@@ -27,9 +27,11 @@ data class Session(
     val storageServer: String = server,
     val protocol: ServerProtocol = ServerProtocol.Jellyfin,
 ) {
-    fun sameServer(other: Session): Boolean =
-        if (serverId.isNotBlank() && other.serverId.isNotBlank()) serverId == other.serverId
+    fun sameServer(other: Session): Boolean {
+        if (protocol != other.protocol) return false
+        return if (serverId.isNotBlank() && other.serverId.isNotBlank()) serverId == other.serverId
         else addresses.any { it in other.addresses } || server == other.server
+    }
 }
 
 @Serializable
