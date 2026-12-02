@@ -6,6 +6,7 @@ import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.repository.AccountRepository
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.domain.usecase.ManageServerConnections
+import kotlinx.coroutines.ensureActive
 
 internal class AccountSettingsActions(
     private val account: AccountRepository,
@@ -41,6 +42,13 @@ internal class AccountSettingsActions(
     }
 
     suspend fun detectServerProtocol(address: String) = account.detectServerProtocol(address)
+
+    suspend fun addPlexServer(address: String, openBrowser: (String) -> Unit) {
+        val previous = session()
+        val next = account.authorizePlex(address, previous.deviceId, openBrowser)
+        kotlin.coroutines.coroutineContext.ensureActive()
+        switchSession(previous, next)
+    }
 
     suspend fun addServer(
         address: String,

@@ -27,6 +27,12 @@ interface AccountRepository {
         protocol: ServerProtocol?,
     ): Session = login(server, username, password, deviceId)
 
+    suspend fun authorizePlex(
+        server: String,
+        deviceId: String,
+        openBrowser: (String) -> Unit,
+    ): Session = error("Plex sign-in unavailable")
+
     suspend fun supportsQuickConnect(session: Session): Boolean = false
 
     suspend fun serverName(session: Session): String
@@ -150,6 +156,9 @@ interface StreamRepository {
     fun stream(session: Session, id: String): String
 
     fun stream(session: Session, id: String, quality: AudioQuality): String = stream(session, id)
+
+    suspend fun resolveStream(session: Session, id: String, quality: AudioQuality): String =
+        stream(session, id, quality)
 
     fun timeSeekUrl(session: Session, id: String, quality: AudioQuality): ((Long) -> String)? = null
 }

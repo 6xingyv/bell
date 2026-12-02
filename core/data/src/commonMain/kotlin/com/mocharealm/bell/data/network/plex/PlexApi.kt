@@ -9,9 +9,10 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.request
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.URLBuilder
-import io.ktor.http.appendPathSegments
 import io.ktor.http.encodeURLParameter
 
 private const val PLEX_ACCOUNT_API = "https://plex.tv/api/v2"
@@ -128,12 +129,16 @@ class PlexApi(
     fun artworkUrl(session: Session, item: Item, backdrop: Boolean = false): String? =
         item.imageTags[if (backdrop) "PlexArt" else "PlexThumb"]?.let { artworkUrl(session, it) }
 
-    private suspend fun request(
+    internal suspend fun request(
         session: Session,
         path: String,
         parameters: Map<String, String> = emptyMap(),
+        method: HttpMethod = HttpMethod.Get,
+        headers: Map<String, String> = emptyMap(),
     ) =
-        client.get(resolve(session.server, path)) {
+        client.request(resolve(session.server, path)) {
+            this.method = method
+            headers.forEach { (key, value) -> header(key, value) }
             requirePlexSession(session)
             header(HttpHeaders.Accept, "application/json")
             plexHeaders()
@@ -143,23 +148,16 @@ class PlexApi(
 
     private fun authenticatedMediaUrl(session: Session, path: String): String {
         requirePlexSession(session)
-        val url =
-            if (path.startsWith("http://") || path.startsWith("https://")) URLBuilder(path)
-            else
-                URLBuilder(session.server).apply {
-                    val segments = path.trimStart('/').split('/')
-                    appendPathSegments(*segments.toTypedArray())
-                }
-        return url.apply { parameters.append("X-Plex-Token", session.token) }.buildString()
+        return URLBuilder(resolve(session.server, path))
+            .apply {
+                parameters["X-Plex-Token"] = session.token
+            }
+            .buildString()
     }
 
     private fun resolve(server: String, path: String): String {
-        if (path.startsWith("http://") || path.startsWith("https://")) return path
-        return URLBuilder(server)
-            .apply {
-                appendPathSegments(*path.trimStart('/').split('/').toTypedArray())
-            }
-            .buildString()
+        require(path.startsWith('/') && !path.startsWith("//"))
+        return server.trimEnd('/') + path
     }
 
     private fun requirePlexSession(session: Session) {

@@ -127,6 +127,9 @@ internal fun rememberBellAppAccountFeatures(
                     authenticate(server, user, password, deviceId)
                 },
                 detectServerProtocol = repositories.account::detectServerProtocol,
+                authorizePlex = { server, open ->
+                    authenticate.authorizePlex(server, deviceId, open)
+                },
                 loginWithProtocol = { server, user, password, protocol ->
                     authenticate(server, user, password, deviceId, protocol)
                 },

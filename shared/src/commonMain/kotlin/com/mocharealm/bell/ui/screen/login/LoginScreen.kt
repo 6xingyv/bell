@@ -11,17 +11,21 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.password
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.app_name
+import com.mocharealm.bell.resources.cancel
 import com.mocharealm.bell.resources.connect_library
 import com.mocharealm.bell.resources.connecting
 import com.mocharealm.bell.resources.login_subtitle
 import com.mocharealm.bell.resources.password
 import com.mocharealm.bell.resources.server_address
+import com.mocharealm.bell.resources.server_type_plex_sign_in
 import com.mocharealm.bell.resources.settings_server
 import com.mocharealm.bell.resources.username
 import com.mocharealm.bell.ui.composables.BellButton
@@ -58,6 +62,8 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
             !observedState.loading,
             viewModel.detectServerProtocol,
         )
+    val isPlex = protocol.selected == ServerProtocol.Plex
+    val openBrowser = LocalUriHandler.current
     val user = form.user
     val password = form.password
     BellFormSurface {
@@ -73,38 +79,54 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
                 BellGroup {
                     BellField(
                         server,
-                        { viewModel.accept(LoginIntent.ServerChanged(it)) },
+                        {
+                            if (!observedState.loading)
+                                viewModel.accept(LoginIntent.ServerChanged(it))
+                        },
                         text_server_address,
                     )
                     ServerProtocolSelector(protocol, !observedState.loading)
-                    BellField(
-                        user,
-                        { viewModel.accept(LoginIntent.UserChanged(it)) },
-                        text_username,
-                    )
-                    BellField(
-                        password,
-                        { viewModel.accept(LoginIntent.PasswordChanged(it)) },
-                        text_password,
-                        true,
-                    )
+                    if (!isPlex) {
+                        BellField(
+                            user,
+                            { viewModel.accept(LoginIntent.UserChanged(it)) },
+                            text_username,
+                        )
+                        BellField(
+                            password,
+                            { viewModel.accept(LoginIntent.PasswordChanged(it)) },
+                            text_password,
+                            true,
+                        )
+                    }
                 }
             }
             errorText?.let { item { MusicText(it, 15, MusicAccent, lines = 3) } }
             item {
                 BellButton(
-                    if (observedState.loading) text_connecting else text_connect_library,
+                    when {
+                        observedState.loading -> text_connecting
+                        isPlex -> stringResource(Res.string.server_type_plex_sign_in)
+                        else -> text_connect_library
+                    },
                     {
-                        protocol.selected?.let {
-                            viewModel.accept(LoginIntent.SubmitWithProtocol(it))
-                        }
+                        if (isPlex) viewModel.signInWithPlex(openBrowser::openUri)
+                        else
+                            protocol.selected?.let {
+                                viewModel.accept(LoginIntent.SubmitWithProtocol(it))
+                            }
                     },
                     Modifier.fillMaxWidth(),
                     !observedState.loading &&
-                        user.isNotBlank() &&
+                        (isPlex || user.isNotBlank()) &&
                         server.isNotBlank() &&
                         protocol.canConnect,
                 )
+            }
+            if (isPlex && observedState.loading) {
+                item {
+                    BellButton(stringResource(Res.string.cancel), viewModel::cancelSignIn)
+                }
             }
             if (savedServers.isNotEmpty()) {
                 item { MusicText(stringResource(Res.string.settings_server), 20) }

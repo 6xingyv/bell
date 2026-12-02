@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
-package com.mocharealm.bell.data.network
+package com.mocharealm.bell.data.network.mediabrowser
 
 import com.mocharealm.bell.domain.repository.RemoteHandoffOptions
 import com.mocharealm.bell.domain.repository.RemotePlaybackCommand

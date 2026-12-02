@@ -12,7 +12,6 @@ import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.server_type
 import com.mocharealm.bell.resources.server_type_choose
 import com.mocharealm.bell.resources.server_type_detecting
-import com.mocharealm.bell.resources.server_type_plex_sign_in
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
@@ -26,7 +25,7 @@ internal class ServerProtocolSelection {
         get() = manual ?: detected
 
     val canConnect
-        get() = selected != null && selected != ServerProtocol.Plex
+        get() = selected != null
 }
 
 @Composable
@@ -66,9 +65,6 @@ internal fun ServerProtocolSelector(selection: ServerProtocolSelection, enabled:
     val options = ServerProtocol.entries.associate { it.name to it.name }
     SettingsListRow(
         title = stringResource(Res.string.server_type),
-        subtitle =
-            if (selected == ServerProtocol.Plex) stringResource(Res.string.server_type_plex_sign_in)
-            else null,
         detail = if (!enabled) selected?.name ?: placeholder else null,
         showDisclosure = false,
         enabled = enabled,

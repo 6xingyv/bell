@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
-package com.mocharealm.bell.data.network.mediabrowser
+package com.mocharealm.bell.data.network
 
 import com.mocharealm.bell.domain.model.ServerProtocol
 import io.ktor.client.HttpClient
@@ -30,10 +30,7 @@ internal class ServerProtocolProbe(private val client: HttpClient) {
             if (base.endsWith("/emby", true)) null else mediaBrowserProtocol("$base/emby")
         }
         val plex = async {
-            val identity = read("$base/identity")?.get("MediaContainer") as? JsonObject
-            identity != null &&
-                !identity.text("machineIdentifier").isNullOrBlank() &&
-                !identity.text("version").isNullOrBlank()
+            plexId(base) != null
         }
         when {
             subsonic.await() -> ServerProtocol.Subsonic
@@ -42,6 +39,12 @@ internal class ServerProtocolProbe(private val client: HttpClient) {
             plex.await() -> ServerProtocol.Plex
             else -> null
         }
+    }
+
+    suspend fun plexId(base: String): String? {
+        val identity = read("$base/identity")?.get("MediaContainer") as? JsonObject ?: return null
+        if (identity.text("version").isNullOrBlank()) return null
+        return identity.text("machineIdentifier")?.takeIf { it.isNotBlank() }
     }
 
     suspend fun embyBase(base: String): String? =

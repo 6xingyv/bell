@@ -17,6 +17,7 @@ import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.utils.displayText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 internal class SettingsAccountOperation(private val scope: CoroutineScope) {
@@ -26,6 +27,12 @@ internal class SettingsAccountOperation(private val scope: CoroutineScope) {
     var error by mutableStateOf<MusicError?>(null)
         private set
 
+    private var job: Job? = null
+
+    fun cancel() {
+        job?.cancel()
+    }
+
     fun clearError() {
         error = null
     }
@@ -34,7 +41,7 @@ internal class SettingsAccountOperation(private val scope: CoroutineScope) {
         if (running) return
         running = true
         error = null
-        scope.launch {
+        job = scope.launch {
             try {
                 action()
             } catch (error: CancellationException) {

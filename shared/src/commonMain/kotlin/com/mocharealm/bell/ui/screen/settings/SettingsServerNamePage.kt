@@ -11,13 +11,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.cancel
 import com.mocharealm.bell.resources.connect_library
 import com.mocharealm.bell.resources.password
 import com.mocharealm.bell.resources.server_address
+import com.mocharealm.bell.resources.server_type_plex_sign_in
 import com.mocharealm.bell.resources.settings_add_server
 import com.mocharealm.bell.resources.settings_refresh_server
 import com.mocharealm.bell.resources.settings_server
@@ -44,6 +47,8 @@ internal fun ServerNameSettings(
         key(formRevision) {
             rememberServerProtocolSelection(address.text, showInput, account::detectServerProtocol)
         }
+    val isPlex = protocol.selected == ServerProtocol.Plex
+    val openBrowser = LocalUriHandler.current
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val add = stringResource(Res.string.settings_add_server)
@@ -120,7 +125,12 @@ internal fun ServerNameSettings(
     }
 
     SettingsAlertDialog(
-        onDismissRequest = { if (!operation.running) closeInput() },
+        onDismissRequest = {
+            if (!operation.running || isPlex) {
+                operation.cancel()
+                closeInput()
+            }
+        },
         title = add,
         message = if (showInput) operation.error?.displayText() else null,
         visible = showInput,
@@ -128,29 +138,39 @@ internal fun ServerNameSettings(
             listOf(
                 SettingsAlertAction(
                     stringResource(Res.string.cancel),
-                    ::closeInput,
+                    {
+                        operation.cancel()
+                        closeInput()
+                    },
                     SettingsAlertActionRole.Cancel,
-                    enabled = !operation.running,
+                    enabled = !operation.running || isPlex,
                 ),
                 SettingsAlertAction(
-                    stringResource(Res.string.connect_library),
+                    stringResource(
+                        if (isPlex) Res.string.server_type_plex_sign_in
+                        else Res.string.connect_library
+                    ),
                     {
                         val selected = protocol.selected
                         if (selected != null)
                             operation.run {
-                                account.addServer(
-                                    address.text.trim(),
-                                    username.trim(),
-                                    password,
-                                    selected,
-                                )
+                                if (selected == ServerProtocol.Plex) {
+                                    account.addPlexServer(address.text.trim(), openBrowser::openUri)
+                                } else {
+                                    account.addServer(
+                                        address.text.trim(),
+                                        username.trim(),
+                                        password,
+                                        selected,
+                                    )
+                                }
                                 closeInput()
                                 done()
                             }
                     },
                     enabled =
                         address.text.isNotBlank() &&
-                            username.isNotBlank() &&
+                            (isPlex || username.isNotBlank()) &&
                             !operation.running &&
                             protocol.canConnect,
                 ),
@@ -159,17 +179,19 @@ internal fun ServerNameSettings(
         SettingsAlertFields {
             SettingsAddressInput(
                 address,
-                { address = it },
+                { if (!operation.running) address = it },
                 stringResource(Res.string.server_address),
             )
             ServerProtocolSelector(protocol, !operation.running)
-            BellField(username, { username = it }, stringResource(Res.string.username))
-            BellField(
-                password,
-                { password = it },
-                stringResource(Res.string.password),
-                secret = true,
-            )
+            if (!isPlex) {
+                BellField(username, { username = it }, stringResource(Res.string.username))
+                BellField(
+                    password,
+                    { password = it },
+                    stringResource(Res.string.password),
+                    secret = true,
+                )
+            }
         }
     }
 }

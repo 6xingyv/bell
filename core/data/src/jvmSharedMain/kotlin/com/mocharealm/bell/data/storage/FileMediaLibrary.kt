@@ -147,7 +147,7 @@ class FileMediaLibrary(
             "Offline media operations require an OfflineMediaSource"
         }
 
-    private fun audioSource(
+    private suspend fun audioSource(
         streams: StreamRepository,
         session: Session,
         item: Item,
@@ -156,7 +156,7 @@ class FileMediaLibrary(
         val originalKey = mediaScope(session) + "/" + item.id
         val key = quality.bitrate?.let { "$originalKey/aac-$it" } ?: originalKey
         return PlaybackSource(
-            streams.stream(session, item.id, quality),
+            streams.resolveStream(session, item.id, quality),
             key,
             streams.timeSeekUrl(session, item.id, quality),
         )

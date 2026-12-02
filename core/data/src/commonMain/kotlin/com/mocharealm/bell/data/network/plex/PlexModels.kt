@@ -5,6 +5,7 @@ import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.User
+import kotlin.time.ExperimentalTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -102,6 +103,7 @@ data class PlexItemsResponse(
 data class PlexItemsContainer(
     val Metadata: List<PlexMetadata> = emptyList(),
     val Directory: List<PlexMetadata> = emptyList(),
+    val totalSize: Int? = null,
 )
 
 @Serializable
@@ -120,9 +122,15 @@ data class PlexMetadata(
     val grandparentRatingKey: String? = null,
     val grandparentTitle: String? = null,
     val duration: Long? = null,
+    val playlistType: String? = null,
+    val addedAt: Long? = null,
+    val lastViewedAt: Long? = null,
+    val viewCount: Int? = null,
+    val userRating: Double? = null,
     val Genre: List<PlexGenre> = emptyList(),
     val Media: List<PlexMedia> = emptyList(),
 ) {
+    @OptIn(ExperimentalTime::class)
     fun toItem(): Item {
         val normalizedType = type.lowercase()
         val itemType =
@@ -130,6 +138,7 @@ data class PlexMetadata(
                 "artist" -> "MusicArtist"
                 "album" -> "MusicAlbum"
                 "track" -> "Audio"
+                "playlist" -> "Playlist"
                 else -> type
             }
         val artistName = grandparentTitle ?: if (normalizedType == "album") parentTitle else null
@@ -159,6 +168,14 @@ data class PlexMetadata(
                     art?.let { put("PlexArt", it) }
                 },
             overview = summary,
+            created = addedAt?.let { kotlin.time.Instant.fromEpochSeconds(it).toString() },
+            userData =
+                com.mocharealm.bell.domain.model.UserData(
+                    favorite = (userRating ?: 0.0) >= 10.0,
+                    playCount = viewCount ?: 0,
+                    lastPlayed =
+                        lastViewedAt?.let { kotlin.time.Instant.fromEpochSeconds(it).toString() },
+                ),
         )
     }
 }

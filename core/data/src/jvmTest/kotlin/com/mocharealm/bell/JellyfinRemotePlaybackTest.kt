@@ -3,7 +3,8 @@ package com.mocharealm.bell
 
 import com.mocharealm.bell.data.network.JellyfinApi
 import com.mocharealm.bell.data.network.configureClient
-import com.mocharealm.bell.data.network.decodeRemotePlayback
+import com.mocharealm.bell.data.network.mediabrowser.decodeRemotePlayback
+import com.mocharealm.bell.data.network.repositories
 import com.mocharealm.bell.data.network.wireJson
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.User
@@ -120,7 +121,7 @@ class JellyfinRemotePlaybackTest {
                 configureClient(this)
             }
             .use { client ->
-                val api = JellyfinApi(client)
+                val api = JellyfinApi(client).repositories().remotePlayback
                 val target = api.playbackDevices(session).single()
                 assertEquals("Desk", target.label)
                 assertNull(target.item)

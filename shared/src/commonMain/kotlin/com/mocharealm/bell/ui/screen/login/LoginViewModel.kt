@@ -36,6 +36,9 @@ class LoginViewModel(
     val inactive: StateFlow<List<Session>> = MutableStateFlow(emptyList()),
     private val resume: suspend (Session) -> Unit = {},
     val detectServerProtocol: suspend (String) -> ServerProtocol? = { null },
+    private val authorizePlex: suspend (String, (String) -> Unit) -> Unit = { _, _ ->
+        error("Plex sign-in unavailable")
+    },
     private val loginWithProtocol: suspend (String, String, String, ServerProtocol?) -> Unit =
         { server, user, password, _ ->
             login(server, user, password)
@@ -77,6 +80,16 @@ class LoginViewModel(
             else -> Unit
         }
         if (intent is LoginIntent.Login) submit(intent.server, intent.user, intent.password)
+    }
+
+    fun signInWithPlex(openBrowser: (String) -> Unit) = runLogin {
+        authorizePlex(formMutable.value.server, openBrowser)
+    }
+
+    fun cancelSignIn() {
+        requestId++
+        loginJob?.cancel()
+        stateMutable.value = LoginState()
     }
 
     fun resumeSavedServer(server: Session) = runLogin { resume(server) }

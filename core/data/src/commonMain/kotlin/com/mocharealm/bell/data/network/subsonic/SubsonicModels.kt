@@ -28,6 +28,9 @@ data class SubsonicResponse(
     val playlist: SubsonicPlaylist? = null,
     val playlists: SubsonicPlaylists? = null,
     val starred2: SubsonicStarred? = null,
+    val lyricsList: SubsonicLyricsList? = null,
+    val jukeboxPlaylist: SubsonicJukebox? = null,
+    val jukeboxStatus: SubsonicJukebox? = null,
 )
 
 @Serializable data class SubsonicError(val code: Int = 0, val message: String = "")
@@ -187,3 +190,26 @@ data class SubsonicStarred(
     val album: List<SubsonicAlbum> = emptyList(),
     val song: List<SubsonicSong> = emptyList(),
 )
+
+@Serializable
+data class SubsonicJukebox(
+    val currentIndex: Int = -1,
+    val playing: Boolean = false,
+    val position: Long = 0,
+    val gain: Double? = null,
+    val entry: List<SubsonicSong> = emptyList(),
+)
+
+@Serializable
+data class SubsonicLyricsList(val structuredLyrics: List<SubsonicStructuredLyrics> = emptyList())
+
+@Serializable
+data class SubsonicStructuredLyrics(
+    val displayArtist: String? = null,
+    val lang: String? = null,
+    val synced: Boolean = false,
+    val offset: Long = 0,
+    val line: List<SubsonicTimedLine> = emptyList(),
+)
+
+@Serializable data class SubsonicTimedLine(val start: Long? = null, val value: String = "")

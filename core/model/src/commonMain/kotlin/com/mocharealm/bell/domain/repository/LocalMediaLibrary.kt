@@ -2,6 +2,7 @@
 package com.mocharealm.bell.domain.repository
 
 import com.mocharealm.bell.domain.model.AudioDeliveryPolicy
+import com.mocharealm.bell.domain.model.AudioQuality
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.PlaybackSource
@@ -93,7 +94,7 @@ object NoLocalMediaLibrary : LocalMediaLibrary {
 
     override suspend fun source(streams: StreamRepository, session: Session, item: Item) =
         PlaybackSource(
-            streams.stream(session, item.id),
+            streams.resolveStream(session, item.id, AudioQuality.Original),
             session.server + "/" + session.user.id + "/" + item.id,
         )
 }

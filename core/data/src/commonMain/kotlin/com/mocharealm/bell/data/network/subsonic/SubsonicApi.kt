@@ -214,6 +214,63 @@ class SubsonicApi(private val client: HttpClient) {
     internal suspend fun playlist(session: Session, id: String): SubsonicPlaylist =
         requireNotNull(request(session, "getPlaylist", mapOf("id" to id)).playlist)
 
+    internal suspend fun addToPlaylist(session: Session, id: String, ids: List<String>) {
+        request(
+            session,
+            "updatePlaylist",
+            mapOf("playlistId" to id),
+            ids.map { "songIdToAdd" to it },
+        )
+    }
+
+    internal suspend fun createPlaylist(session: Session, name: String, ids: List<String>): String =
+        requireNotNull(
+            request(
+                    session,
+                    "createPlaylist",
+                    mapOf("name" to name),
+                    ids.map { "songId" to it },
+                )
+                .playlist
+                ?.id
+        )
+
+    internal suspend fun renamePlaylist(session: Session, id: String, name: String) {
+        request(session, "updatePlaylist", mapOf("playlistId" to id, "name" to name))
+    }
+
+    internal suspend fun deletePlaylist(session: Session, id: String) {
+        request(session, "deletePlaylist", mapOf("id" to id))
+    }
+
+    internal suspend fun jukebox(
+        session: Session,
+        action: String,
+        options: Map<String, String> = emptyMap(),
+        ids: List<String> = emptyList(),
+    ): SubsonicJukebox? {
+        val response =
+            try {
+                request(
+                    session,
+                    "jukeboxControl",
+                    options + ("action" to action),
+                    ids.map { "id" to it },
+                )
+            } catch (error: com.mocharealm.bell.domain.model.MusicException) {
+                if (action == "get" && error.error.kind == MusicErrorKind.Unauthorized) return null
+                throw error
+            } catch (error: SubsonicRequestError) {
+                if (action == "get" && error.code in listOf(0, 70)) return null
+                throw error
+            } catch (error: io.ktor.client.plugins.ClientRequestException) {
+                if (action == "get" && error.response.status.value in listOf(401, 403, 404, 501))
+                    return null
+                throw error
+            }
+        return response.jukeboxPlaylist ?: response.jukeboxStatus
+    }
+
     internal suspend fun validate(session: Session) {
         request(session, "ping")
     }
@@ -231,6 +288,28 @@ class SubsonicApi(private val client: HttpClient) {
             }
         request(session, if (value) "star" else "unstar", mapOf(key to item.id))
     }
+
+    internal suspend fun lyricsById(session: Session, id: String): LyricDocument {
+        val tracks =
+            try {
+                request(session, "getLyricsBySongId", mapOf("id" to id))
+                    .lyricsList
+                    ?.structuredLyrics
+                    .orEmpty()
+            } catch (error: SubsonicRequestError) {
+                if (error.code !in listOf(0, 70)) throw error
+                emptyList()
+            } catch (error: io.ktor.client.plugins.ClientRequestException) {
+                if (error.response.status.value !in listOf(404, 405, 501)) throw error
+                emptyList()
+            }
+        if (tracks.any { it.line.isNotEmpty() }) return tracks.toLyricDocument()
+        val song = song(session, id)
+        return lyrics(session, song.albumArtist.orEmpty(), song.name)
+    }
+
+    internal suspend fun artistTracks(session: Session, id: String): List<Item> =
+        artist(session, id).second.flatMap { album(session, it.id).second }
 
     suspend fun star(session: Session, id: String) {
         request(session, "star", mapOf("id" to id))
@@ -284,6 +363,7 @@ class SubsonicApi(private val client: HttpClient) {
         session: Session,
         method: String,
         parameters: Map<String, String> = emptyMap(),
+        repeated: List<Pair<String, String>> = emptyList(),
     ): SubsonicResponse {
         require(session.protocol == ServerProtocol.Subsonic) { "Session is not a Subsonic session" }
         val (salt, token) = session.credentials()
@@ -298,6 +378,7 @@ class SubsonicApi(private val client: HttpClient) {
                     this.parameters.append("c", CLIENT_NAME)
                     this.parameters.append("f", "json")
                     parameters.forEach { (key, value) -> this.parameters.append(key, value) }
+                    repeated.forEach { (key, value) -> this.parameters.append(key, value) }
                 }
                 .buildString()
         val response = client.get(url).body<SubsonicEnvelope>().response

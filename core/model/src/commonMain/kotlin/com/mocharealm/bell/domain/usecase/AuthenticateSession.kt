@@ -13,6 +13,17 @@ class AuthenticateSession(
     private val account: AccountRepository,
     private val sessions: ActiveSessionRepository,
 ) {
+    suspend fun authorizePlex(
+        server: String,
+        deviceId: String,
+        openBrowser: (String) -> Unit,
+    ): Session {
+        val session = account.authorizePlex(server, deviceId, openBrowser)
+        currentCoroutineContext().ensureActive()
+        sessions.setCurrent(session)
+        return session
+    }
+
     suspend operator fun invoke(
         server: String,
         username: String,
