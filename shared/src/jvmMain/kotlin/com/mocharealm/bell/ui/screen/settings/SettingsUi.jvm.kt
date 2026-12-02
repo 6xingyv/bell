@@ -31,18 +31,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.ui.composables.BellField
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicIcon
-import com.mocharealm.bell.ui.composables.MusicSwipeRow
-import com.mocharealm.bell.ui.composables.MusicSwipeRowActions
-import com.mocharealm.bell.ui.composables.MusicSwipeRowState
 import com.mocharealm.bell.ui.composables.MusicText
 
 @Composable
@@ -51,23 +49,45 @@ actual fun SettingsAppearance(dark: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-actual fun SettingsGroupedList(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+actual fun SettingsGroupedList(
+    modifier: Modifier,
+    rowBackgrounds: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val dark = LocalMusicDark.current
     Column(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
-            .background(if (dark) Color(0xFF1C1C1E) else Color.White),
+            .then(
+                if (rowBackgrounds) Modifier
+                else Modifier.background(if (dark) Color(0xFF1C1C1E) else Color.White)
+            ),
         content = content,
     )
 }
 
 @Composable
-internal actual fun settingsGroupedRowBackground(first: Boolean, last: Boolean): Modifier {
+internal actual fun settingsGroupedRowBackground(
+    first: Boolean,
+    last: Boolean,
+    showBottomSeparator: Boolean,
+): Modifier {
     val top = if (first) 26.dp else 0.dp
     val bottom = if (last) 26.dp else 0.dp
-    val background = if (LocalMusicDark.current) Color(0xFF1C1C1E) else Color.White
-    return Modifier.clip(RoundedCornerShape(top, top, bottom, bottom)).background(background)
+    val dark = LocalMusicDark.current
+    val background = if (dark) Color(0xFF1C1C1E) else Color.White
+    val surface = Modifier.clip(RoundedCornerShape(top, top, bottom, bottom)).background(background)
+    if (!showBottomSeparator) return surface
+
+    val separator = if (dark) Color(0xFF38383A) else Color(0xFFE6E6E6)
+    return surface.drawWithContent {
+        drawContent()
+        val inset = 16.dp.toPx()
+        val strokeWidth = .5.dp.toPx()
+        val y = size.height - strokeWidth / 2f
+        drawLine(separator, Offset(inset, y), Offset(size.width - inset, y), strokeWidth)
+    }
 }
 
 @Composable
@@ -231,29 +251,6 @@ internal actual fun SettingsAddressInput(
     placeholder: String,
 ) {
     BellField(value.text, { onValueChange(TextFieldValue(it)) }, placeholder)
-}
-
-@Composable
-internal actual fun SettingsSwipeDelete(
-    id: String,
-    label: String,
-    onDelete: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    MusicSwipeRow(
-        item = Item(id = id, name = id),
-        state = MusicSwipeRowState(downloaded = true, hasManualQueue = false, canDelete = false),
-        actions =
-            MusicSwipeRowActions(
-                playNext = {},
-                playLast = {},
-                download = {},
-                delete = { onDelete() },
-            ),
-        content = content,
-        deleteActionLabel = label,
-        allowLeadingActions = false,
-    )
 }
 
 @Composable

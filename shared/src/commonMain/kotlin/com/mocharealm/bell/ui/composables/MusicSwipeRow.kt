@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.translate
 import androidx.compose.ui.graphics.BlendMode
@@ -43,6 +46,7 @@ import androidx.compose.ui.graphics.copy
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -69,7 +73,6 @@ import com.mocharealm.bell.resources.download
 import com.mocharealm.bell.resources.play_last
 import com.mocharealm.bell.resources.play_next
 import com.mocharealm.bell.ui.utils.LocalMusicPlayerPlus
-import com.mocharealm.bell.ui.utils.drawWithMusicPlus
 import com.mocharealm.bell.ui.utils.rememberMusicPlusPaint
 import kotlin.math.abs
 import kotlinx.coroutines.Job
@@ -130,12 +133,14 @@ internal fun MusicSwipeRow(
     content: @Composable () -> Unit,
     deleteActionLabel: String? = null,
     allowLeadingActions: Boolean = true,
+    insideGroup: Boolean = false,
 ) {
     val owner = LocalOpenMusicSwipe.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val gap = with(density) { 10.dp.toPx() }
+    val actionInset = if (insideGroup) 6.dp else 0.dp
+    val gap = with(density) { (if (insideGroup) actionInset * 2 else 10.dp).toPx() }
     val revealDistance = with(density) { 16.dp.toPx() }
     var offset by remember(item.id) { mutableFloatStateOf(0f) }
     var settling by remember { mutableStateOf<Job?>(null) }
@@ -210,17 +215,18 @@ internal fun MusicSwipeRow(
         }
     }
     val width = dimensions.width.toFloat()
-    val leadingGutter = windowX.coerceAtLeast(0f)
-    val trailingGutter = (windowWidth - windowX - width).coerceAtLeast(0f)
+    val leadingGutter = if (insideGroup) 0f else windowX.coerceAtLeast(0f)
+    val trailingGutter = if (insideGroup) 0f else (windowWidth - windowX - width).coerceAtLeast(0f)
     val diameter =
         minOf(with(density) { 52.dp.toPx() }, (dimensions.height - gap).coerceAtLeast(1f))
     val step = diameter + gap
     Box(
         Modifier.fillMaxWidth()
+            .then(if (insideGroup) Modifier.clipToBounds() else Modifier)
             .onSizeChanged { dimensions = it }
             .onGloballyPositioned { coordinates.row = it }
     ) {
-        if (swipeVisible) {
+        if (swipeVisible && !insideGroup) {
             val plusPaint = if (plus) rememberMusicPlusPaint() else null
             Canvas(Modifier.matchParentSize()) {
                 if (abs(offset) < .01f) return@Canvas
@@ -240,12 +246,20 @@ internal fun MusicSwipeRow(
                         Color.White.copy(
                             alpha = .16f * (abs(offset) / revealDistance).coerceIn(0f, 1f)
                         )
-                    if (plusPaint != null)
-                        drawWithMusicPlus(plusPaint) { drawOutline(outline, overlay) }
-                    else drawOutline(outline, overlay, blendMode = BlendMode.SrcOver)
+                    if (plusPaint != null) {
+                        // The translated outline spans the page, including the row's gutters.
+                        drawContext.canvas.withSaveLayer(
+                            Rect(0f, 0f, right - left, size.height),
+                            plusPaint,
+                        ) {
+                            drawOutline(outline, overlay)
+                        }
+                    } else drawOutline(outline, overlay, blendMode = BlendMode.SrcOver)
                 }
             }
-            Box(Modifier.matchParentSize()) {
+        }
+        if (swipeVisible) {
+            Box(Modifier.matchParentSize().padding(horizontal = actionInset)) {
                 val leading = offset > 0
                 val two = if (leading) hasManualQueue else !downloaded
                 val extent = abs(offset)
@@ -265,7 +279,7 @@ internal fun MusicSwipeRow(
                     else 0f
                 val secondarySpace = step * secondaryVisibility
                 val primaryWidth =
-                    if (two && extent < reveal) diameter
+                    if (insideGroup || two && extent < reveal) diameter
                     else maxOf(diameter, available - secondarySpace)
                 val alignment = if (leading) Alignment.CenterStart else Alignment.CenterEnd
                 val primaryIcon =
@@ -277,7 +291,7 @@ internal fun MusicSwipeRow(
                     if (leading) {
                         if (hasManualQueue) AppleYellow else ApplePurple
                     } else if (downloaded) AppleRed else DownloadBlue
-                SwipeAction(
+                if (!insideGroup || primaryVisibility > 0f) SwipeAction(
                     primaryIcon,
                     if (leading) {
                         if (hasManualQueue) lastLabel else nextLabel
@@ -323,6 +337,7 @@ internal fun MusicSwipeRow(
                     downloaded,
                     hasManualQueue,
                     allowLeadingActions,
+                    insideGroup,
                     width,
                     diameter,
                     windowWidth,
@@ -338,8 +353,10 @@ internal fun MusicSwipeRow(
                                     ?.positionInWindow()
                                     ?.x
                                     ?.takeIf { it.isFinite() } ?: 0f
-                            startGutter = windowX.coerceAtLeast(0f)
-                            endGutter = (windowWidth - windowX - width).coerceAtLeast(0f)
+                            startGutter = if (insideGroup) 0f else windowX.coerceAtLeast(0f)
+                            endGutter =
+                                if (insideGroup) 0f
+                                else (windowWidth - windowX - width).coerceAtLeast(0f)
                             dragging = true
                             owner.id = item.id
                             update(offset)

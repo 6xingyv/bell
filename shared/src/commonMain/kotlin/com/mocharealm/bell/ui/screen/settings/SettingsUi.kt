@@ -8,6 +8,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.ui.composables.MusicSwipeRow
+import com.mocharealm.bell.ui.composables.MusicSwipeRowActions
+import com.mocharealm.bell.ui.composables.MusicSwipeRowState
 
 enum class SettingsAlertActionRole {
     Default,
@@ -38,11 +42,16 @@ expect fun SettingsAppearance(
 @Composable
 expect fun SettingsGroupedList(
     modifier: Modifier = Modifier,
+    rowBackgrounds: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 )
 
 @Composable
-internal expect fun settingsGroupedRowBackground(first: Boolean, last: Boolean): Modifier
+internal expect fun settingsGroupedRowBackground(
+    first: Boolean,
+    last: Boolean,
+    showBottomSeparator: Boolean = false,
+): Modifier
 
 @Composable
 expect fun SettingsListRow(
@@ -100,9 +109,25 @@ internal expect fun SettingsAddressInput(
 )
 
 @Composable
-internal expect fun SettingsSwipeDelete(
+internal fun SettingsSwipeDelete(
     id: String,
     label: String,
     onDelete: () -> Unit,
     content: @Composable () -> Unit,
-)
+) {
+    MusicSwipeRow(
+        item = Item(id = id, name = id),
+        state = MusicSwipeRowState(downloaded = true, hasManualQueue = false, canDelete = false),
+        actions =
+            MusicSwipeRowActions(
+                playNext = {},
+                playLast = {},
+                download = {},
+                delete = { onDelete() },
+            ),
+        content = content,
+        deleteActionLabel = label,
+        allowLeadingActions = false,
+        insideGroup = true,
+    )
+}

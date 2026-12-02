@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.settings
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +19,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -37,6 +42,8 @@ import com.mocharealm.bell.resources.settings_address_assist_hint
 import com.mocharealm.bell.resources.settings_addresses
 import com.mocharealm.bell.resources.settings_reorder_address
 import com.mocharealm.bell.ui.composables.MusicIcon
+import com.mocharealm.bell.ui.composables.LocalMusicDark
+import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.utils.displayText
 import org.jetbrains.compose.resources.stringResource
@@ -98,7 +105,7 @@ internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: 
                     SettingsFooter(stringResource(Res.string.settings_address_assist_hint))
                 }
                 Column {
-                    SettingsGroup(groupColor) {
+                    SettingsGroupedList(rowBackgrounds = true) {
                         ReorderableColumn(
                             list = addresses,
                             onSettle = { from, to -> move(from, to) },
@@ -110,7 +117,19 @@ internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: 
                                         SettingsListRow(
                                             title = address,
                                             modifier =
-                                                Modifier.semantics {
+                                                settingsGroupedRowBackground(
+                                                    first = index == 0,
+                                                    last = false,
+                                                    showBottomSeparator = true,
+                                                ).then(
+                                                    if (!active && !session.addressAssist && !operation.running)
+                                                        settingsGroupRowClick {
+                                                            operation.run {
+                                                                connections.selectAddress(address)
+                                                            }
+                                                        }
+                                                    else Modifier
+                                                ).semantics {
                                                     selected = active
                                                     if (addresses.size > 1 && !operation.running) {
                                                         customActions =
@@ -122,19 +141,8 @@ internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: 
                                                             )
                                                     }
                                                 },
-                                            onClick =
-                                                if (
-                                                    !active && !session.addressAssist &&
-                                                        !operation.running
-                                                ) {
-                                                    {
-                                                        operation.run {
-                                                            connections.selectAddress(address)
-                                                        }
-                                                    }
-                                                } else null,
                                             showDisclosure = false,
-                                            showTopSeparator = index > 0,
+                                            showTopSeparator = false,
                                             trailing = {
                                                 Row(
                                                     horizontalArrangement =
@@ -207,15 +215,24 @@ internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: 
                                 }
                             }
                         }
-                        SettingsTextActionRow(
+                        SettingsListRow(
                             title = add,
-                            showTopSeparator = addresses.isNotEmpty(),
+                            titleColor = MusicAccent,
+                            showTopSeparator = false,
+                            showDisclosure = false,
                             enabled = !operation.running,
-                        ) {
-                            operation.clearError()
-                            input = TextFieldValue()
-                            showInput = true
-                        }
+                            modifier =
+                                settingsGroupedRowBackground(
+                                    first = addresses.isEmpty(),
+                                    last = true,
+                                ).then(
+                                    settingsGroupRowClick(enabled = !operation.running) {
+                                        operation.clearError()
+                                        input = TextFieldValue()
+                                        showInput = true
+                                    }
+                                ),
+                        )
                     }
                     if (!showInput)
                         operation.error?.let { SettingsFooter(it.displayText()) }
@@ -253,4 +270,26 @@ internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: 
             SettingsAddressInput(input, { input = it }, stringResource(Res.string.server_address))
         }
     }
+}
+
+@Composable
+private fun settingsGroupRowClick(
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+): Modifier {
+    val interactions = remember { MutableInteractionSource() }
+    val pressed = interactions.collectIsPressedAsState()
+    val highlight =
+        if (LocalMusicDark.current) Color.White.copy(alpha = .12f)
+        else Color.Black.copy(alpha = .08f)
+    return Modifier.drawBehind {
+            if (pressed.value) drawRect(highlight)
+        }
+        .clickable(
+            interactionSource = interactions,
+            indication = null,
+            enabled = enabled,
+            role = Role.Button,
+            onClick = onClick,
+        )
 }
