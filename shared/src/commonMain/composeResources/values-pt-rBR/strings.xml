@@ -20,7 +20,7 @@
     <string name="artist_biography">Sobre</string>
     <string name="artist_music_empty">Não há músicas ou álbuns desse artista na sua biblioteca.</string>
     <string name="artists">Artistas</string>
-    <string name="artists_empty_description">Artistas na sua biblioteca de música do Jellyfin aparecerão aqui.</string>
+    <string name="artists_empty_description">Os artistas da sua biblioteca de música aparecerão aqui.</string>
     <string name="volume">Volume</string>
     <string name="view_lyrics">Ver letras</string>
     <string name="username">Nome de usuário</string>
@@ -32,7 +32,7 @@
     <string name="suggest_less">Mostrar menos recomendações</string>
     <string name="sort">Ordenar</string>
     <string name="songs">Músicas</string>
-    <string name="songs_empty_description">Atualize sua biblioteca de músicas do Jellyfin para começar.</string>
+    <string name="songs_empty_description">Atualize sua biblioteca de música para começar.</string>
     <string name="sign_out">Sair</string>
     <string name="shuffle">Aleatório</string>
     <string name="show_translation">Mostrar tradução</string>
@@ -48,7 +48,7 @@
     <string name="settings_general">Geral</string>
     <string name="settings_now_playing">Reproduzindo</string>
     <string name="about_bell">Sobre o Bell</string>
-    <string name="server_address">Endereço do servidor Jellyfin</string>
+    <string name="server_address">Endereço do servidor</string>
     <string name="search_placeholder">Artistas, músicas, álbuns e mais</string>
     <string name="search_music">Pesquisar música</string>
     <string name="search_library">Pesquisar na biblioteca</string>
@@ -76,7 +76,7 @@
     <string name="delete">Deletar</string>
     <string name="delete_from_library">Deletar da biblioteca</string>
     <string name="delete_item_confirmation">Deletar “%1$s”?</string>
-    <string name="delete_media_warning">Jellyfin deletará este item do servidor e também poderá deletar o arquivo. Essa ação não pode ser desfeita.</string>
+    <string name="delete_media_warning">O servidor excluirá este item e também poderá excluir o arquivo de mídia. Essa ação não pode ser desfeita.</string>
     <string name="downloads_empty_description">Baixe músicas ou álbuns para ouvir offline aqui.</string>
     <string name="edit_playlist">Editar playlist</string>
     <string name="error_delete_forbidden">Sua conta não tem permissão para deletar esses itens.</string>
@@ -265,7 +265,7 @@
     <string name="settings_album">Álbum</string>
     <string name="settings_track">Faixa</string>
     <string name="settings_normalization_mode">Modo de normalização</string>
-    <string name="settings_sound_check_description">A verificação de som pode normalizar o volume usando os dados fornecidos pelo Jellyfin.</string>
+    <string name="settings_sound_check_description">A verificação de som pode normalizar o volume usando os dados de sonoridade fornecidos pelo servidor.</string>
     <string name="settings_decide_by_playback_queue">Decidir pela fila de reprodução</string>
     <string name="settings_contributors">Colaboradores</string>
     <string name="settings_contributors_footer">O Bell não seria possível sem seus colaboradores.</string>
@@ -279,10 +279,10 @@
     <string name="settings_license_text_unavailable">Texto da licença indisponível</string>
     <string name="settings_full_licenses">Licenças completas</string>
     <string name="settings_version">Versão %1$s</string>
-    <string name="settings_change_avatar_hint">O avatar é gerenciado pelo servidor Jellyfin.</string>
-    <string name="settings_password_server_hint">A senha deve ser alterada pelo servidor Jellyfin.</string>
-    <string name="settings_devices_hint">O gerenciamento de dispositivos é fornecido pelo servidor Jellyfin.</string>
-    <string name="settings_quick_connect_hint">A conexão rápida fica disponível quando ativada no servidor Jellyfin.</string>
+    <string name="settings_change_avatar_hint">O avatar é gerenciado pelo servidor.</string>
+    <string name="settings_password_server_hint">Altere sua senha pelo servidor.</string>
+    <string name="settings_devices_hint">O gerenciamento de dispositivos é fornecido pelo servidor.</string>
+    <string name="settings_quick_connect_hint">Ative a Conexão rápida nas configurações do servidor para usar este recurso.</string>
     <string name="settings_album_normalization_description">Manter o volume relativo das faixas de um álbum.</string>
     <string name="settings_track_normalization_description">Normalizar cada faixa individualmente.</string>
     <string name="settings_on">Ativado</string>

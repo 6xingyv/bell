@@ -69,7 +69,7 @@
     <string name="translation_and_pronunciation">Translation &amp; pronunciation</string>
     <string name="audio_output">Audio output</string>
     <string name="error_invalid_argument">Invalid argument</string>
-    <string name="artists_empty_description">Artists in your Jellyfin music library will appear here.</string>
+    <string name="artists_empty_description">Artists in your music library will appear here.</string>
     <string name="artwork_description">%1$s artwork</string>
     <string name="collapsed">Collapsed</string>
     <string name="hide_translation">Hide translation</string>
@@ -80,7 +80,7 @@
     <string name="share_album">Share album</string>
     <string name="no_lyrics">No lyrics available</string>
     <string name="delete_playlist_warning">This playlist will be deleted from the server. The song files will remain.</string>
-    <string name="delete_media_warning">Jellyfin will delete this item from the server and may also delete its media file. This action can’t be undone.</string>
+    <string name="delete_media_warning">The server will delete this item and may also delete its media file. This action can’t be undone.</string>
     <string name="error_connection">Connection or playback failed. Check the server, network, and audio format.</string>
     <string name="error_unauthorized">Your session has expired, or the username or password is incorrect.</string>
     <string name="no_music">No music</string>
@@ -109,7 +109,7 @@
     <string name="library_empty_description">Start by browsing the songs in your library.</string>
     <string name="delete_item_confirmation">Delete “%1$s”?</string>
     <string name="search_history_empty">Search results you’ve opened will appear here.</string>
-    <string name="songs_empty_description">Refresh your Jellyfin music library to get started.</string>
+    <string name="songs_empty_description">Refresh your music library to get started.</string>
     <string name="expanded">Expanded</string>
     <string name="mix_description">Based on what you’ve listened to</string>
     <string name="mix_title">%1$s Mix</string>
@@ -156,7 +156,7 @@
     <string name="search_library">Search library</string>
     <string name="search_music">Search music</string>
     <string name="search_placeholder">Artists, songs, albums, and more</string>
-    <string name="server_address">Jellyfin server address</string>
+    <string name="server_address">Server address</string>
     <string name="settings">Settings</string>
     <string name="settings_audio">Audio</string>
     <string name="settings_data">Data</string>
@@ -341,10 +341,10 @@
     <string name="settings_license_text_unavailable">License text unavailable</string>
     <string name="settings_full_licenses">Full Licenses</string>
     <string name="settings_version">Version %1$s</string>
-    <string name="settings_change_avatar_hint">Avatar changes are managed by your Jellyfin server.</string>
-    <string name="settings_password_server_hint">Password changes must be made through your Jellyfin server.</string>
-    <string name="settings_devices_hint">Device management is provided by your Jellyfin server.</string>
-    <string name="settings_quick_connect_hint">Quick Connect is available when enabled on your Jellyfin server.</string>
+    <string name="settings_change_avatar_hint">Avatar changes are managed by your server.</string>
+    <string name="settings_password_server_hint">Change your password through your server.</string>
+    <string name="settings_devices_hint">Device management is provided by your server.</string>
+    <string name="settings_quick_connect_hint">Enable Quick Connect in your server settings to use this feature.</string>
     <string name="settings_album_normalization_description">Keep tracks in an album at their relative loudness.</string>
     <string name="settings_track_normalization_description">Normalize each track independently.</string>
     <string name="settings_on">On</string>

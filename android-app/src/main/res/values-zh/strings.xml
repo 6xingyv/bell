@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: LicenseRef-Mocha-1.0 -->
 <resources>
     <string name="grant_network_permission">允许本地网络访问</string>
-    <string name="network_permission_description">访问内网 Jellyfin 需要本地网络权限。</string>
+    <string name="network_permission_description">连接服务器需要访问本地网络。</string>
     <string name="network_permission_title">访问音乐服务器</string>
     <string name="next_track">下一首</string>
     <string name="pause">暂停</string>

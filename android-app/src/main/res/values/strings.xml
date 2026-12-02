@@ -3,7 +3,7 @@
 <resources>
     <string name="app_name" translatable="false">Bell</string>
     <string name="grant_network_permission">Grant local network access</string>
-    <string name="network_permission_description">Local network access is required to connect to your Jellyfin server.</string>
+    <string name="network_permission_description">Local network access is required to connect to your server.</string>
     <string name="network_permission_title">Connect to your music server</string>
     <string name="next_track">Next track</string>
     <string name="pause">Pause</string>

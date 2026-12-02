@@ -69,7 +69,7 @@
     <string name="translation_and_pronunciation">翻译与发音</string>
     <string name="audio_output">音频输出</string>
     <string name="error_invalid_argument">参数无效</string>
-    <string name="artists_empty_description">Jellyfin 音乐库中的艺人会显示在这里。</string>
+    <string name="artists_empty_description">曲库中的艺人会显示在这里。</string>
     <string name="artwork_description">%1$s 封面</string>
     <string name="collapsed">已收起</string>
     <string name="hide_translation">隐藏翻译</string>
@@ -80,7 +80,7 @@
     <string name="share_album">分享专辑</string>
     <string name="no_lyrics">暂无歌词</string>
     <string name="delete_playlist_warning">播放列表将从服务器删除，歌曲文件会保留。</string>
-    <string name="delete_media_warning">Jellyfin 会从服务器删除此项目，可能同时删除媒体文件。此操作无法撤销。</string>
+    <string name="delete_media_warning">服务器会删除此项目，可能同时删除媒体文件。此操作无法撤销。</string>
     <string name="error_connection">连接或播放失败，请检查服务器、网络和音频格式</string>
     <string name="error_unauthorized">登录已失效或用户名/密码不正确</string>
     <string name="no_music">暂无音乐</string>
@@ -109,7 +109,7 @@
     <string name="library_empty_description">你可以先在歌曲列表中浏览音乐。</string>
     <string name="delete_item_confirmation">删除“%1$s”？</string>
     <string name="search_history_empty">你打开过的搜索结果会显示在这里。</string>
-    <string name="songs_empty_description">请先刷新 Jellyfin 音乐库。</string>
+    <string name="songs_empty_description">请先刷新曲库。</string>
     <string name="expanded">已展开</string>
     <string name="mix_description">根据你听过的音乐</string>
     <string name="mix_title">%1$s 混音</string>
@@ -149,7 +149,7 @@
     <string name="search_library">搜索音乐库</string>
     <string name="search_music">搜索音乐</string>
     <string name="search_placeholder">艺人、歌曲、专辑等</string>
-    <string name="server_address">Jellyfin 服务器地址</string>
+    <string name="server_address">服务器地址</string>
     <string name="settings">设置</string>
     <string name="settings_audio">音频</string>
     <string name="settings_data">数据</string>
@@ -303,7 +303,7 @@
     <string name="settings_album">专辑</string>
     <string name="settings_track">单曲</string>
     <string name="settings_normalization_mode">响度标准化模式</string>
-    <string name="settings_sound_check_description">声音检查可根据 Jellyfin 提供的响度数据标准化音量。</string>
+    <string name="settings_sound_check_description">声音检查可根据服务器提供的响度数据标准化音量。</string>
     <string name="settings_decide_by_playback_queue">根据播放队列决定</string>
     <string name="settings_contributors">贡献者</string>
     <string name="settings_contributors_footer">这些贡献者带来了 Bell 的今天。</string>
@@ -328,10 +328,10 @@
     <string name="settings_no_devices">暂无已注册的设备</string>
     <string name="settings_current_device">此设备</string>
     <string name="settings_refresh_server">刷新服务器信息</string>
-    <string name="settings_change_avatar_hint">头像由 Jellyfin 服务器管理。</string>
-    <string name="settings_password_server_hint">请通过 Jellyfin 服务器更改密码。</string>
-    <string name="settings_devices_hint">设备管理由 Jellyfin 服务器提供。</string>
-    <string name="settings_quick_connect_hint">请在 Jellyfin 服务器启用快速连接后使用此功能。</string>
+    <string name="settings_change_avatar_hint">头像由服务器管理。</string>
+    <string name="settings_password_server_hint">请通过服务器更改密码。</string>
+    <string name="settings_devices_hint">设备管理由服务器提供。</string>
+    <string name="settings_quick_connect_hint">请在服务器设置中启用快速连接后使用此功能。</string>
     <string name="settings_album_normalization_description">始终保留专辑内歌曲之间的相对音量</string>
     <string name="settings_track_normalization_description">始终单独标准化每首歌曲的音量</string>
     <string name="settings_on">开启</string>
