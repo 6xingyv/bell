@@ -30,11 +30,9 @@ import com.mocharealm.bell.resources.playlists
 import com.mocharealm.bell.ui.composables.AlbumTile
 import com.mocharealm.bell.ui.composables.CoverListRow
 import com.mocharealm.bell.ui.composables.DetailList
-import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.LocalMusicGridColumns
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicArtwork
-import com.mocharealm.bell.ui.composables.MusicArtworkPlaceholderIcon
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.musicArtworkPlaceholderBackground
@@ -144,7 +142,7 @@ internal fun FavoriteSongsCover(
     sharedKey: String? = null,
     shadow: Dp = 0.dp,
 ) {
-    val background = musicArtworkPlaceholderBackground(LocalMusicDark.current)
+    val background = musicArtworkPlaceholderBackground(dark = false)
     val shape = musicShape(radius)
     BoxWithConstraints(
         modifier
@@ -154,6 +152,6 @@ internal fun FavoriteSongsCover(
             .background(background),
         contentAlignment = Alignment.Center,
     ) {
-        MusicArtworkPlaceholderIcon("star.fill", MusicAccent, minOf(maxWidth, maxHeight))
+        MusicIcon("star.fill", MusicAccent, minOf(maxWidth, maxHeight) * .30f)
     }
 }
