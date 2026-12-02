@@ -201,8 +201,7 @@ private fun QuickConnectActionRow(
 
     fun dismiss() {
         dialogVisible = false
-        enabled = null
-        code = ""
+        // Keep its content stable while Glasmio runs the exit transition.
         operation.clearError()
     }
 
