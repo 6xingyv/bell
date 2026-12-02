@@ -279,18 +279,18 @@ internal fun MusicBottomDock(
                                         )
                                     }
                                 }
-                            }
-                        }
-                        if (searchPage && browse >= .99f && !searchEditing) {
-                            Box(Modifier.align(Alignment.CenterEnd).padding(end = 6.dp)) {
-                                IconTouch(
-                                    "mic",
-                                    text_voice_search,
-                                    onVoice,
-                                    color = colors.content,
-                                    iconSize = 20.dp,
-                                    touchSize = 32.dp,
-                                )
+                                if (searchPage && browse >= .99f && !searchEditing) {
+                                    IconTouch(
+                                        "mic",
+                                        text_voice_search,
+                                        onVoice,
+                                        color = colors.content,
+                                        iconSize = 20.dp,
+                                        touchSize = 32.dp,
+                                        modifier =
+                                            Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
+                                    )
+                                }
                             }
                         }
                     }
