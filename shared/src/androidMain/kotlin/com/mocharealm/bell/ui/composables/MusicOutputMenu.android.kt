@@ -77,6 +77,12 @@ import io.github.neoruaa.glasmio.ui.GlasmioCascadingMenuItem
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
+private val OutputDeviceRowHeight = 48.dp
+private val OutputDeviceRowSpacing = 8.dp
+private val OutputDeviceListMaxHeight = 280.dp
+private val OutputTrackHeaderHeight = 80.dp
+private val OutputErrorHeight = 24.dp
+
 @Composable
 actual fun MusicOutputMenu(
     current: Item?,
@@ -217,7 +223,10 @@ actual fun MusicOutputMenu(
             val targetVolume = playerTarget?.volume
             val shownItem = if (target == null) current else playerTarget?.item ?: target.item
             val showError = failed || remote.failed
-            val hasTrack = shownItem != null
+            val rowCount = routes.size.coerceAtLeast(1) + remote.devices.size
+            val listHeight =
+                (OutputDeviceRowHeight * rowCount + OutputDeviceRowSpacing * (rowCount - 1))
+                    .coerceAtMost(OutputDeviceListMaxHeight)
             RequireMusicMenuRecording()
             val colors = defaultGlassColors(true, MusicAccent)
             CompositionLocalProvider(LocalGlassColors provides colors) {
@@ -241,18 +250,17 @@ actual fun MusicOutputMenu(
                     backdrop = LocalBlurBackdrop.current,
                     menuAnchorState = anchor,
                     centerHorizontally = centerHorizontally,
+                    itemHeight = OutputDeviceRowHeight,
                     headerContentHeight =
-                        (if (hasTrack) 80.dp else 0.dp) +
-                            (56.dp * (routes.size.coerceAtLeast(1) + remote.devices.size))
-                                .coerceAtMost(280.dp) +
-                            (if (showError) 24.dp else 0.dp) +
-                            8.dp,
+                        (if (shownItem != null) OutputTrackHeaderHeight else 0.dp) +
+                            listHeight +
+                            (if (showError) OutputErrorHeight else 0.dp),
                     headerContent = { _ ->
                         Column(Modifier.fillMaxWidth()) {
                             if (shownItem != null)
                                 Row(
                                     Modifier.fillMaxWidth()
-                                        .height(80.dp)
+                                        .height(OutputTrackHeaderHeight)
                                         .padding(horizontal = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -280,9 +288,9 @@ actual fun MusicOutputMenu(
                                 }
                             Column(
                                 Modifier.fillMaxWidth()
-                                    .heightIn(max = 280.dp)
+                                    .heightIn(max = OutputDeviceListMaxHeight)
                                     .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(OutputDeviceRowSpacing),
                             ) {
                                 if (routes.isEmpty()) {
                                     OutputDeviceRow(
@@ -365,13 +373,18 @@ actual fun MusicOutputMenu(
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(8.dp))
-                            if (showError)
-                                MusicText(
-                                    stringResource(Res.string.output_transfer_failed),
-                                    12,
-                                    Color.White.copy(alpha = .6f),
-                                )
+                            if (showError) {
+                                Box(
+                                    Modifier.fillMaxWidth().height(OutputErrorHeight),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    MusicText(
+                                        stringResource(Res.string.output_transfer_failed),
+                                        12,
+                                        Color.White.copy(alpha = .6f),
+                                    )
+                                }
+                            }
                         }
                     },
                 )
@@ -411,8 +424,8 @@ private fun OutputDeviceRow(
         } else Modifier
     Box(
         Modifier.fillMaxWidth()
-            .height(48.dp)
-            .clip(musicShape(24.dp))
+            .height(OutputDeviceRowHeight)
+            .clip(musicShape(OutputDeviceRowHeight / 2))
             .semantics { selected = active }
             .background(
                 Color.White.copy(
