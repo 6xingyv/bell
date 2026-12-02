@@ -46,7 +46,6 @@ import com.mocharealm.bell.resources.listening_count
 import com.mocharealm.bell.resources.nothing_playing
 import com.mocharealm.bell.resources.playing_on_device
 import com.mocharealm.bell.ui.composables.MusicIcon
-import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.nav.LocalPlayerMotion
 import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.player.PlayerState
@@ -133,8 +132,7 @@ internal fun MusicMiniMetadata(
     Column(
         modifier
             .onSizeChanged { width = it.width.coerceAtLeast(1) }
-            .pointerInput(viewModel, remoteDeviceName != null) {
-                if (remoteDeviceName != null) return@pointerInput
+            .pointerInput(viewModel, state.remote?.id) {
                 awaitEachGesture {
                     val first = awaitFirstDown(requireUnconsumed = true)
                     if (busy || currentState.value.current == null) return@awaitEachGesture
@@ -194,12 +192,17 @@ internal fun MusicMiniMetadata(
                                             sign(velocity) == sign(offset))
                             if (commit) {
                                 val index = requireNotNull(targetIndex)
-                                val queue = currentState.value.queue
+                                val playerState = currentState.value
+                                val queue = playerState.queue
                                 val candidate = incoming
                                 if (queue.getOrNull(index)?.id == candidate?.id) {
                                     expectedId = candidate?.id
                                     settle(if (offset < 0f) -1f else 1f) {
-                                        viewModel.accept(PlayerIntent.Play(queue, index))
+                                        viewModel.accept(
+                                            if (playerState.remote == null)
+                                                PlayerIntent.Play(queue, index)
+                                            else PlayerIntent.PlayRemoteQueue(index)
+                                        )
                                     }
                                 } else settle(0f)
                             } else settle(0f)
@@ -216,12 +219,12 @@ internal fun MusicMiniMetadata(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val statusColor = Color(0xFF30D158)
                 MusicIcon(
-                    "shareplay",
+                    if (remoteDeviceName == null) "shareplay" else "airplay",
                     statusColor,
                     12.dp,
                 )
                 Spacer(Modifier.width(4.dp))
-                MusicText(
+                val status =
                     if (remoteDeviceName != null) {
                         if (state.buffering) stringResource(Res.string.buffering)
                         else stringResource(Res.string.playing_on_device, remoteDeviceName)
@@ -230,10 +233,17 @@ internal fun MusicMiniMetadata(
                             Res.plurals.listening_count,
                             state.listening.group?.participants?.size ?: 1,
                             state.listening.group?.participants?.size ?: 1,
-                        ),
-                    12,
-                    statusColor,
-                )
+                        )
+                Box(Modifier.weight(1f)) {
+                    MusicPlayerMarqueeText(
+                        status,
+                        base.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                        alpha = 1f,
+                        color = statusColor,
+                        blendMode = BlendMode.SrcOver,
+                        animate = animateMarquee,
+                    )
+                }
             }
         MiniMetadataField(
             displayed?.name ?: text_nothing_playing,

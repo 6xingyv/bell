@@ -221,7 +221,14 @@ internal constructor(
 
     fun listeningAvatar(userId: String?): String? = actions.listeningAvatar(userId)
 
-    fun miniSwipeIndex(forward: Boolean): Int? = actions.miniSwipeIndex(forward)
+    fun miniSwipeIndex(forward: Boolean): Int? {
+        val player = state.value
+        if (player.remote != null) {
+            val target = player.queueIndex + if (forward) 1 else -1
+            return target.takeIf { it in player.queue.indices }
+        }
+        return actions.miniSwipeIndex(forward)
+    }
 
     fun favorite(item: Item) = actions.favorite(item)
 
@@ -315,10 +322,16 @@ internal constructor(
                 if (remotePlayback?.transport(RemoteTransport.Seek, intent.ms) != true)
                     actions.seek(intent.ms)
             is PlayerIntent.Next ->
-                if (remotePlayback?.transport(RemoteTransport.NextTrack) != true)
+                if (
+                    remotePlayback?.transport(RemoteTransport.NextTrack, knownTracks = state.value.queue) !=
+                        true
+                )
                     actions.next(intent.automatic)
             PlayerIntent.Previous ->
-                if (remotePlayback?.transport(RemoteTransport.PreviousTrack) != true)
+                if (
+                    remotePlayback?.transport(RemoteTransport.PreviousTrack, knownTracks = state.value.queue) !=
+                        true
+                )
                     actions.previous()
             PlayerIntent.Shuffle -> actions.shuffle()
             PlayerIntent.Repeat -> actions.repeat()

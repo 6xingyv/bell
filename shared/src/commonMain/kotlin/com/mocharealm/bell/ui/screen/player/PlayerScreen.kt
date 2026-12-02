@@ -94,7 +94,6 @@ import com.mocharealm.bell.resources.show_translation
 import com.mocharealm.bell.resources.translation_and_pronunciation
 import com.mocharealm.bell.resources.volume
 import com.mocharealm.bell.ui.composables.DefaultMusicArtworkColor
-import com.mocharealm.bell.ui.composables.IconTouch
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.MusicMenu
 import com.mocharealm.bell.ui.composables.MusicMenuAction
@@ -140,6 +139,7 @@ internal fun PlayerScreen(
     val playerState by viewModel.state.collectAsState()
     val item = playerState.current
     if (item == null) {
+        val collapseLabel = stringResource(Res.string.collapse_player)
         CompositionLocalProvider(LocalMusicDark provides true) {
             MusicMenuSource {
                 Box(
@@ -148,14 +148,20 @@ internal fun PlayerScreen(
                         .safeDrawingPadding()
                         .then(dragModifier)
                 ) {
-                    IconTouch(
-                        "grabber",
-                        stringResource(Res.string.collapse_player),
-                        dismiss,
-                        Color.White.copy(alpha = .65f),
-                        22.dp,
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
+                    Box(
+                        Modifier.align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(60.dp)
+                            .semantics { contentDescription = collapseLabel }
+                            .clickable(onClick = dismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.size(60.dp, 5.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = .4f))
+                        )
+                    }
                     MusicText(
                         stringResource(Res.string.nothing_playing),
                         17,
@@ -305,9 +311,14 @@ internal fun PlayerScreen(
     val lyricsTypography = rememberMusicLyricsTypography(clientPreferences)
     val remoteState = viewModel.remotePlayback?.state
     val position =
-        if (remote != null && !remote.showSourceTrack && remoteState != null)
-            rememberRemotePlaybackPosition(remoteState, remote.id, item.id, item.durationMs)
-        else rememberPlaybackPosition(viewModel.playback)
+        when {
+            remote?.awaitingTrack == true -> remember { mutableIntStateOf(0) }
+            remote != null && !remote.showSourceTrack && remoteState != null ->
+                key(remote.playingEntryId) {
+                    rememberRemotePlaybackPosition(remoteState, remote.id, item.id, item.durationMs)
+                }
+            else -> rememberPlaybackPosition(viewModel.playback)
+        }
     val seekEnabled = remote == null || remote.canSeek && item.durationMs > 0
     val remoteStatus = remote?.let { stringResource(Res.string.playing_on_device, it.label) }
     var seek by remember(item.id, remote?.id, seekEnabled) { mutableStateOf<Float?>(null) }

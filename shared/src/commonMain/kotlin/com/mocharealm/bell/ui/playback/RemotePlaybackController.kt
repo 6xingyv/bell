@@ -132,6 +132,7 @@ data class RemotePlayerTarget(
     val volume: Float? = null,
     val buffering: Boolean = false,
     val showSourceTrack: Boolean = false,
+    val awaitingTrack: Boolean = false,
 )
 
 internal fun String.normalizedPlaybackItemId() = replace("-", "").lowercase()
@@ -251,11 +252,26 @@ class RemotePlaybackController(
 ) {
     private val mutable = MutableStateFlow(RemotePlaybackState())
     private val resolvedQueueItems = MutableStateFlow<Map<String, Item>>(emptyMap())
+    private val trackPreview = MutableStateFlow<TrackPreview?>(null)
+    private var trackPreviewTimeout: Job? = null
     private val volumePreview = MutableStateFlow<VolumeRequest?>(null)
     private val volumeRequests = Channel<VolumeRequest>(Channel.CONFLATED)
     private var clearVolumePreview: Job? = null
 
     private data class VolumeRequest(val session: Session, val deviceId: String, val percent: Int)
+
+    private class TrackPreview(
+        val deviceId: String,
+        val entry: PlaybackQueueEntry,
+        val item: Item,
+        val matchEntryId: Boolean,
+    ) {
+        fun confirmedBy(device: RemotePlaybackDevice): Boolean =
+            device.id == deviceId &&
+                device.audioItem?.id?.normalizedPlaybackItemId() == item.id.normalizedPlaybackItemId() &&
+                (!matchEntryId || entry.entryId == null || device.playingEntryId == null ||
+                    device.playingEntryId == entry.entryId)
+    }
 
     val state: StateFlow<RemotePlaybackState> =
         combine(
@@ -271,11 +287,17 @@ class RemotePlaybackController(
     private val target = state.map(RemotePlaybackState::playerDevice).distinctUntilChanged()
 
     val playerTarget: StateFlow<RemotePlayerTarget?> =
-        combine(target, resolvedQueueItems, volumePreview) { device, items, preview ->
+        combine(target, resolvedQueueItems, volumePreview, trackPreview) { device, items, volume, track ->
+                val pending = track?.takeIf { it.deviceId == device?.id }
                 device?.copy(
+                    item = pending?.item ?: device.item,
+                    playingEntryId = if (pending == null) device.playingEntryId else pending.entry.entryId,
+                    canSeek = pending == null && device.canSeek,
+                    buffering = device.buffering || pending != null,
+                    awaitingTrack = pending != null,
                     queueItems = device.queueItems + items,
                     volume =
-                        preview?.takeIf { it.deviceId == device.id }?.percent?.div(100f)
+                        volume?.takeIf { it.deviceId == device.id }?.percent?.div(100f)
                             ?: device.volume,
                 )
             }
@@ -366,6 +388,8 @@ class RemotePlaybackController(
         scope.launch {
             sessions.current.collectLatest { session ->
                 request?.cancel()
+                trackPreviewTimeout?.cancel()
+                trackPreview.value = null
                 clearVolumePreview?.cancel()
                 volumePreview.value = null
                 returnJob?.cancel()
@@ -397,6 +421,9 @@ class RemotePlaybackController(
             val devices = repository.playbackDevices(session)
             if (sessions.current.value != session) return@withLock
             mutable.update { it.withDevices(devices, monotonicMillis()) }
+            trackPreview.value?.let { preview ->
+                if (devices.any(preview::confirmedBy)) trackPreview.compareAndSet(preview, null)
+            }
             if (
                 mutable.value.clock == null && clockJob == null && devices.any { it.item != null }
             ) {
@@ -431,6 +458,7 @@ class RemotePlaybackController(
 
     fun select(deviceId: String?) {
         if (takeoverJob?.isActive == true) return
+        if (deviceId != effectiveTargetId()) trackPreview.value = null
         val handoff = outgoing
         if (handoff != null && deviceId != handoff.targetId) {
             returnFromHandoff(handoff, deviceId)
@@ -743,15 +771,22 @@ class RemotePlaybackController(
 
     fun playQueue(deviceId: String, items: List<Item>, index: Int, entryId: String?) {
         if (effectiveTargetId() != deviceId || mutable.value.transfer?.buffering == true) return
+        val item = items.getOrNull(index) ?: return
+        val device = mutable.value.devices.firstOrNull { it.id == deviceId } ?: return
+        val entry = PlaybackQueueEntry(item.id, entryId)
         if (
             entryId != null &&
                 !entryId.startsWith("source:") &&
-                mutable.value.devices.firstOrNull { it.id == deviceId }?.supportsHandoff == true
+                device.supportsHandoff
         ) {
-            dispatch(deviceId) { repository.jumpToQueueEntry(it, deviceId, entryId) }
+            val preview = showTrackPreview(deviceId, entry, item, matchEntryId = true)
+            dispatch(deviceId, preview = preview) { repository.jumpToQueueEntry(it, deviceId, entryId) }
             return
         }
-        playOnTarget(deviceId, false, items, index, 0L, RemoteQueueMode.PlayNow)
+        if (item.type != "Audio" || !jellyfinId.matches(item.id)) return
+        val preview = showTrackPreview(deviceId, entry, item, matchEntryId = false)
+        if (!playOnTarget(deviceId, false, items, index, 0L, RemoteQueueMode.PlayNow, preview = preview))
+            trackPreview.compareAndSet(preview, null)
     }
 
     private fun playOnTarget(
@@ -762,6 +797,7 @@ class RemotePlaybackController(
         positionMs: Long,
         mode: RemoteQueueMode,
         transfer: OutgoingHandoff? = null,
+        preview: TrackPreview? = null,
     ): Boolean {
         val device = mutable.value.devices.firstOrNull { it.id == target } ?: return false
         if (!canControl()) return false
@@ -779,7 +815,7 @@ class RemotePlaybackController(
                 (start - 20).coerceAtLeast(0)
             else start
         val ids = playable.drop(firstIndex).map { it.value.id }
-        dispatch(target, explicit) { session ->
+        dispatch(target, explicit, preview) { session ->
             if (transfer != null) {
                 repository.handoff(
                     session,
@@ -824,27 +860,6 @@ class RemotePlaybackController(
                 }
                 return@dispatch
             }
-            if (
-                mode == RemoteQueueMode.PlayNow &&
-                    mutable.value.transfer?.let { it.device.id == target && it.buffering } == true
-            ) {
-                val expected = playable[start].value.id.normalizedPlaybackItemId()
-                val confirmed =
-                    withTimeoutOrNull(12_000) {
-                        state.first { remote ->
-                            remote.devices.any {
-                                it.id == target &&
-                                    it.audioItem?.id?.normalizedPlaybackItemId() == expected
-                            }
-                        }
-                    } != null
-                if (!stillSelected(session, target, explicit)) return@dispatch
-                if (!confirmed) {
-                    failTransfer(target)
-                    return@dispatch
-                }
-                finishTransfer(target)
-            }
             val batches = ids.chunked(80)
             val position = positionMs.takeIf { playable[start].index == index } ?: 0
             // Jellyfin accepts item IDs in the request URL, so send long queues in bounded batches.
@@ -871,6 +886,28 @@ class RemotePlaybackController(
                         position,
                     ),
                 )
+            }
+            // Standard Jellyfin clients acknowledge PlayNow through their session report.
+            if (
+                mode == RemoteQueueMode.PlayNow &&
+                    mutable.value.transfer?.let { it.device.id == target && it.buffering } == true
+            ) {
+                val expected = playable[start].value.id.normalizedPlaybackItemId()
+                val confirmed =
+                    withTimeoutOrNull(12_000) {
+                        state.first { remote ->
+                            remote.devices.any {
+                                it.id == target &&
+                                    it.audioItem?.id?.normalizedPlaybackItemId() == expected
+                            }
+                        }
+                    } != null
+                if (!stillSelected(session, target, explicit)) return@dispatch
+                if (!confirmed) {
+                    failTransfer(target)
+                    return@dispatch
+                }
+                finishTransfer(target)
             }
             if (
                 mode == RemoteQueueMode.PlayNow &&
@@ -902,11 +939,18 @@ class RemotePlaybackController(
         }
     }
 
-    fun transport(action: RemoteTransport, positionMs: Long? = null): Boolean {
+    fun transport(
+        action: RemoteTransport,
+        positionMs: Long? = null,
+        knownTracks: List<Item> = emptyList(),
+    ): Boolean {
         val target = effectiveTargetId() ?: return false
         val device = mutable.value.devices.firstOrNull { it.id == target }
-        if (action == RemoteTransport.Seek && device?.playback?.canSeek != true) return true
-        dispatch(target) { session ->
+        if (action == RemoteTransport.Seek &&
+            (device?.playback?.canSeek != true || trackPreview.value?.deviceId == target)
+        ) return true
+        val preview = device?.let { previewAdjacentTrack(it, action, knownTracks) }
+        dispatch(target, preview = preview) { session ->
             repository.controlDevice(
                 session,
                 target,
@@ -925,6 +969,59 @@ class RemotePlaybackController(
             }
         }
         return true
+    }
+
+    private fun previewAdjacentTrack(
+        device: RemotePlaybackDevice,
+        action: RemoteTransport,
+        knownTracks: List<Item>,
+    ): TrackPreview? {
+        val direction = when (action) {
+            RemoteTransport.NextTrack -> 1
+            RemoteTransport.PreviousTrack -> -1
+            else -> return null
+        }
+        val target = state.value.playerDevice()?.takeIf { it.id == device.id && !it.buffering }
+            ?: return null
+        val pending = trackPreview.value?.takeIf { it.deviceId == device.id }
+        val previousRestarts = direction < 0 && device.client == "Bell" && pending == null &&
+            remotePosition(device, state.value.positionSampledAt(device)) > 3_000L
+        if (previousRestarts) return null
+        val currentEntryId = if (pending == null) target.playingEntryId else pending.entry.entryId
+        val currentId = (pending?.item ?: target.item)?.id?.normalizedPlaybackItemId() ?: return null
+        val currentIndex = target.entries.indexOfFirst {
+            currentEntryId != null && it.entryId == currentEntryId
+        }.takeIf { it >= 0 } ?: target.entries.indexOfFirst {
+            it.id.normalizedPlaybackItemId() == currentId
+        }
+        if (currentIndex < 0) return null
+        val entry = target.entries.getOrNull(currentIndex + direction) ?: return null
+        val id = entry.id.normalizedPlaybackItemId()
+        val item = target.queueItems[id] ?: resolvedQueueItems.value[id]
+            ?: knownTracks.firstOrNull { it.id.normalizedPlaybackItemId() == id }
+            ?: return null
+        return showTrackPreview(
+            device.id,
+            entry,
+            item,
+            matchEntryId = entry.entryId?.startsWith("source:") != true,
+        )
+    }
+
+    private fun showTrackPreview(
+        deviceId: String,
+        entry: PlaybackQueueEntry,
+        item: Item,
+        matchEntryId: Boolean,
+    ): TrackPreview {
+        val preview = TrackPreview(deviceId, entry, item, matchEntryId)
+        trackPreview.value = preview
+        trackPreviewTimeout?.cancel()
+        trackPreviewTimeout = scope.launch {
+            delay(5_000)
+            trackPreview.compareAndSet(preview, null)
+        }
+        return preview
     }
 
     fun setVolume(fraction: Float) {
@@ -959,18 +1056,23 @@ class RemotePlaybackController(
     private fun dispatch(
         target: String,
         explicit: Boolean = false,
+        preview: TrackPreview? = null,
         send: suspend (Session) -> Unit,
     ) {
         val session = sessions.current.value ?: return
         scope.launch {
             commands.withLock {
-                if (!stillSelected(session, target, explicit)) return@withLock
+                if (!stillSelected(session, target, explicit)) {
+                    if (preview != null) trackPreview.compareAndSet(preview, null)
+                    return@withLock
+                }
                 try {
                     send(session)
                     if (stillSelected(session, target, explicit)) refresh(session)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
+                    if (preview != null) trackPreview.compareAndSet(preview, null)
                     if (stillSelected(session, target, explicit)) {
                         failTransfer(target)
                     }
