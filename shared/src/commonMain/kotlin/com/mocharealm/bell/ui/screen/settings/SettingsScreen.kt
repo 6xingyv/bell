@@ -214,6 +214,7 @@ internal fun SettingsScreen(
                                 navigateTo,
                                 actions.logout,
                                 canManageDevices = state.canManageDevices,
+                                sessionRevision = state.sessionRevision,
                             )
 
                         Routes.SettingsPersonalInformation ->

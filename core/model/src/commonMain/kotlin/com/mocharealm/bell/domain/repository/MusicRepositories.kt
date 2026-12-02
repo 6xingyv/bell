@@ -16,6 +16,8 @@ import com.mocharealm.bell.domain.model.UserProfile
 interface AccountRepository {
     suspend fun login(server: String, username: String, password: String, deviceId: String): Session
 
+    suspend fun supportsQuickConnect(session: Session): Boolean = false
+
     suspend fun serverName(session: Session): String
 
     suspend fun profile(session: Session): UserProfile

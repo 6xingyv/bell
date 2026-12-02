@@ -51,6 +51,7 @@ import com.mocharealm.bell.domain.repository.UserDataRepository
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
@@ -631,6 +632,21 @@ open class MediaBrowserApi(
                 parameter("code", code)
             }
             .body()
+    }
+
+    override suspend fun supportsQuickConnect(session: Session): Boolean {
+        if (!supports(session, MediaBrowserFeature.QuickConnect)) return false
+        return try {
+            client.get("${session.server}/QuickConnect/Enabled") { authenticate(session) }
+                .status.value in 200..299
+        } catch (error: ResponseException) {
+            when (error.response.status) {
+                HttpStatusCode.NotFound,
+                HttpStatusCode.MethodNotAllowed,
+                HttpStatusCode.NotImplemented -> false
+                else -> throw error
+            }
+        }
     }
 
     override suspend fun quickConnectEnabled(session: Session): Boolean {

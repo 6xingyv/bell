@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.visible
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.nav.Routes
 import com.mocharealm.bell.ui.utils.displayText
+import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -48,7 +50,7 @@ internal fun AccountSettings(
     server: String,
     avatarUrl: String?,
     avatarDescription: String,
-    account: AccountSettingsActions,
+    accountActions: AccountSettingsActions,
     foreground: Color,
     secondary: Color,
     groupColor: Color,
@@ -56,6 +58,7 @@ internal fun AccountSettings(
     navigate: (String) -> Unit,
     signOut: () -> Unit,
     canManageDevices: Boolean,
+    sessionRevision: Long,
 ) {
     val title = stringResource(Res.string.account)
     val personalInformation = stringResource(Res.string.settings_personal_information)
@@ -67,6 +70,18 @@ internal fun AccountSettings(
     val signOutTitle = stringResource(Res.string.settings_account_sign_out_title)
     val cancel = stringResource(Res.string.cancel)
     var confirmSignOut by remember { mutableStateOf(false) }
+    var supportsQuickConnect by remember(server) { mutableStateOf(false) }
+
+    LaunchedEffect(server, sessionRevision, accountActions) {
+        supportsQuickConnect = false
+        try {
+            supportsQuickConnect = accountActions.supportsQuickConnect()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            supportsQuickConnect = false
+        }
+    }
 
     MusicPage(title, largeTitle = false, horizontalInset = 20.dp, alwaysShowTopBarTitle = true) {
         item(key = "account-content") {
@@ -91,8 +106,10 @@ internal fun AccountSettings(
                     ) {
                         navigate(Routes.SettingsPersonalInformation)
                     }
-                    SettingsDivider(dark)
-                    QuickConnectActionRow(quickConnect, account, foreground, secondary)
+                    if (supportsQuickConnect) {
+                        SettingsDivider(dark)
+                        QuickConnectActionRow(quickConnect, accountActions, foreground, secondary)
+                    }
                     SettingsDivider(dark)
                     SettingsNavigationRow(
                         devices,
