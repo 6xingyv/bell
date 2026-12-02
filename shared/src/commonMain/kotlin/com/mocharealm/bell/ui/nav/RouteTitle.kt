@@ -13,7 +13,7 @@ import com.mocharealm.bell.resources.favorites
 import com.mocharealm.bell.resources.home
 import com.mocharealm.bell.resources.library
 import com.mocharealm.bell.resources.playlists
-import com.mocharealm.bell.resources.recent
+import com.mocharealm.bell.resources.recently_added
 import com.mocharealm.bell.resources.search
 import com.mocharealm.bell.resources.settings
 import com.mocharealm.bell.resources.settings_audio
@@ -60,6 +60,6 @@ fun routeTitle(route: String, displayLocaleTag: String = "system"): String =
         Routes.SettingsLicenses -> stringResource(Res.string.settings_third_party_licenses)
         Routes.SettingsFullLicenses -> stringResource(Res.string.settings_full_licenses)
         Routes.SettingsFeedback -> stringResource(Res.string.settings_feedback)
-        Routes.Recent -> stringResource(Res.string.recent)
+        Routes.Recent -> stringResource(Res.string.recently_added)
         else -> settingsRouteTitle(route, displayLocaleTag) ?: route
     }

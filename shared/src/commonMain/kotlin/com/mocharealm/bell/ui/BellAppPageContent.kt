@@ -26,6 +26,7 @@ import com.mocharealm.bell.ui.screen.album.AlbumDetailStateHolder
 import com.mocharealm.bell.ui.screen.album.AlbumScreen
 import com.mocharealm.bell.ui.screen.album.AlbumState
 import com.mocharealm.bell.ui.screen.albums.AlbumsScreen
+import com.mocharealm.bell.ui.screen.albums.RecentlyAddedScreen
 import com.mocharealm.bell.ui.screen.artist.ArtistScreen
 import com.mocharealm.bell.ui.screen.artists.ArtistsScreen
 import com.mocharealm.bell.ui.screen.credits.CreditsScreen
@@ -39,6 +40,7 @@ import com.mocharealm.bell.ui.screen.library.LibraryPreferencesUiState
 import com.mocharealm.bell.ui.screen.library.LibraryScreen
 import com.mocharealm.bell.ui.screen.library.LibraryScreenState
 import com.mocharealm.bell.ui.screen.library.composables.LibraryCollection
+import com.mocharealm.bell.ui.screen.library.composables.RecentlyAddedLayoutPreference
 import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.player.PlayerPanel
 import com.mocharealm.bell.ui.screen.player.PlayerState
@@ -119,8 +121,7 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
         else creditsSnapshots[RouteKey(key)] ?: creditsFeatureState
     val offline = Routes.isDownloaded(key) || routeDetailState.offline
     val pageLibraryPreferences =
-        if (offline) context.downloadedLibrary.preferences
-        else libraryPreferences
+        if (offline) context.downloadedLibrary.preferences else libraryPreferences
     val pageCatalog =
         if (offline) context.downloadedLibrary.catalog
         else
@@ -138,9 +139,10 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
             pins = pageLibraryPreferences.pins,
             latest =
                 if (offline) {
-                    remember(pageCatalog.albums) { pageCatalog.albums.sortedByDescending { it.created } }
-                }
-                else libraryScreenState.latest,
+                    remember(pageCatalog.albums) {
+                        pageCatalog.albums.sortedByDescending { it.created }
+                    }
+                } else libraryScreenState.latest,
             error = catalogState.error,
             librarySections = pageLibraryPreferences.sections,
             artwork =
@@ -228,12 +230,15 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
             }
             key.startsWith("album:") && routeAlbum?.type == "MusicArtist" -> {
                 val artistPageState =
-                    artistViewModel.state.collectAsState().value.copy(
-                        artist = routeAlbum,
-                        albums = routeDetailState.artistAlbums,
-                        songs = routeDetailState.tracks,
-                        downloaded = downloadState.downloaded,
-                    )
+                    artistViewModel.state
+                        .collectAsState()
+                        .value
+                        .copy(
+                            artist = routeAlbum,
+                            albums = routeDetailState.artistAlbums,
+                            songs = routeDetailState.tracks,
+                            downloaded = downloadState.downloaded,
+                        )
                 ArtistScreen(
                     artistPageState,
                     artistViewModel,
@@ -281,6 +286,13 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                     navigate,
                     editing = libraryEditing,
                 )
+            pageRoute == Routes.Recent ->
+                RecentlyAddedScreen(
+                    artworkState = libraryPageState.artwork,
+                    actions = libraryActions,
+                    albums = libraryPageState.latest,
+                    grid = clientPreferences[RecentlyAddedLayoutPreference] != "list",
+                )
             pageRoute == Routes.Downloaded ->
                 DownloadedScreen(
                     libraryPageState,
@@ -292,12 +304,14 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                     artworkState = libraryPageState.artwork,
                     actions = libraryActions,
                     albums = if (offline) pageCatalog.albums else albums,
-                    back = { navigate(Routes.Library) },
                     collection = collections.getValue(pageRoute),
                 )
             pageRoute == Routes.Playlists || pageRoute == Routes.DownloadedPlaylists ->
                 PlaylistsScreen(
-                    playlistsViewModel.state.collectAsState().value.copy(playlists = pageCatalog.playlists),
+                    playlistsViewModel.state
+                        .collectAsState()
+                        .value
+                        .copy(playlists = pageCatalog.playlists),
                     {
                         navigate(if (offline) Routes.Downloaded else Routes.Library)
                     },
@@ -347,7 +361,7 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                     navigate,
                     context.completeSettingsSelection,
                 )
-            pageRoute == Routes.Home || pageRoute == Routes.Recent ->
+            pageRoute == Routes.Home ->
                 HomeScreen(
                     routeTitle(pageRoute, displayLocaleTag),
                     homeViewModel,

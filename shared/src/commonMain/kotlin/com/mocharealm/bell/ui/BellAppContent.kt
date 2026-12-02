@@ -53,13 +53,11 @@ import com.mocharealm.bell.resources.more
 import com.mocharealm.bell.resources.name_ascending
 import com.mocharealm.bell.resources.name_descending
 import com.mocharealm.bell.resources.play_all
-import com.mocharealm.bell.resources.refresh_library
 import com.mocharealm.bell.resources.settings
 import com.mocharealm.bell.resources.settings_reset
 import com.mocharealm.bell.resources.share
 import com.mocharealm.bell.resources.share_artist
 import com.mocharealm.bell.resources.shuffle
-import com.mocharealm.bell.resources.songs
 import com.mocharealm.bell.resources.sort
 import com.mocharealm.bell.resources.suggest_less
 import com.mocharealm.bell.ui.composables.AmbientArtwork
@@ -106,6 +104,8 @@ import com.mocharealm.bell.ui.screen.library.LibraryEditing
 import com.mocharealm.bell.ui.screen.library.LibraryPreferencesUiState
 import com.mocharealm.bell.ui.screen.library.composables.LibraryCollection
 import com.mocharealm.bell.ui.screen.library.composables.LibrarySort
+import com.mocharealm.bell.ui.screen.library.composables.RecentlyAddedLayoutPreference
+import com.mocharealm.bell.ui.screen.library.composables.libraryLayoutMenu
 import com.mocharealm.bell.ui.screen.login.LoginScreen
 import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.player.composables.MusicMiniPlayer
@@ -204,13 +204,11 @@ internal fun BellAppContent(
             nameAscending = stringResource(Res.string.name_ascending),
             nameDescending = stringResource(Res.string.name_descending),
             playAll = stringResource(Res.string.play_all),
-            refreshLibrary = stringResource(Res.string.refresh_library),
             resetLyricsStyle = stringResource(Res.string.settings_reset),
             settings = stringResource(Res.string.settings),
             share = stringResource(Res.string.share),
             shareArtist = stringResource(Res.string.share_artist),
             shuffle = stringResource(Res.string.shuffle),
-            songs = stringResource(Res.string.songs),
             sort = stringResource(Res.string.sort),
             suggestLess = stringResource(Res.string.suggest_less),
         )
@@ -238,7 +236,16 @@ internal fun BellAppContent(
                 Routes.DownloadedSongs to LibraryCollection(songs, allowsGrid = false),
             )
         }
-    val collectionMenus = collections.mapValues { (_, collection) -> collection.menu() }
+    val recentlyAddedMenu =
+        libraryLayoutMenu(clientPreferences[RecentlyAddedLayoutPreference] != "list") { grid ->
+            appFeatures.settingsActions.setPreference(
+                RecentlyAddedLayoutPreference,
+                if (grid) "grid" else "list",
+            )
+        }
+    val collectionMenus =
+        collections.mapValues { (_, collection) -> collection.menu() } +
+            (Routes.Recent to recentlyAddedMenu)
     val navigator = remember { NavigationViewModel(initialRoute) }
     val scope = rememberCoroutineScope()
     val navigation by navigator.state.collectAsState()

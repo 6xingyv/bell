@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.albums
 
-import androidx.compose.foundation.layout.columns
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.albums
+import com.mocharealm.bell.resources.library_empty_description
+import com.mocharealm.bell.resources.library_empty_title
+import com.mocharealm.bell.resources.recently_added
 import com.mocharealm.bell.ui.composables.AlbumTile
 import com.mocharealm.bell.ui.composables.CoverListRow
-import com.mocharealm.bell.ui.composables.DetailList
+import com.mocharealm.bell.ui.composables.EmptyMusic
 import com.mocharealm.bell.ui.composables.LocalMusicGridColumns
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicArtworkState
+import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.nav.rememberArtworkLink
 import com.mocharealm.bell.ui.screen.library.LibraryActions
 import com.mocharealm.bell.ui.screen.library.composables.LibraryCollection
@@ -29,19 +31,57 @@ internal fun AlbumsScreen(
     artworkState: MusicArtworkState,
     actions: LibraryActions,
     albums: List<Item>,
-    back: () -> Unit,
     collection: LibraryCollection,
 ) {
-    val text_albums = stringResource(Res.string.albums)
-    val sorted = collection.sorted(albums)
-    val grid = collection.grid
+    AlbumCollectionScreen(
+        stringResource(Res.string.albums),
+        artworkState,
+        actions,
+        collection.sorted(albums),
+        collection.grid,
+    )
+}
+
+@Composable
+internal fun RecentlyAddedScreen(
+    artworkState: MusicArtworkState,
+    actions: LibraryActions,
+    albums: List<Item>,
+    grid: Boolean,
+) {
+    AlbumCollectionScreen(
+        stringResource(Res.string.recently_added),
+        artworkState,
+        actions,
+        albums,
+        grid,
+    ) {
+        EmptyMusic(
+            stringResource(Res.string.library_empty_title),
+            stringResource(Res.string.library_empty_description),
+        )
+    }
+}
+
+@Composable
+private fun AlbumCollectionScreen(
+    title: String,
+    artworkState: MusicArtworkState,
+    actions: LibraryActions,
+    albums: List<Item>,
+    grid: Boolean,
+    empty: (@Composable () -> Unit)? = null,
+) {
     val columns = LocalMusicGridColumns.current
     val offline = LocalMusicOffline.current
     val loadArtwork = actions.loadArtwork
 
-    DetailList(text_albums, back) {
+    MusicPage(title) {
+        if (albums.isEmpty() && empty != null) {
+            item(contentType = "collection-empty") { empty() }
+        }
         if (grid) {
-            libraryCollectionGrid(sorted, columns) { item, modifier ->
+            libraryCollectionGrid(albums, columns) { item, modifier ->
                 AlbumTile(
                     artworkState = artworkState,
                     loadArtwork = loadArtwork,
@@ -51,7 +91,7 @@ internal fun AlbumsScreen(
                 )
             }
         } else {
-            items(sorted, key = { it.id }) { item ->
+            items(albums, key = { it.id }) { item ->
                 val link =
                     rememberArtworkLink(item.id) {
                         actions.openItem(item, offline)

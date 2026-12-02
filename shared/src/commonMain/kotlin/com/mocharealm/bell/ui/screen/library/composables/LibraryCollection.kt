@@ -59,24 +59,7 @@ internal class LibraryCollection(
     @Composable
     fun menu(): List<MusicMenuAction> {
         val actions = mutableListOf<MusicMenuAction>()
-        if (allowsGrid) {
-            actions +=
-                MusicMenuAction(
-                    stringResource(Res.string.library_grid),
-                    "square.grid.2x2",
-                    selected = grid,
-                ) {
-                    grid = true
-                }
-            actions +=
-                MusicMenuAction(
-                    stringResource(Res.string.library_list),
-                    "list.bullet",
-                    selected = !grid,
-                ) {
-                    grid = false
-                }
-        }
+        if (allowsGrid) actions += libraryLayoutMenu(grid) { grid = it }
         options.forEachIndexed { index, option ->
             val active = sort == option
             val subtitle =
@@ -138,6 +121,27 @@ internal class LibraryCollection(
             value(it)?.takeUnless { date -> date.startsWith("0001-") }
         }
 }
+
+internal const val RecentlyAddedLayoutPreference = "library.recentlyAdded.layout"
+
+@Composable
+internal fun libraryLayoutMenu(grid: Boolean, onGridChanged: (Boolean) -> Unit) =
+    listOf(
+        MusicMenuAction(
+            stringResource(Res.string.library_grid),
+            "square.grid.2x2",
+            selected = grid,
+        ) {
+            onGridChanged(true)
+        },
+        MusicMenuAction(
+            stringResource(Res.string.library_list),
+            "list.bullet",
+            selected = !grid,
+        ) {
+            onGridChanged(false)
+        },
+    )
 
 internal fun LazyListScope.libraryCollectionGrid(
     items: List<Item>,

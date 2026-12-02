@@ -67,13 +67,11 @@ internal data class BellAppHeaderStrings(
     val nameAscending: String,
     val nameDescending: String,
     val playAll: String,
-    val refreshLibrary: String,
     val resetLyricsStyle: String,
     val settings: String,
     val share: String,
     val shareArtist: String,
     val shuffle: String,
-    val songs: String,
     val sort: String,
     val suggestLess: String,
 )
@@ -109,13 +107,11 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
     val text_name_ascending = strings.nameAscending
     val text_name_descending = strings.nameDescending
     val text_play_all = strings.playAll
-    val text_refresh_library = strings.refreshLibrary
     val text_reset = strings.resetLyricsStyle
     val text_settings = strings.settings
     val text_share = strings.share
     val text_share_artist = strings.shareArtist
     val text_shuffle = strings.shuffle
-    val text_songs = strings.songs
     val text_sort = strings.sort
     val text_suggest_less = strings.suggestLess
     val routeDetailState = detailOwners[RouteKey(key)]?.state?.value ?: AlbumDetailContentState()
@@ -200,24 +196,7 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
                         playerViewModel.accept(PlayerIntent.Play(tracks.shuffled()))
                     },
                 )
-            else
-                listOf(
-                    MusicMenuAction(
-                        text_refresh_library,
-                        "repeat",
-                    ) {
-                        libraryActions.refresh(offline)
-                    },
-                    MusicMenuAction(text_songs, "songs") {
-                        navigate(if (offline) Routes.DownloadedSongs else Routes.Songs)
-                    },
-                    MusicMenuAction(
-                        text_account,
-                        "artist",
-                    ) {
-                        navigate(Routes.Settings)
-                    },
-                )
+            else emptyList()
     return MusicHeader(
         title =
             credit?.name
@@ -401,13 +380,7 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
                             },
                         )
                     else null,
-                    if (
-                        key !in
-                            listOf(
-                                Routes.Home,
-                                Routes.Search,
-                            )
-                    )
+                    if (menu.isNotEmpty())
                         MusicHeaderAction(
                             "more",
                             "ellipsis",
