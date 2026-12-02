@@ -62,7 +62,6 @@ internal fun musicSymbolName(name: String): String =
         "trash" -> "trash"
         "edit" -> "pencil"
         "dislike" -> "hand.thumbsdown"
-        "info" -> "info.circle"
         "translation" -> "translate"
         "pronunciation" -> "character.bubble"
         "pronunciation.off" -> "character.bubble"
@@ -97,6 +96,7 @@ internal fun musicSymbolCodePoint(name: String): Int? =
         "forward.fill" -> 0x10028C
         "hand.thumbsdown" -> 0x100281
         "house.fill" -> 0x10039F
+        "info" -> 0x100173
         "info.circle" -> 0x100174
         "line.3.horizontal.decrease" -> 0x100713
         "list.bullet" -> 0x1002F2

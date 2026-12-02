@@ -3,6 +3,7 @@ package com.mocharealm.bell.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import com.mocharealm.bell.domain.model.ArtworkImageType
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.ui.mvi.rememberFeatureViewModel
@@ -30,6 +31,7 @@ internal fun rememberBellAppArtistFeature(
     details: DetailRouteDispatcher,
     play: (List<Item>, Int) -> Unit,
     loadArtwork: (Item, Int, Boolean) -> String?,
+    loadArtistImage: (Item, ArtworkImageType, Int, Boolean) -> String?,
 ): ArtistViewModel {
     val state = remember {
         combine(library.state, downloads.state, artworkSessionRevision) {
@@ -71,6 +73,7 @@ internal fun rememberBellAppArtistFeature(
             openAlbum = { item, offline -> details.open(item, offline) },
             favorite = favorite::favorite,
             loadArtwork = loadArtwork,
+            loadArtistImage = loadArtistImage,
         )
     }
     return rememberFeatureViewModel(sessions) { ArtistViewModel(state, actions) }

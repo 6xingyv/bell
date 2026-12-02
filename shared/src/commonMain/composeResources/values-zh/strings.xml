@@ -93,6 +93,9 @@
     <string name="original_audio">原始音频</string>
     <string name="search_empty_description">试试其他歌曲、专辑或艺人名称。</string>
     <string name="search_empty_title">没有找到音乐</string>
+    <string name="artist_information">艺人资料</string>
+    <string name="artist_born_or_formed">出生／成立</string>
+    <string name="artist_biography">简介</string>
     <string name="artist_music_empty">音乐库中没有此艺人的歌曲或专辑。</string>
     <string name="no_songs">暂无歌曲</string>
     <string name="collapse_player">收起播放器</string>

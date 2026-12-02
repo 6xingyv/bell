@@ -62,7 +62,6 @@ internal data class BellAppHeaderStrings(
     val editPins: String,
     val editSections: String,
     val doneEditing: String,
-    val favoriteArtist: String,
     val more: String,
     val nameAscending: String,
     val nameDescending: String,
@@ -99,7 +98,6 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
     val editPins = strings.editPins
     val editSections = strings.editSections
     val doneEditing = strings.doneEditing
-    val text_favorite_artist = strings.favoriteArtist
     val text_more = strings.more
     val text_name_ascending = strings.nameAscending
     val text_name_descending = strings.nameDescending
@@ -215,10 +213,7 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
                     Routes.Library,
                     Routes.Search,
                 ),
-        dark =
-            creditsDark ||
-                Routes.isFavoriteSongs(key) ||
-                (album != null && album.type != "MusicArtist"),
+        dark = creditsDark || Routes.isFavoriteSongs(key) || album != null,
         largeTitle = album == null && credit == null && !Routes.isFavoriteSongs(key),
         actions =
             if (credit != null)
@@ -248,12 +243,10 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
             else if (album?.type == "MusicArtist")
                 listOf(
                     MusicHeaderAction(
-                        "favorite",
-                        if (album.userData.favorite) "star.fill" else "star",
-                        text_favorite_artist,
-                        {
-                            appFeatures.libraryMenuActions.favorite(album)
-                        },
+                        "share",
+                        "share",
+                        text_share,
+                        { share("${session?.server}/web/#/details?id=${album.id}") },
                     ),
                     MusicHeaderAction(
                         "more",
@@ -261,17 +254,18 @@ internal fun BellAppHeader(key: String, context: BellAppHeaderContext): MusicHea
                         text_more,
                         menu =
                             artistDetailMenu(
-                                menuStrings,
-                                catalogState.libraryMenuState(
-                                    session,
-                                    snapshotPreferences,
-                                    catalogState,
-                                    downloadState,
-                                ),
-                                appFeatures.libraryMenuActions,
-                                album,
-                                share,
-                            ),
+                                    menuStrings,
+                                    catalogState.libraryMenuState(
+                                        session,
+                                        snapshotPreferences,
+                                        catalogState,
+                                        downloadState,
+                                    ),
+                                    appFeatures.libraryMenuActions,
+                                    album,
+                                    share,
+                                )
+                                .filterNot { it.icon == "share" },
                     ),
                 )
             else if (album != null)

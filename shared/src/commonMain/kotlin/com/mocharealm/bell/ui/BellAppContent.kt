@@ -47,7 +47,6 @@ import com.mocharealm.bell.resources.create_playlist
 import com.mocharealm.bell.resources.done_editing
 import com.mocharealm.bell.resources.edit_pins
 import com.mocharealm.bell.resources.edit_sections
-import com.mocharealm.bell.resources.favorite_artist
 import com.mocharealm.bell.resources.mix_title
 import com.mocharealm.bell.resources.more
 import com.mocharealm.bell.resources.name_ascending
@@ -201,7 +200,6 @@ internal fun BellAppContent(
             editPins = stringResource(Res.string.edit_pins),
             editSections = stringResource(Res.string.edit_sections),
             doneEditing = stringResource(Res.string.done_editing),
-            favoriteArtist = stringResource(Res.string.favorite_artist),
             more = stringResource(Res.string.more),
             nameAscending = stringResource(Res.string.name_ascending),
             nameDescending = stringResource(Res.string.name_descending),
@@ -409,7 +407,7 @@ internal fun BellAppContent(
         playerMotion.pastMidpoint ||
             creditsDark ||
             Routes.isFavoriteSongs(pageKey) ||
-            (albumDetailState.album != null && albumDetailState.album?.type != "MusicArtist")
+            (albumDetailState.album != null)
     )
     when {
         session == null -> LoginScreen(loginViewModel)

@@ -366,6 +366,9 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
             details = detailNavigation,
             play = { items, index -> playbackSession.play(items, index) },
             loadArtwork = { item, width, offline -> loadArtwork(item, width, offline) },
+            loadArtistImage = { item, type, width, offline ->
+                loadArtwork(item, type, width, offline)
+            },
         )
 
     val creditsUiState =

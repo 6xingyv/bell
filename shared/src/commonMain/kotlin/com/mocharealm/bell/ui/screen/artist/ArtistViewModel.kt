@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.artist
 
+import com.mocharealm.bell.domain.model.ArtworkImageType
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.mvi.FeatureViewModel
@@ -28,6 +29,7 @@ internal data class ArtistActions(
     val openAlbum: (Item, Boolean) -> Unit,
     val favorite: (Item) -> Unit,
     val loadArtwork: (Item, Int, Boolean) -> String?,
+    val loadArtistImage: (Item, ArtworkImageType, Int, Boolean) -> String?,
 )
 
 class ArtistViewModel
@@ -43,6 +45,13 @@ internal constructor(
             is ArtistIntent.Favorite -> actions.favorite(intent.item)
         }
     }
+
+    internal fun loadArtistImage(
+        item: Item,
+        type: ArtworkImageType,
+        width: Int,
+        offlineOnly: Boolean,
+    ): String? = actions.loadArtistImage(item, type, width, offlineOnly)
 
     fun loadArtwork(item: Item, width: Int, offlineOnly: Boolean): String? =
         actions.loadArtwork(item, width, offlineOnly)

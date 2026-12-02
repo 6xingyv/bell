@@ -128,7 +128,7 @@ internal fun songMenu(
     add(navigation[1].copy(separatorBefore = true))
     add(navigation[0])
     add(
-        MusicMenuAction(strings[Res.string.show_credits], "info") {
+        MusicMenuAction(strings[Res.string.show_credits], "info.circle") {
             leavePlayer()
             actions.credits(item)
         }

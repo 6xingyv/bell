@@ -2,6 +2,7 @@
 package com.mocharealm.bell.domain.repository
 
 import com.mocharealm.bell.domain.model.AccountDevice
+import com.mocharealm.bell.domain.model.ArtworkImageType
 import com.mocharealm.bell.domain.model.AudioQuality
 import com.mocharealm.bell.domain.model.CreditDocument
 import com.mocharealm.bell.domain.model.Item
@@ -75,6 +76,8 @@ interface CatalogRepository {
     suspend fun artists(session: Session): List<Item>
 
     fun image(session: Session, item: Item, width: Int = 500): String
+
+    fun image(session: Session, item: Item, type: ArtworkImageType, width: Int): String? = null
 }
 
 interface SearchRepository {

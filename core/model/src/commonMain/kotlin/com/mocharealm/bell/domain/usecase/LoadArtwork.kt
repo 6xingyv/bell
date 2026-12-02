@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.domain.usecase
 
+import com.mocharealm.bell.domain.model.ArtworkImageType
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
@@ -15,6 +16,15 @@ class LoadArtwork(
 ) {
     operator fun invoke(item: Item, width: Int, offlineOnly: Boolean): String? =
         sessions.current.value?.let { invoke(it, item, width, offlineOnly) }
+
+    operator fun invoke(
+        item: Item,
+        type: ArtworkImageType,
+        width: Int,
+        offlineOnly: Boolean,
+    ): String? =
+        if (offlineOnly) null
+        else sessions.current.value?.let { catalog.image(it, item, type, width) }
 
     operator fun invoke(session: Session, item: Item, width: Int, offlineOnly: Boolean): String? =
         media.image(session, item) ?: if (offlineOnly) null else catalog.image(session, item, width)

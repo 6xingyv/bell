@@ -2,6 +2,7 @@
 package com.mocharealm.bell.data.network
 
 import com.mocharealm.bell.domain.model.AccountDevice
+import com.mocharealm.bell.domain.model.ArtworkImageType
 import com.mocharealm.bell.domain.model.AudioQuality
 import com.mocharealm.bell.domain.model.Authentication
 import com.mocharealm.bell.domain.model.Item
@@ -1064,13 +1065,37 @@ class JellyfinApi(
             }
             .buildString()
 
-    override fun image(s: Session, item: Item, width: Int): String =
-        URLBuilder(
-                "${s.server}/Items/${if (item.type == "Audio" && item.imageTags["Primary"] == null) item.albumId ?: item.id else item.id}/Images/Primary"
-            )
+    override fun image(s: Session, item: Item, width: Int): String {
+        val imageItem =
+            if (item.type == "Audio" && item.imageTags["Primary"] == null) item.albumId ?: item.id
+            else item.id
+        return imageUrl(s, imageItem, "Primary", width)
+    }
+
+    override fun image(s: Session, item: Item, type: ArtworkImageType, width: Int): String? {
+        val tag =
+            when (type) {
+                ArtworkImageType.Backdrop -> item.backdropImageTags.firstOrNull()
+                ArtworkImageType.Logo -> item.imageTags["Logo"]
+            }
+        return tag?.takeIf(String::isNotBlank)?.let {
+            imageUrl(s, item.id, type.name, width, tag = it)
+        }
+    }
+
+    private fun imageUrl(
+        s: Session,
+        itemId: String,
+        type: String,
+        width: Int,
+        tag: String? = null,
+    ): String =
+        URLBuilder("${s.server}/Items/$itemId/Images/$type")
             .apply {
                 parameters.append("maxWidth", width.toString())
                 parameters.append("quality", "90")
+                if (tag != null) parameters.append("tag", tag)
+                if (type == "Logo") parameters.append("format", "Png")
                 parameters.append("api_key", s.token)
             }
             .buildString()

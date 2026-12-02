@@ -62,6 +62,7 @@ data class Item(
     @SerialName("PrimaryImageAspectRatio") val primaryImageAspectRatio: Float? = null,
     @SerialName("DateLastMediaAdded") val lastMediaAdded: String? = null,
     @SerialName("MediaType") val mediaType: String? = null,
+    @SerialName("BackdropImageTags") val backdropImageTags: List<String> = emptyList(),
 ) {
     val durationMs
         get() = ticks / 10_000
@@ -85,6 +86,11 @@ data class Item(
 
     val genre
         get() = genres.firstOrNull()
+}
+
+enum class ArtworkImageType {
+    Backdrop,
+    Logo,
 }
 
 @Serializable

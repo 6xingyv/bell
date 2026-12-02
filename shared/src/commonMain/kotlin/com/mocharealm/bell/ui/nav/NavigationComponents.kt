@@ -37,6 +37,7 @@ expect fun MusicPage(
     onRefresh: (() -> Unit)? = null,
     scrollToTopKey: Any? = null,
     alwaysShowTopBarTitle: Boolean = false,
+    backgroundColor: Color? = null,
     content: LazyListScope.() -> Unit,
 )
 

@@ -14,6 +14,8 @@ import com.mocharealm.bell.ui.screen.library.LibraryFeatureState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -165,6 +167,59 @@ class AlbumDetailStateHolder(
         show(cached?.album ?: item, knownTracks)
         if (cached != null && item.type == "MusicAlbum") return
 
+        if (item.type == "MusicArtist") {
+            coroutineScope {
+                val detailed = async {
+                    optional(cached?.album ?: item) { repositories.catalog.item(session, item.id) }
+                }
+                val songs = async {
+                    try {
+                        repositories.catalog.query(
+                            session,
+                            "Audio",
+                            "PlayCount",
+                            true,
+                            500,
+                            extra = mapOf("ArtistIds" to item.id),
+                        )
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        media.tracks(session, item.id) ?: throw error
+                    }
+                }
+                val albums = async {
+                    repositories.catalog.query(
+                        session,
+                        "MusicAlbum",
+                        "PremiereDate",
+                        true,
+                        500,
+                        extra = mapOf("ArtistIds" to item.id),
+                    )
+                }
+                val artist = detailed.await()
+                if (request != requestId || activeSession.value != session) return@coroutineScope
+                val shownFavorite = state.value.album?.userData?.favorite
+                val seedFavorite = (cached?.album ?: item).userData.favorite
+                updateContent(
+                    album =
+                        if (shownFavorite != null && shownFavorite != seedFavorite)
+                            artist.copy(userData = artist.userData.copy(favorite = shownFavorite))
+                        else artist
+                )
+                val tracks = songs.await()
+                val artistAlbums = albums.await()
+                if (request == requestId && activeSession.value == session) {
+                    val shown = state.value.album ?: artist
+                    if (pages.size >= 24) pages.remove(pages.keys.first())
+                    pages[session to item.id] = CachedPage(shown, tracks, monotonicMillis())
+                    updateContent(tracks = tracks, artistAlbums = artistAlbums)
+                }
+            }
+            return
+        }
+
         val cachedTracks = media.tracks(session, item.id)
         if (cachedTracks != null && item.type in listOf("MusicAlbum", "Playlist")) {
             if (request != requestId || activeSession.value != session) return
@@ -196,15 +251,6 @@ class AlbumDetailStateHolder(
                             limit = 500,
                             extra = mapOf("GenreIds" to item.id),
                         )
-                    item.type == "MusicArtist" ->
-                        repositories.catalog.query(
-                            session,
-                            "Audio",
-                            "PlayCount",
-                            true,
-                            500,
-                            extra = mapOf("ArtistIds" to item.id),
-                        )
                     else -> repositories.catalog.items(session, "Audio", parent = item.id)
                 }
             } catch (error: CancellationException) {
@@ -218,17 +264,6 @@ class AlbumDetailStateHolder(
                     repositories.playlists.playlistInfo(session, item.id)
                 }
             else null
-        val artistAlbums =
-            if (item.type == "MusicArtist")
-                repositories.catalog.query(
-                    session,
-                    "MusicAlbum",
-                    "PremiereDate",
-                    true,
-                    500,
-                    mapOf("ArtistIds" to item.id),
-                )
-            else emptyList()
         val detailed =
             if (item.type == "MusicAlbum" && !item.id.startsWith("jellify-"))
                 optional(media.item(session, item.id) ?: item) {
@@ -246,7 +281,6 @@ class AlbumDetailStateHolder(
         )
             updateContent(
                 tracks = tracks,
-                artistAlbums = artistAlbums,
                 playlistInfo = playlistInfo,
                 album = detailed,
             )

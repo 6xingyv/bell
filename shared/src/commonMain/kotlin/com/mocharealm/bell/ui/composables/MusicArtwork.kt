@@ -441,7 +441,7 @@ internal fun MusicArtworkPlaceholderIcon(symbol: String, tint: Color, side: Dp) 
 internal val DefaultMusicArtworkColor = Color(0xFF48484A)
 
 @Composable
-private fun rememberArtworkSource(
+internal fun rememberArtworkSource(
     state: MusicArtworkState,
     item: Item?,
     width: Int,

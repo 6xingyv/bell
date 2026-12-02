@@ -69,6 +69,7 @@ actual fun MusicPage(
     onRefresh: (() -> Unit)?,
     scrollToTopKey: Any?,
     alwaysShowTopBarTitle: Boolean,
+    backgroundColor: Color?,
     content: LazyListScope.() -> Unit,
 ) {
     val page = LocalNativeMusicEntry.current
@@ -95,7 +96,7 @@ actual fun MusicPage(
     val groupedPage = LocalMusicGroupedPage.current
     val background = LocalNativeMusicBackground.current
     val pageBackground: (@Composable BoxScope.() -> Unit)? =
-        if (groupedPage) null else ({ background() })
+        if (groupedPage || backgroundColor != null) null else ({ background() })
     val pageBackdrop = rememberLayerBackdrop()
     val searchLanding = title == Routes.Search && !LocalMusicSearchFocused.current
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -114,8 +115,9 @@ actual fun MusicPage(
             contentPadding = padding,
             backdrop = pageBackdrop,
             backgroundColor =
-                if (groupedPage) groupedMusicPageBackground(LocalMusicDark.current)
-                else if (LocalMusicDark.current) Color.Transparent else Color.White,
+                backgroundColor
+                    ?: if (groupedPage) groupedMusicPageBackground(LocalMusicDark.current)
+                    else if (LocalMusicDark.current) Color.Transparent else Color.White,
             topBarBlurProgress = edgeProgress,
             background = pageBackground,
         ) { bodyPadding ->

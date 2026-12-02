@@ -93,6 +93,9 @@
     <string name="original_audio">Original audio</string>
     <string name="search_empty_description">Try another song, album, or artist.</string>
     <string name="search_empty_title">No music found</string>
+    <string name="artist_information">Artist information</string>
+    <string name="artist_born_or_formed">Born / Formed</string>
+    <string name="artist_biography">About</string>
     <string name="artist_music_empty">There are no songs or albums by this artist in your library.</string>
     <string name="no_songs">No songs</string>
     <string name="collapse_player">Collapse player</string>

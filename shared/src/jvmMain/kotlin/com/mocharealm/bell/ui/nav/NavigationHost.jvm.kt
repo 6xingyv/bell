@@ -186,6 +186,7 @@ actual fun MusicPage(
     onRefresh: (() -> Unit)?,
     scrollToTopKey: Any?,
     @Suppress("UNUSED_PARAMETER") alwaysShowTopBarTitle: Boolean,
+    backgroundColor: Color?,
     content: LazyListScope.() -> Unit,
 ) {
     val list = rememberLazyListState()
@@ -200,11 +201,12 @@ actual fun MusicPage(
         LazyColumn(
             Modifier.fillMaxSize()
                 .background(
-                    if (LocalMusicGroupedPage.current) {
-                        groupedMusicPageBackground(LocalMusicDark.current)
-                    } else {
-                        Color.Transparent
-                    }
+                    backgroundColor
+                        ?: if (LocalMusicGroupedPage.current) {
+                            groupedMusicPageBackground(LocalMusicDark.current)
+                        } else {
+                            Color.Transparent
+                        }
                 ),
             state = list,
             contentPadding =
