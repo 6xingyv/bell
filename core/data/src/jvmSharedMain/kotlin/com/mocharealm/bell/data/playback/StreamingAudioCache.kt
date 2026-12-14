@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.data.playback
 
-import com.mocharealm.bell.data.network.wireJson
+import com.mocharealm.bell.data.storage.atomicMediaText
+import com.mocharealm.bell.data.storage.storageJson
 import com.mocharealm.bell.domain.model.MusicError
 import com.mocharealm.bell.domain.model.MusicErrorKind
 import com.mocharealm.bell.domain.model.MusicException
@@ -64,27 +65,6 @@ internal fun mediaScope(session: Session): String {
             ServerProtocol.Emby -> account
         }
     )
-}
-
-internal fun atomicMediaText(file: File, text: String) {
-    val parent = requireNotNull(file.parentFile)
-    parent.mkdirs()
-    val pending = File(parent, file.name + ".new")
-    pending.writeText(text)
-    try {
-        java.nio.file.Files.move(
-            pending.toPath(),
-            file.toPath(),
-            java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-        )
-    } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-        java.nio.file.Files.move(
-            pending.toPath(),
-            file.toPath(),
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-        )
-    }
 }
 
 private class RetryableAudioCacheException(message: String) : IOException(message)
@@ -243,7 +223,7 @@ internal constructor(
         private val metadata = File(root, "$key.json")
         @Volatile
         private var info = runCatching {
-            wireJson.decodeFromString<Info>(metadata.readText())
+            storageJson.decodeFromString<Info>(metadata.readText())
         }
             .getOrDefault(Info())
         @Volatile
@@ -603,7 +583,7 @@ internal constructor(
             throw AudioVersionChanged()
         }
 
-        private fun saveInfo() = atomicMediaText(metadata, wireJson.encodeToString(info))
+        private fun saveInfo() = atomicMediaText(metadata, storageJson.encodeToString(info))
 
         private fun reset(newInfo: Info) {
             RandomAccessFile(partial, "rw").use { it.setLength(0) }

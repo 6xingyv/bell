@@ -17,5 +17,10 @@
     public void close();
 }
 
+-keepclassmembers,allowoptimization class ** implements com.mocharealm.foundation.audio.AudioEngine$StemInference {
+    boolean infer(java.nio.ByteBuffer, java.nio.ByteBuffer, boolean);
+    void close();
+}
+
 # Preserve useful retrace locations; library consumer rules handle serialization and Ktor.
 -keepattributes SourceFile,LineNumberTable
