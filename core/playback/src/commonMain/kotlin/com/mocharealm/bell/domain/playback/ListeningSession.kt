@@ -337,6 +337,10 @@ class ListeningSession(
             loaded != queueState.entries.getOrNull(queueState.playingIndex)?.id ||
                 queueState.reason in
                     setOf(SyncPlayQueueReason.NewPlaylist, SyncPlayQueueReason.SetCurrentItem)
+        if (changed) {
+            scheduled?.cancel()
+            anchor = null
+        }
         mutable.update {
             it.copy(
                 entries = queueState.entries,
@@ -345,6 +349,7 @@ class ListeningSession(
             )
         }
         queue(queueState.entries, queueState.playingIndex, queueState.positionMs, changed)
+        if (queueState.groupId != mutable.value.group?.id || queueStamp != stamp) return
         diagnostics.record(DiagnosticCode.SyncPlayQueueUpdated)
         if (changed && queueState.entries.getOrNull(queueState.playingIndex) != null) {
             loaded = queueState.entries[queueState.playingIndex].id
@@ -364,6 +369,12 @@ class ListeningSession(
             val whenAt = value.whenEpochMs
             val target = value.positionMs
             delay((whenAt - now() - serverOffset).coerceAtLeast(0))
+            if (
+                leavingForOutput ||
+                    value.groupId != mutable.value.group?.id ||
+                    value.playlistItemId != loaded
+            )
+                return@launch
             val late = (now() + serverOffset - whenAt).coerceAtLeast(0)
             command(
                 value.action,

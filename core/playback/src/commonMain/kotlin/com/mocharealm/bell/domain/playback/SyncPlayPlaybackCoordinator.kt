@@ -34,19 +34,11 @@ class SyncPlayPlaybackCoordinator(
 ) {
     private val scope = scope
     private val requestMutex = Mutex()
-    private var applyingServerQueue = false
     private val session =
         ListeningSession(
             repository = repository,
             scope = scope,
-            queue = { entries, index, position, changed ->
-                applyingServerQueue = true
-                try {
-                    applyQueue(entries, index, position, changed)
-                } finally {
-                    applyingServerQueue = false
-                }
-            },
+            queue = applyQueue,
             command = applyCommand,
             snapshot = audioSnapshot,
             error = onError,
@@ -62,7 +54,6 @@ class SyncPlayPlaybackCoordinator(
     fun moveEntriesLocally(from: Int, to: Int) = session.moveEntriesLocally(from, to)
 
     fun route(command: ListeningCommand): Boolean {
-        if (applyingServerQueue) return false
         val route = ListeningCommandRouter.route(command, snapshot()) ?: return false
         route.request?.let { request ->
             scope.launch {

@@ -32,13 +32,16 @@ class PlaybackSessionControllerTest {
         val played = mutableListOf<String>()
         var stopCount = 0
         var onSeek: suspend (Long) -> Unit = {}
+        val pauses = Channel<Boolean>(Channel.UNLIMITED)
         @Volatile private var position = 0L
 
         override suspend fun play(url: String, durationMs: Long) {
             played += url
         }
 
-        override fun pause(paused: Boolean) = Unit
+        override fun pause(paused: Boolean) {
+            pauses.trySend(paused)
+        }
 
         override fun seek(positionMs: Long) = Unit
 
@@ -54,6 +57,29 @@ class PlaybackSessionControllerTest {
         }
 
         override fun close() = Unit
+    }
+
+    @Test
+    fun pauseDuringSourceResolutionAppliesToTheNewTrack() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val active =
+            MutableStateFlow<Session?>(
+                Session("https://music.example", "token", User("user"), "device")
+            )
+        val engine = Engine()
+        val source = CompletableDeferred<PlaybackSource>()
+        val controller =
+            controller(scope, PlaybackQueueController(), active, engine, { _, _ -> source.await() })
+        try {
+            controller.play(listOf(Item("track")))
+            controller.setPaused(true)
+            assertEquals(null, engine.pauses.tryReceive().getOrNull())
+            source.complete(PlaybackSource("https://music.example/audio", "track"))
+            assertEquals(true, withTimeout(2000) { engine.pauses.receive() })
+            assertEquals(listOf("https://music.example/audio"), engine.played)
+        } finally {
+            scope.coroutineContext.cancelChildren()
+        }
     }
 
     @Test
@@ -225,12 +251,41 @@ class PlaybackSessionControllerTest {
         }
     }
 
+    @Test
+    fun stationRefillsWithoutAutoplayAndCollectionPlaybackReturnsToQueue() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val active = MutableStateFlow<Session?>(
+            Session("https://music.example", "token", User("user"), "device")
+        )
+        val queue = PlaybackQueueController()
+        val source = CompletableDeferred<PlaybackSource>()
+        val seed = Item("artist")
+        val tracks = listOf(Item("a"), Item("b"))
+        val player = controller(scope, queue, active, Engine(), { _, _ -> source.await() },
+            candidates = { _, item -> if (item == seed) tracks + Item("c") else emptyList() })
+        try {
+            player.playStation(tracks, seed)
+            player.extendQueue()
+            assertEquals(tracks + Item("c"), queue.state.value.items)
+            assertEquals(0, queue.state.value.manualCount)
+            player.play(queue.state.value.items, 2)
+            player.extendQueue()
+            assertEquals(listOf("a", "b", "c", "a", "b"), queue.state.value.items.map { it.id })
+            player.play(tracks)
+            assertEquals(null, queue.state.value.stationSeed)
+            assertEquals(1, queue.state.value.manualCount)
+        } finally {
+            scope.coroutineContext.cancelChildren()
+        }
+    }
+
     private fun controller(
         scope: CoroutineScope,
         queue: PlaybackQueueController,
         session: MutableStateFlow<Session?>,
         engine: Engine,
         source: suspend (Session, Item) -> PlaybackSource,
+        candidates: suspend (Session, Item) -> List<Item> = { _, _ -> emptyList() },
         onAudioChanged: (AudioSnapshot) -> Unit = {},
     ): PlaybackSessionController {
         val runtime =
@@ -292,7 +347,7 @@ class PlaybackSessionControllerTest {
             onRecoveryFailed = {},
             autoPlay = { false },
             repeat = { false },
-            continuationCandidates = { _, _ -> emptyList() },
+            continuationCandidates = candidates,
             onQueueExtended = {},
             onAccountChanged = {},
             planningOptions = {

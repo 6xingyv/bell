@@ -8,7 +8,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
 import com.mocharealm.bell.domain.playback.PlaybackSessionController
-import com.mocharealm.bell.ui.session.AccountSessionCoordinator
+import com.mocharealm.bell.domain.usecase.AccountSessionCoordinator
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals

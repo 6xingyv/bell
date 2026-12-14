@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
-package com.mocharealm.bell.ui.playback
+package com.mocharealm.bell.domain.playback
 
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.ListeningState
-import com.mocharealm.bell.domain.playback.PlaybackQueueController
-import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.domain.repository.PlaybackQueueEntry
 import com.mocharealm.bell.domain.repository.PlaybackRepository
-import com.mocharealm.bell.ui.composables.DeviceVolume
-import com.mocharealm.bell.ui.screen.library.LibraryViewModel
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,15 +19,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** Reports playback progress and updates the library's recently-played feed. */
-class PlaybackReportController
-internal constructor(
+class PlaybackReportController(
     private val scope: CoroutineScope,
     private val sessions: ActiveSessionRepository,
     private val playbackRepository: PlaybackRepository,
     private val queue: PlaybackQueueController,
     private val runtime: PlaybackRuntimeController,
-    private val library: LibraryViewModel,
-    private val deviceVolume: DeviceVolume?,
+    private val onTrackStarted: (Item) -> Unit,
+    private val deviceVolume: PlaybackVolume?,
     private val handoffId: () -> String?,
     private val listening: () -> ListeningState,
 ) {
@@ -81,13 +76,7 @@ internal constructor(
                         }
                     PlaybackQueueEntry(track.id, key)
                 }
-        if (event.isEmpty()) {
-            library.state.value.albums
-                .firstOrNull { it.id == item.albumId }
-                ?.let {
-                    library.recordRecentlyPlayed(it)
-                }
-        }
+        if (event.isEmpty()) onTrackStarted(item)
         scope.launch {
             try {
                 reportOrder.withLock {

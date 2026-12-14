@@ -4,14 +4,19 @@ package com.mocharealm.bell
 import com.mocharealm.bell.data.network.JellyfinApi
 import com.mocharealm.bell.data.network.configureClient
 import com.mocharealm.bell.data.network.repositories
+import com.mocharealm.bell.data.storage.ClientPreferencesStorage
+import com.mocharealm.bell.data.storage.PersistentActiveSessionRepository
+import com.mocharealm.bell.data.storage.PersistentClientPreferencesRepository
+import com.mocharealm.bell.data.storage.SessionStore
 import com.mocharealm.bell.di.bellModule
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.PlaybackSource
 import com.mocharealm.bell.domain.model.Session
-import com.mocharealm.bell.domain.model.SessionStore
 import com.mocharealm.bell.domain.model.User
 import com.mocharealm.bell.domain.playback.AudioPlayer
 import com.mocharealm.bell.domain.playback.AudioSnapshot
+import com.mocharealm.bell.domain.playback.MediaLibraryLifecycle
+import com.mocharealm.bell.domain.playback.PlaybackApplicationLifecycle
 import com.mocharealm.bell.domain.playback.PlaybackCheckpoint
 import com.mocharealm.bell.domain.playback.PlaybackCheckpointCoordinator
 import com.mocharealm.bell.domain.playback.PlaybackNavigationController
@@ -19,12 +24,9 @@ import com.mocharealm.bell.domain.playback.PlaybackQueueController
 import com.mocharealm.bell.domain.playback.PlaybackQueueEditor
 import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
 import com.mocharealm.bell.domain.playback.PlaybackSessionController
-import com.mocharealm.bell.domain.repository.ClientPreferencesStorage
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
 import com.mocharealm.bell.domain.repository.StreamRepository
-import com.mocharealm.bell.ui.playback.MediaLibraryLifecycle
-import com.mocharealm.bell.ui.playback.PlaybackApplicationLifecycle
-import com.mocharealm.bell.ui.session.AccountSessionCoordinator
+import com.mocharealm.bell.domain.usecase.AccountSessionCoordinator
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -151,8 +153,9 @@ class PlaybackRestoreTest {
             modules(
                 bellModule(
                     repositories = JellyfinApi(client).repositories(),
-                    store = sessionStore,
-                    clientPreferencesStorage = sessionStore,
+                    sessions = PersistentActiveSessionRepository(sessionStore),
+                    clientPreferences = PersistentClientPreferencesRepository(sessionStore),
+                    deviceId = sessionStore.deviceId,
                     player = player,
                     media = media,
                     scope = scope,

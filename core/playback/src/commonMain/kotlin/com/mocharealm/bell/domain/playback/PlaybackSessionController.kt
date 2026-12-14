@@ -44,6 +44,7 @@ data class PlaybackPlanningOptions(
     val repeatOne: Boolean,
     val shuffle: Boolean,
     val syncPlayActive: Boolean,
+    val mixSingleRepeat: Boolean = false,
 )
 
 /** Owns track startup, queue replacement, playback revisions, and startup cancellation. */
@@ -80,6 +81,7 @@ class PlaybackSessionController(
     private val persistPlayback: () -> Job,
     private val diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
     private val routeRemotePlay: (List<Item>, Int, Long) -> Boolean = { _, _, _ -> false },
+    private val persistTransitionStyle: (SongTransition) -> Unit = {},
 ) {
     val state = stateHolder.state
 
@@ -106,22 +108,43 @@ class PlaybackSessionController(
 
     fun toggleAutoPlayCommand() {
         if (syncPlay.route(ListeningCommand.AutoPlay)) return
-        toggleAutoPlay()
+        val enabled = toggleAutoPlay()
+        val current = queue.state.value
+        if (!enabled && current.stationSeed == null) {
+            cancelContinuation()
+            val end = current.currentIndex + 1 + current.manualCount
+            publishQueue(current.copy(items = current.items.take(end), keys = current.keys.take(end)))
+            invalidatePlan()
+        }
         extendQueue()
         persistPlayback()
     }
 
     fun toggleAutoMixCommand() {
         if (syncPlay.route(ListeningCommand.AutoMix)) return
-        runtime.setAutoMix(toggleAutoMix())
+        val enabled = toggleAutoMix()
+        val style = if (enabled) SongTransition.AutoMix else SongTransition.Off
+        persistTransitionStyle(style)
+        runtime.setAutoMix(enabled)
         invalidatePlan()
         persistPlayback()
     }
 
-    fun setPlaybackModes(shuffle: Boolean, repeat: Boolean, repeatOne: Boolean) =
+    private fun publishQueue(value: PlaybackQueueState) {
+        val modes = state.value
+        queue.replace(
+            if (modes.repeat && !modes.repeatOne && !modes.autoPlay && !syncPlay.state.value.active)
+                PlaybackQueueEditor.rotateForRepeat(value)
+            else value
+        )
+    }
+
+    fun setPlaybackModes(shuffle: Boolean, repeat: Boolean, repeatOne: Boolean) {
         stateHolder.update {
             it.copy(shuffle = shuffle, repeat = repeat, repeatOne = repeatOne)
         }
+        if (repeat && !repeatOne) publishQueue(queue.state.value)
+    }
 
     fun setLyrics(lyrics: LyricDocument) = stateHolder.update { it.copy(lyrics = lyrics) }
 
@@ -136,7 +159,7 @@ class PlaybackSessionController(
     ): Boolean {
         if (
             checkpoint.index !in checkpoint.queue.indices ||
-                queue.state.value.currentIndex in checkpoint.queue.indices
+                queue.state.value.let { it.currentIndex in it.items.indices }
         )
             return false
 
@@ -162,17 +185,6 @@ class PlaybackSessionController(
                     PlaybackHistoryEntry(key, historyItem)
                 }
         queue.advanceKeyPast(history.maxOfOrNull { it.key } ?: 0L)
-        queue.replace(
-            PlaybackQueueState(
-                checkpoint.queue,
-                restoredKeys,
-                checkpoint.index,
-                checkpoint.manualQueueCount.coerceIn(
-                    0,
-                    checkpoint.queue.size - checkpoint.index - 1,
-                ),
-            )
-        )
         queue.setShuffleOrder(checkpoint.unshuffledKeys)
         runtime.setAutoMix(autoMix)
         restoreSession(
@@ -188,6 +200,19 @@ class PlaybackSessionController(
                 lyrics = lyrics,
             )
         )
+        publishQueue(
+            PlaybackQueueState(
+                checkpoint.queue,
+                restoredKeys,
+                checkpoint.index,
+                (if (checkpoint.stationSeed == null && !checkpoint.autoPlay)
+                    checkpoint.queue.lastIndex - checkpoint.index else checkpoint.manualQueueCount).coerceIn(
+                    0,
+                    checkpoint.queue.size - checkpoint.index - 1,
+                ),
+                checkpoint.stationSeed,
+            )
+        )
         return true
     }
 
@@ -199,6 +224,7 @@ class PlaybackSessionController(
     var restoredPending: Boolean = false
 
     private var completedRevision: Long = -1
+    private var firstProgressPosition: Long? = null
 
     private var recoveryKey: Long? = null
     private var recoveryAttempts = 0
@@ -228,6 +254,7 @@ class PlaybackSessionController(
                 if (
                     current.currentIndex !in current.items.indices ||
                         isBuffering() ||
+                        pauseJob?.isActive == true ||
                         seekJob?.isActive == true ||
                         restoredPending
                 )
@@ -242,6 +269,17 @@ class PlaybackSessionController(
 
                 runtime.publish(snapshot)
                 onEngineSample(snapshot)
+                val startingPosition = firstProgressPosition
+                if (
+                    startingPosition != null &&
+                        !snapshot.paused &&
+                        !snapshot.buffering &&
+                        !snapshot.ended &&
+                        snapshot.positionMs > startingPosition
+                ) {
+                    firstProgressPosition = null
+                    report("/Progress")
+                }
                 if (snapshot.ended && !isCompleted()) {
                     markCompleted()
                     automaticNext()
@@ -294,7 +332,9 @@ class PlaybackSessionController(
             ) ?: return
         val activeSession = session() ?: return
         val nextItem = current.items.getOrNull(index) ?: return
-        if (options.syncPlayActive || index == current.currentIndex) return
+        if (options.syncPlayActive ||
+            (index == current.currentIndex && !(options.repeatOne && options.mixSingleRepeat))
+        ) return
         val entryKey = current.keys.getOrNull(index) ?: return
         transitionJob = scope.launch {
             try {
@@ -315,12 +355,16 @@ class PlaybackSessionController(
     private val listeningKeys = mutableMapOf<String, Long>()
 
     private var playJob: Job? = null
+    private var pauseJob: Job? = null
+    private var requestedPause: Boolean? = null
+    private var startupPaused: Boolean? = null
     private var startupSeek: Long? = null
     private var seekJob: Job? = null
     private val seekLock = Mutex()
 
     fun advanceRevision(): Long {
         seekJob?.cancel()
+        firstProgressPosition = null
         revision++
         return revision
     }
@@ -374,7 +418,7 @@ class PlaybackSessionController(
             currentQueue.items.getOrNull(currentQueue.currentIndex)?.let { item ->
                 (previous.history + PlaybackHistoryEntry(nextKey(), item)).takeLast(200)
             } ?: previous.history
-        queue.replace(
+        publishQueue(
             currentQueue.copy(
                 currentIndex = index,
                 manualCount =
@@ -392,6 +436,7 @@ class PlaybackSessionController(
     }
 
     fun requestContinuation() {
+        if (continuationJob?.isActive != true) continuationKey = null
         awaitingContinuation = true
         extendQueue()
     }
@@ -401,7 +446,8 @@ class PlaybackSessionController(
         val activeSession = session() ?: return
         val item = current.items.getOrNull(current.currentIndex) ?: return
         if (
-            !autoPlay() ||
+            (current.stationSeed == null && !autoPlay()) ||
+                syncPlay.state.value.active ||
                 repeat() ||
                 current.items.size - current.currentIndex > 4 ||
                 continuationJob?.isActive == true
@@ -413,25 +459,35 @@ class PlaybackSessionController(
         continuationJob = scope.launch {
             val candidates =
                 try {
-                    continuationCandidates(activeSession, item)
+                    continuationCandidates(activeSession, current.stationSeed ?: item)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     emptyList()
                 }
             val latest = queue.state.value
-            if (session() != activeSession || !autoPlay() || latest.keys.lastOrNull() != key.second)
+            ensureActive()
+            if (session() != activeSession || repeat() || syncPlay.state.value.active ||
+                (latest.stationSeed == null && !autoPlay()) ||
+                latest.keys.getOrNull(latest.currentIndex) != key.first ||
+                latest.keys.lastOrNull() != key.second)
                 return@launch
-            val existing = latest.items.map { it.id }.toSet()
-            val added = candidates.filter { it.id !in existing }.distinctBy { it.id }
+            val pending = latest.items.drop(latest.currentIndex).mapTo(mutableSetOf()) { it.id }
+            val lastPlayed = latest.items.take(latest.currentIndex).withIndex()
+                .associate { it.value.id to it.index }
+            val available = candidates.distinctBy { it.id }.filterNot { it.id in pending }
+            val added = available.filterNot { it.id in lastPlayed }.ifEmpty {
+                available.sortedBy { lastPlayed[it.id] }
+            }
             if (added.isNotEmpty()) {
                 queue.replace(
                     latest.copy(
                         items = latest.items + added,
-                        keys = latest.keys + List(added.size) { nextKey() },
+                        keys = latest.keys + queue.keys(added.size),
                     )
                 )
                 invalidatePlan()
+                continuationKey = key.first to queue.state.value.keys.lastOrNull()
                 onQueueExtended()
                 if (awaitingContinuation) {
                     awaitingContinuation = false
@@ -462,10 +518,11 @@ class PlaybackSessionController(
         positionMs: Long,
         changed: Boolean,
         resolveItems: suspend (Session, List<ListeningEntry>, List<Item>) -> List<Item>,
-        awaitReady: suspend () -> Unit,
         onApplied: (Boolean) -> Unit,
     ) {
         val activeSession = session() ?: return
+        val groupId = syncPlay.state.value.group?.id ?: return
+        val queueRevision = revision
         invalidatePlan()
         cancelContinuation()
         recoveryKey = null
@@ -474,28 +531,41 @@ class PlaybackSessionController(
         val seed = listeningSeed.orEmpty()
         if (entries.isEmpty() && seed.isNotEmpty()) return
         val items = resolveItems(activeSession, entries, seed)
+        if (
+            session() != activeSession ||
+                syncPlay.state.value.group?.id != groupId ||
+                revision != queueRevision
+        )
+            return
         listeningSeed = null
         val keys = entries.map { entry -> listeningKeys.getOrPut(entry.id) { nextKey() } }
         onQueueChanged(false)
-        runtime.setAutoMix(false)
+        runtime.suspendSongTransition()
         if (index !in items.indices) {
-            cancelPendingPlay()
-            runtime.stopEngine()
-            runtime.publish(AudioSnapshot())
+            stopLocalPlayback()
             queue.replace(PlaybackQueueState(items, keys, -1, 0))
             onApplied(false)
             return
         }
         if (changed) {
-            play(items, index, positionMs)
-            awaitReady()
-            withContext(Dispatchers.IO) { runtime.pauseEngine(true) }
+            startLocal(items, index, positionMs, recovering = false, paused = true)
         }
         queue.replace(
             PlaybackQueueState(items, keys, index, (items.size - index - 1).coerceAtLeast(0))
         )
-        val sample = withContext(Dispatchers.IO) { runtime.snapshot() }.copy(revision = revision)
-        runtime.publish(sample)
+        val appliedRevision = revision
+        if (changed) playJob?.join()
+        if (
+            session() != activeSession ||
+                syncPlay.state.value.group?.id != groupId ||
+                revision != appliedRevision
+        )
+            return
+        check(
+            !changed || runtime.playback.value.let { it.revision == appliedRevision && !it.failed }
+        ) {
+            "SyncPlay audio failed to load"
+        }
         onApplied(true)
     }
 
@@ -504,28 +574,37 @@ class PlaybackSessionController(
         positionMs: Long?,
         onApplied: (AudioSnapshot) -> Unit,
     ) {
+        if (command == SyncPlayAction.Stop) {
+            stopLocalPlayback()
+            onApplied(runtime.playback.value)
+            return
+        }
+        val expectedRevision = revision
         if (positionMs != null)
-            withContext(Dispatchers.IO) { runtime.seekEngine(positionMs.coerceAtLeast(0)) }
+            seekLock.withLock {
+                if (expectedRevision != revision) return
+                withContext(Dispatchers.IO) { runtime.seekEngine(positionMs.coerceAtLeast(0)) }
+            }
+        if (expectedRevision != revision) return
         when (command) {
-            SyncPlayAction.Pause,
-            SyncPlayAction.Stop -> runtime.pauseEngine(true)
+            SyncPlayAction.Pause -> runtime.pauseEngine(true)
             SyncPlayAction.Unpause -> runtime.pauseEngine(false)
             else -> Unit
         }
-        if (command == SyncPlayAction.Stop) {
-            runtime.stopEngine()
-            queue.replace(PlaybackQueueState(emptyList(), emptyList(), -1, 0))
-            invalidatePlan()
-            cancelContinuation()
-        }
-        val sample =
-            withContext(Dispatchers.IO) { runtime.snapshot() }.copy(revision = advanceRevision())
+        val audio = withContext(Dispatchers.IO) { runtime.snapshot() }
+        if (expectedRevision != revision) return
+        val sample = audio.copy(revision = advanceRevision())
         runtime.publish(sample)
         onApplied(sample)
     }
 
     fun setPaused(paused: Boolean) {
         if (syncPlay.route(ListeningCommand.SetPaused(paused))) return
+        if (startupPaused != null) {
+            startupPaused = paused
+            runtime.publish(runtime.playback.value.copy(paused = paused))
+            return
+        }
         val current = queue.state.value
         if (!paused && runtime.playback.value.failed) {
             play(
@@ -537,8 +616,7 @@ class PlaybackSessionController(
             return
         }
         if (restoredPending) {
-            if (!paused)
-                play(current.items, current.currentIndex, runtime.playback.value.positionMs)
+            if (!paused) resumeRestoredPlayback()
             return
         }
         if (
@@ -549,14 +627,18 @@ class PlaybackSessionController(
             play(current.items, current.currentIndex)
             return
         }
-        val expectedRevision = revision
-        scope.launch {
-            val sample =
+        pauseJob?.cancel()
+        requestedPause = paused
+        pauseJob = scope.launch {
+            val expectedRevision = revision
+            val sample = seekLock.withLock {
                 withContext(Dispatchers.IO) {
                         runtime.pauseEngine(paused)
                         runtime.snapshot()
                     }
                     .copy(revision = expectedRevision)
+            }
+            requestedPause = null
             if (expectedRevision != revision || seekJob?.isActive == true) return@launch
             runtime.publish(sample)
             onAudioChanged(sample)
@@ -564,9 +646,20 @@ class PlaybackSessionController(
         }
     }
 
+    internal fun resumeRestoredPlayback() {
+        val current = queue.state.value
+        if (restoredPending && current.currentIndex in current.items.indices)
+            startLocal(
+                current.items,
+                current.currentIndex,
+                runtime.playback.value.positionMs,
+                recovering = false,
+            )
+    }
+
     fun toggle() {
         if (syncPlay.route(ListeningCommand.Toggle)) return
-        setPaused(!runtime.playback.value.paused)
+        setPaused(!(startupPaused ?: requestedPause ?: runtime.playback.value.paused))
     }
 
     fun seek(positionMs: Long) {
@@ -584,7 +677,7 @@ class PlaybackSessionController(
             persistPlayback()
             return
         }
-        if (playJob?.isActive == true) {
+        if (startupPaused != null) {
             startupSeek = positionMs.coerceAtLeast(0)
             return
         }
@@ -618,6 +711,13 @@ class PlaybackSessionController(
         }
     }
 
+    fun playStation(items: List<Item>, seed: Item) {
+        if (items.isEmpty() || syncPlay.route(ListeningCommand.Play(items, 0, 0))) return
+        if (routeRemotePlay(items, 0, 0)) return
+        setPlaybackModes(shuffle = false, repeat = false, repeatOne = false)
+        startLocal(items, 0, 0, recovering = false, stationSeed = seed)
+    }
+
     fun play(
         items: List<Item>,
         index: Int = 0,
@@ -627,15 +727,26 @@ class PlaybackSessionController(
         if (syncPlay.route(ListeningCommand.Play(items, index, positionMs))) return
         if (index !in items.indices) return
         if (!recovering && routeRemotePlay(items, index, positionMs)) return
+        startLocal(items, index, positionMs, recovering)
+    }
 
+    private fun startLocal(
+        items: List<Item>,
+        index: Int,
+        positionMs: Long,
+        recovering: Boolean,
+        paused: Boolean = false,
+        stationSeed: Item? = null,
+    ) {
+        val activeSession = session() ?: return
+        val item = items[index]
         val previousQueue = queue.state.value
         val previousProjection = state.value
         val sameQueue =
-            items.size == previousQueue.items.size &&
-                items.indices.all { items[it].id == previousQueue.items[it].id }
+            stationSeed == null && items === previousQueue.items
         val keys =
             if (sameQueue && previousQueue.keys.size == items.size) previousQueue.keys
-            else List(items.size) { nextKey() }
+            else queue.keys(items.size)
         val currentIndex = previousQueue.currentIndex
         val previousCurrent = previousQueue.items.getOrNull(currentIndex)
         val history =
@@ -643,14 +754,14 @@ class PlaybackSessionController(
                 (previousProjection.history + PlaybackHistoryEntry(nextKey(), previousCurrent))
                     .takeLast(200)
             else previousProjection.history
-        val manualCount =
-            if (sameQueue)
-                (previousQueue.manualCount - (index - currentIndex).coerceAtLeast(0)).coerceAtLeast(
-                    0
-                )
-            else 0
-        val context =
-            if (sameQueue) previousProjection.queueContext else contextForQueue(items, index)
+        val seed = if (sameQueue) previousQueue.stationSeed else stationSeed
+        val manualCount = when {
+            !sameQueue -> if (seed == null) items.lastIndex - index else 0
+            seed == null && !autoPlay() -> items.lastIndex - index
+            seed != null && index < currentIndex && previousQueue.manualCount == 0 -> 0
+            else -> (previousQueue.manualCount + currentIndex - index).coerceIn(0, items.lastIndex - index)
+        }
+        val context = seed?.name
 
         invalidatePlan()
         onQueueChanged(sameQueue)
@@ -664,12 +775,25 @@ class PlaybackSessionController(
         if (!restoredPending) report("/Stopped")
         restoredPending = false
         advanceRevision()
+        startupPaused = paused
         val waiting =
             if (recovering)
-                runtime.playback.value.copy(buffering = true, revision = revision, failed = false)
-            else AudioSnapshot(revision = revision)
+                runtime.playback.value.copy(
+                    buffering = true,
+                    revision = revision,
+                    failed = false,
+                    paused = paused,
+                )
+            else
+                AudioSnapshot(
+                    positionMs = positionMs,
+                    durationMs = item.durationMs,
+                    paused = paused,
+                    buffering = true,
+                    revision = revision,
+                )
         runtime.publish(waiting)
-        queue.replace(PlaybackQueueState(items, keys, index, manualCount))
+        publishQueue(PlaybackQueueState(items, keys, index, manualCount, seed))
         stateHolder.update {
             it.copy(
                 history = history,
@@ -689,8 +813,6 @@ class PlaybackSessionController(
             )
         )
 
-        val activeSession = session() ?: return
-        val item = items[index]
         onLyricsRequested(activeSession, item, revision)
         val expectedRevision = revision
         playJob = scope.launch {
@@ -699,21 +821,30 @@ class PlaybackSessionController(
                 if (session() != activeSession || expectedRevision != revision) return@launch
                 val initialPosition = startupSeek ?: positionMs
                 startupSeek = null
-                seekLock.withLock { runtime.play(source, item.durationMs, initialPosition) }
+                var appliedPause = checkNotNull(startupPaused)
+                seekLock.withLock {
+                    runtime.play(source, item.durationMs, initialPosition, appliedPause)
+                }
                 var sample: AudioSnapshot
                 do {
                     val target = startupSeek
                     startupSeek = null
+                    val desiredPause = checkNotNull(startupPaused)
+                    val updatePause = desiredPause != appliedPause
+                    appliedPause = desiredPause
                     sample =
                         withContext(Dispatchers.IO) {
                                 if (target != null) runtime.seekEngine(target)
+                                if (updatePause) runtime.pauseEngine(desiredPause)
                                 runtime.snapshot()
                             }
                             .copy(revision = expectedRevision)
                     if (session() != activeSession || expectedRevision != revision) return@launch
-                } while (startupSeek != null)
+                } while (startupSeek != null || startupPaused != appliedPause)
+                startupPaused = null
                 runtime.publish(sample)
                 setBuffering(false)
+                firstProgressPosition = initialPosition
                 onStarted(item, expectedRevision)
                 report("")
                 diagnostics.record(DiagnosticCode.PlaybackStarted)
@@ -722,6 +853,10 @@ class PlaybackSessionController(
             } catch (e: Exception) {
                 if (session() != activeSession || expectedRevision != revision) return@launch
                 diagnostics.record(DiagnosticCode.PlaybackStartFailure, e::class.simpleName)
+                startupPaused = null
+                runtime.publish(
+                    runtime.playback.value.copy(paused = true, failed = true, buffering = false)
+                )
                 setBuffering(false)
                 onFailed(e, expectedRevision)
             }
@@ -729,9 +864,13 @@ class PlaybackSessionController(
     }
 
     fun cancelPendingPlay() {
+        pauseJob?.cancel()
+        pauseJob = null
+        requestedPause = null
         playJob?.cancel()
         playJob = null
         startupSeek = null
+        startupPaused = null
     }
 
     fun stopLocalPlayback() {

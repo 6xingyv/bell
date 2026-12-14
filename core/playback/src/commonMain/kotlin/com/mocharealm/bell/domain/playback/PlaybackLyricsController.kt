@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
-package com.mocharealm.bell.ui.playback
+package com.mocharealm.bell.domain.playback
 
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.Session
-import com.mocharealm.bell.domain.playback.PlaybackQueueController
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
 import com.mocharealm.bell.domain.repository.LyricsRepository
@@ -25,8 +24,9 @@ class PlaybackLyricsController(
 ) {
     private var job: Job? = null
 
-    suspend fun load(session: Session, item: Item): LyricDocument {
+    suspend fun load(session: Session, item: Item, offlineOnly: Boolean = false): LyricDocument {
         val cached = media.lyrics(session, item.id)
+        if (offlineOnly) return cached ?: LyricDocument()
         return cached?.takeIf { it.hasLyrics() } ?: repository.lyrics(session, item.id)
     }
 

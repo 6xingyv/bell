@@ -1,27 +1,27 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
-package com.mocharealm.bell.ui.playback
+package com.mocharealm.bell.domain.playback
 
 import com.mocharealm.bell.domain.model.AudioDeliveryPolicy
 import com.mocharealm.bell.domain.model.AudioQuality
+import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.Session
-import com.mocharealm.bell.domain.playback.PlaybackQueueController
-import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
-import com.mocharealm.bell.domain.playback.PlaybackSessionController
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
-import com.mocharealm.bell.ui.screen.downloaded.DownloadViewModel
-import com.mocharealm.bell.ui.screen.library.LibraryViewModel
+import com.mocharealm.bell.domain.repository.SavedLibrary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+data class PinnedMedia(val session: Session?, val items: List<Item>)
 
 /** Keeps media-library revisions and periodic local-media refreshes synchronized with features. */
 class MediaLibraryLifecycle(
@@ -31,8 +31,13 @@ class MediaLibraryLifecycle(
     private val queue: PlaybackQueueController,
     private val playback: PlaybackSessionController,
     private val runtime: PlaybackRuntimeController,
-    private val downloads: DownloadViewModel,
-    private val library: LibraryViewModel,
+    private val pins: Flow<PinnedMedia>,
+    private val currentPins: () -> PinnedMedia,
+    private val activeDownloads: () -> Set<String>,
+    private val pinnedTracks: (Item) -> List<Item>,
+    private val download: (Item, List<Item>) -> Unit,
+    private val publishDownloads: (SavedLibrary?, Set<String>, Set<String>, Int) -> Unit,
+    private val reportError: (Exception) -> Unit,
     private val preferences: ClientPreferencesRepository,
 ) {
     private val jobs = mutableListOf<Job>()
@@ -75,29 +80,30 @@ class MediaLibraryLifecycle(
                 if (session != null && preferences.values.value["data.optimizeStorage"] == "true") {
                     try {
                         media.optimizeDownloads(session) {
-                            val pins = library.preferencesState.value
+                            val current = currentPins()
                             if (
                                 sessions.current.value != session ||
                                     preferences.values.value["data.optimizeStorage"] != "true" ||
-                                    pins.pinSession != session
+                                    current.session != session
                             )
                                 null
                             else
                                 buildSet {
                                     val queued = queue.state.value
                                     if (queued.currentIndex >= 0) {
-                                        for (index in queued.currentIndex..queued.currentIndex + 2) {
+                                        for (index in
+                                            queued.currentIndex..queued.currentIndex + 2) {
                                             queued.items.getOrNull(index)?.let { add(it.id) }
                                         }
                                     }
-                                    pins.pins.forEach { add(it.id) }
-                                    downloads.state.value.downloading.forEach { add(it) }
+                                    current.items.forEach { add(it.id) }
+                                    activeDownloads().forEach { add(it) }
                                 }
                         }
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
-                        if (sessions.current.value == session) library.reportError(error)
+                        if (sessions.current.value == session) reportError(error)
                     }
                 }
                 delay(60_000)
@@ -140,47 +146,31 @@ class MediaLibraryLifecycle(
                 }
         }
         jobs += scope.launch {
-            combine(sessions.current, library.preferencesState, preferences.values) {
-                    session,
-                    state,
-                    values ->
+            combine(sessions.current, pins, preferences.values) { session, state, values ->
                     if (
                         session != null &&
-                            session == state.pinSession &&
+                            session == state.session &&
                             values["data.downloadPins"] == "true"
                     )
-                        session to state.pins.map { it.id }
+                        session to state.items.map { it.id }
                     else null
                 }
                 .distinctUntilChanged()
                 .collectLatest { request ->
                     val (session, ids) = request ?: return@collectLatest
                     media.offlineLibrary(session)
-                    val pins = library.preferencesState.value
-                    if (sessions.current.value != session || pins.pinSession != session)
+                    val current = currentPins()
+                    if (sessions.current.value != session || current.session != session)
                         return@collectLatest
-                    val catalog = library.state.value
-                    for (item in pins.pins.filter { it.id in ids }) {
+                    for (item in current.items.filter { it.id in ids }) {
                         if (
                             item.id in media.downloaded(session) ||
                                 item.id in media.downloadedCollections(session)
                         )
                             continue
-                        val tracks =
-                            when {
-                                item.id.startsWith("jellify-album:") ->
-                                    catalog.songs.filter { it.album == item.name }
-                                item.id.startsWith("jellify-mix:") ->
-                                    catalog.mixes
-                                        .firstOrNull {
-                                            it.seed.id == item.id.removePrefix("jellify-mix:")
-                                        }
-                                        ?.tracks
-                                        .orEmpty()
-                                else -> emptyList()
-                            }
+                        val tracks = pinnedTracks(item)
                         if (!item.id.startsWith("jellify-") || tracks.isNotEmpty())
-                            downloads.download(item, tracks)
+                            download(item, tracks)
                     }
                 }
         }
@@ -194,7 +184,7 @@ class MediaLibraryLifecycle(
                 val cached = currentItem?.let { media.item(session, it.id) }
                 val lyrics = currentItem?.let { media.lyrics(session, it.id) }
                 if (sessions.current.value == session)
-                    downloads.publish(
+                    publishDownloads(
                         offline,
                         ids,
                         media.downloadedCollections(session),

@@ -5,7 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.mocharealm.bell.data.network.JellyfinApi
 import com.mocharealm.bell.data.platform.AndroidAudio
 import com.mocharealm.bell.data.platform.androidClient
-import com.mocharealm.bell.domain.lyrics.display
+import com.mocharealm.bell.ui.screen.player.display
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode

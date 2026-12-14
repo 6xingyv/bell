@@ -8,9 +8,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import com.mocharealm.bell.domain.playback.AudioSnapshot
+import com.mocharealm.bell.domain.playback.RemotePlaybackState
+import com.mocharealm.bell.domain.playback.RemoteSeek
 import com.mocharealm.bell.domain.time.monotonicMillis
-import com.mocharealm.bell.ui.playback.RemotePlaybackState
-import com.mocharealm.bell.ui.playback.RemoteSeek
 import kotlin.math.abs
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -51,9 +51,10 @@ internal class PlaybackPositionCursor {
 // Same sample/controller split as accompanist lyrics-ui:sample. The lyric draw clock runs per
 // frame; native status is sampled less frequently, and explicit seeks reset monotonic smoothing.
 @Composable
-fun rememberPlaybackPosition(playback: StateFlow<AudioSnapshot>): IntState {
+fun rememberPlaybackPosition(playback: StateFlow<AudioSnapshot>, active: Boolean = true): IntState {
     val position = remember(playback) { mutableIntStateOf(0) }
-    LaunchedEffect(playback) {
+    LaunchedEffect(playback, active) {
+        if (!active) return@LaunchedEffect
         val cursor = PlaybackPositionCursor()
         playback.collectLatest { sample ->
             fun update() {
@@ -73,9 +74,11 @@ internal fun rememberRemotePlaybackPosition(
     deviceId: String,
     itemId: String,
     duration: Long,
+    active: Boolean = true,
 ): IntState {
     val position = remember(deviceId, itemId) { mutableIntStateOf(0) }
-    LaunchedEffect(playback, deviceId, itemId, duration) {
+    LaunchedEffect(playback, deviceId, itemId, duration, active) {
+        if (!active) return@LaunchedEffect
         val cursor = RemotePlaybackCursor()
         playback.collectLatest { state ->
             val device =

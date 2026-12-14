@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
-package com.mocharealm.bell.ui.playback
+package com.mocharealm.bell.domain.playback
 
-import com.mocharealm.bell.domain.playback.PlaybackCheckpointCoordinator
-import com.mocharealm.bell.domain.playback.PlaybackQueueController
-import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
-import com.mocharealm.bell.domain.playback.PlaybackSessionController
-import com.mocharealm.bell.domain.playback.SyncPlayPlaybackCoordinator
+import com.mocharealm.bell.domain.model.readEqualizer
 import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
-import com.mocharealm.bell.ui.screen.library.LibraryViewModel
-import com.mocharealm.bell.ui.screen.settings.equalizerSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +25,6 @@ class PlaybackApplicationLifecycle(
     private val queue: PlaybackQueueController,
     private val syncPlay: SyncPlayPlaybackCoordinator,
     private val checkpoints: PlaybackCheckpointCoordinator,
-    private val library: LibraryViewModel,
     private val reportError: (Exception) -> Unit,
 ) {
     private val jobs = mutableListOf<Job>()
@@ -40,9 +33,24 @@ class PlaybackApplicationLifecycle(
     fun start(): PlaybackApplicationLifecycle {
         playback.startMonitoring()
         jobs += scope.launch {
-            preferences.values.collect { values ->
-                values["audio.transitions"]?.let { runtime.setAutoMix(it != "off") }
-            }
+            combine(
+                    preferences.values.map { it.songTransition() to it.crossfadeSeconds() },
+                    syncPlay.state.map { it.active }.distinctUntilChanged(),
+                ) { (style, seconds), listening -> Triple(style, seconds, listening) }
+                .distinctUntilChanged()
+                .collect { (style, seconds, listening) ->
+                    if (listening) {
+                        runtime.suspendSongTransition()
+                        return@collect
+                    }
+                    val effectiveStyle =
+                        style
+                            ?: if (playback.state.value.autoMix) SongTransition.AutoMix
+                            else SongTransition.Off
+                    runtime.setSongTransition(effectiveStyle, seconds)
+                    playback.setAutoMix(effectiveStyle == SongTransition.AutoMix)
+                    playback.invalidatePlan()
+                }
         }
         jobs += scope.launch {
             combine(preferences.values, queue.state) { values, queued ->
@@ -66,9 +74,9 @@ class PlaybackApplicationLifecycle(
                 }
         }
         jobs += scope.launch {
-            preferences.values.map(::equalizerSettings).distinctUntilChanged().collect { settings ->
-                if (settings != 0 || equalizerWasEnabled) runtime.setEqualizer(settings)
-                equalizerWasEnabled = settings != 0
+            preferences.values.map(::readEqualizer).distinctUntilChanged().collect { settings ->
+                if (settings != null || equalizerWasEnabled) runtime.setEqualizer(settings)
+                equalizerWasEnabled = settings != null
             }
         }
         jobs += scope.launch {

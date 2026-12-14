@@ -4,8 +4,6 @@ package com.mocharealm.bell
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.ListeningEntry
 import com.mocharealm.bell.domain.model.ListeningGroup
-import com.mocharealm.bell.domain.model.ListeningState
-import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.SyncPlayAction
 import com.mocharealm.bell.domain.model.SyncPlayEvent
@@ -20,23 +18,17 @@ import com.mocharealm.bell.domain.model.User
 import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.domain.playback.ListeningSession
 import com.mocharealm.bell.domain.playback.PlaybackCheckpoint
+import com.mocharealm.bell.domain.playback.RemotePlaybackState
+import com.mocharealm.bell.domain.playback.RemoteTransfer
+import com.mocharealm.bell.domain.playback.playerDevice
+import com.mocharealm.bell.domain.playback.returnedQueue
+import com.mocharealm.bell.domain.playback.withRemoteQueue
 import com.mocharealm.bell.domain.repository.NoopSyncPlayRepository
 import com.mocharealm.bell.domain.repository.PlaybackQueueEntry
 import com.mocharealm.bell.domain.repository.RemotePlaybackCommand
 import com.mocharealm.bell.domain.repository.RemotePlaybackDevice
 import com.mocharealm.bell.domain.repository.RemotePlaybackPosition
 import com.mocharealm.bell.domain.repository.SyncPlayRepository
-import com.mocharealm.bell.ui.playback.RemotePlaybackState
-import com.mocharealm.bell.ui.playback.RemotePlayerTarget
-import com.mocharealm.bell.ui.playback.RemoteSeek
-import com.mocharealm.bell.ui.playback.RemoteTransfer
-import com.mocharealm.bell.ui.playback.playerDevice
-import com.mocharealm.bell.ui.playback.returnedQueue
-import com.mocharealm.bell.ui.playback.withRemoteQueue
-import com.mocharealm.bell.ui.screen.player.PlayerAudioUiState
-import com.mocharealm.bell.ui.screen.player.PlayerState
-import com.mocharealm.bell.ui.screen.player.displaying
-import com.mocharealm.bell.ui.utils.RemotePlaybackCursor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -125,31 +117,6 @@ class RemotePlaybackDiscoveryTest {
                 queueKeys = emptyList(),
             ),
             checkpoint.returnedQueue(listOf(track, next), 1, 9000),
-        )
-    }
-
-    @Test
-    fun remotePlaybackDoesNotReplaceLocalSyncPlayConnection() {
-        val group = ListeningGroup("group", participants = listOf("Account", "Account"))
-        val listening = ListeningState(groups = listOf(group), connected = true)
-        val local =
-            PlayerState(
-                null,
-                emptyList(),
-                -1,
-                PlayerAudioUiState(),
-                LyricDocument(),
-                false,
-                false,
-                false,
-                false,
-                emptyList(),
-                listening = listening,
-            )
-
-        assertEquals(
-            listening,
-            local.displaying(RemotePlayerTarget("remote", "Remote", null, true, false)).listening,
         )
     }
 
@@ -269,35 +236,5 @@ class RemotePlaybackDiscoveryTest {
 
         assertNull(discovered.copy(preferLocal = true).target)
         assertEquals(idle, discovered.copy(selectedId = idle.id).target)
-    }
-
-    @Test
-    fun lyricClockDoesNotRewindOnRepeatedOrSlightlyOlderReports() {
-        val clock = RemotePlaybackCursor()
-        val start = clock.update(12_000, 1000, false, null, 1000)
-        val frame = clock.update(12_000, 1000, false, null, 2350)
-        val repeated = clock.update(12_000, 2500, false, null, 2500)
-        val delayed = clock.update(11_800, 3000, false, null, 3000)
-
-        assertTrue(start < frame)
-        assertTrue(frame < repeated)
-        assertTrue(repeated < delayed)
-    }
-
-    @Test
-    fun localSeekTakesEffectBeforeJellyfinConfirmsIt() {
-        val clock = RemotePlaybackCursor()
-        clock.update(30_000, 1000, false, null, 1000)
-        val seek = RemoteSeek("target", "track", 20_000, 1100)
-
-        assertEquals(20_000L, clock.update(30_000, 1000, false, seek, 1100))
-        assertTrue(clock.update(30_500, 1500, false, seek, 1500) in 20_300L..20_550L)
-    }
-
-    @Test
-    fun lyricClockAccountsForSampleAgeAndCatchesUpWithoutSlowSlew() {
-        val clock = RemotePlaybackCursor()
-        assertEquals(12_500L, clock.update(12_000, 1000, false, null, 1500))
-        assertEquals(14_800L, clock.update(14_500, 2500, false, null, 2800))
     }
 }

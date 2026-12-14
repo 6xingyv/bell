@@ -9,35 +9,50 @@ import kotlin.test.assertTrue
 
 class MusicSpectrumTest {
     @Test
-    fun realPowerRisesDriveAPulseAndSilenceReturnsToZero() {
+    fun advancingTheClockDoesNotDuplicateAnFftWindow() {
         val envelope = MusicSpectrumEnvelope()
-        repeat(60) { envelope.update(floatArrayOf(.002f, .001f, .0005f), 1f / 60) }
-        var peak = 0f
-        repeat(12) {
-            peak = maxOf(peak, envelope.update(floatArrayOf(.08f, .01f, .003f), 1f / 60).pulse)
-        }
-        assertTrue(peak > .1f)
-        var silent = MusicSpectrum.Zero
-        repeat(600) { silent = envelope.update(floatArrayOf(0f, 0f, 0f), .25f) }
-        assertEquals(MusicSpectrum.Zero, silent)
+        val window = floatArrayOf(1f, 0f, 0f, Float.fromBits(2))
+        val step = 1f / 120f
+        // The newest sample has weight .4, and attack covers half the distance per tick.
+        assertEquals(.05792f, envelope.update(window, step).low, .00001f)
+        assertEquals(.16308f, envelope.update(window, step).low, .00001f)
+        window[3] = Float.fromBits(4)
+        val advanced = envelope.update(window, step)
+        assertEquals(.5f, advanced.low, .00001f)
+        assertEquals(0f, advanced.mid)
+        assertEquals(0f, advanced.high)
     }
 
     @Test
-    fun bandsStayFiniteAndSilentOrInvalidPowerDoesNotCreateFeedback() {
+    fun releaseIsFasterForBassAndIndependentOfPollingRate() {
+        fun sample(ticksPerRead: Int): MusicSpectrum {
+            val envelope = MusicSpectrumEnvelope()
+            for (i in 1..4) {
+                envelope.update(floatArrayOf(.8f, .8f, .8f, Float.fromBits(i)), 1f / 30)
+            }
+            val silence = floatArrayOf(0f, 0f, 0f, Float.fromBits(5))
+            var value = MusicSpectrum.Zero
+            repeat(48 / ticksPerRead) {
+                value = envelope.update(silence, ticksPerRead / 120f)
+            }
+            return value
+        }
+        val value = sample(1)
+        assertEquals(value, sample(4))
+        assertTrue(value.low < value.mid && value.mid < value.high)
+    }
+
+    @Test
+    fun bandsStayFiniteAndSilenceReturnsToZero() {
         val envelope = MusicSpectrumEnvelope()
-        repeat(20) {
-            assertEquals(
-                MusicSpectrum.Zero,
-                envelope.update(floatArrayOf(Float.NaN, Float.POSITIVE_INFINITY, -1f), 1f / 60),
-            )
+        val invalid = floatArrayOf(Float.NaN, Float.POSITIVE_INFINITY, -1f, Float.fromBits(2))
+        assertEquals(MusicSpectrum.Zero, envelope.update(invalid, 1f / 60))
+        repeat(10) {
+            val value = envelope.update(floatArrayOf(.1f, .2f, 3f, Float.fromBits(it + 3)), 1f / 60)
+            assertTrue(listOf(value.low, value.mid, value.high).all { it.isFinite() && it in 0f..1f })
         }
-        repeat(100) {
-            val value = envelope.update(floatArrayOf(.1f, .2f, .3f), 1f / 60)
-            assertTrue(
-                listOf(value.low, value.mid, value.high, value.pulse).all {
-                    it.isFinite() && it in 0f..1f
-                }
-            )
-        }
+        val silent = FloatArray(4)
+        repeat(1400) { envelope.update(silent, .25f) }
+        assertEquals(MusicSpectrum.Zero, envelope.update(silent, .25f))
     }
 }

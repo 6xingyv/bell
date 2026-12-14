@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.domain.playback
 
+import com.mocharealm.bell.domain.model.Equalizer
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.PlaybackSource
 import com.mocharealm.bell.domain.model.Session
+import com.mocharealm.bell.domain.repository.TrackAnalysisRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +29,11 @@ class PlaybackRuntimeController(
     private val seekAction: (Long) -> Unit,
     private val persistAction: () -> Job,
     private val artworkAction: (Item, Int, Boolean) -> String?,
+    analysis: TrackAnalysisRepository? = null,
 ) : PlaybackServiceController {
+    val singing = SingingController(scope, engine) { id ->
+        session.value?.let { analysis?.trackAnalysis(it, id)?.features?.key?.global?.key }
+    }
     private val mutableAudio = MutableStateFlow(AudioSnapshot())
 
     override val playback: StateFlow<AudioSnapshot> = mutableAudio.asStateFlow()
@@ -65,18 +71,40 @@ class PlaybackRuntimeController(
     suspend fun play(source: PlaybackSource, durationMs: Long, positionMs: Long = 0) =
         engine.play(source, durationMs, positionMs)
 
+    suspend fun play(source: PlaybackSource, durationMs: Long, positionMs: Long, paused: Boolean) =
+        engine.play(source, durationMs, positionMs, paused)
+
     suspend fun play(url: String, durationMs: Long) = engine.play(url, durationMs)
 
-    fun setAutoMix(enabled: Boolean) = engine.setAutoMix(enabled)
+    private var configuredTransition = SongTransition.Off
+    private var crossfadeSeconds = DEFAULT_TRANSITION_SECONDS
+
+    fun setSongTransition(style: SongTransition, crossfadeSeconds: Int) {
+        configuredTransition = style
+        this.crossfadeSeconds = crossfadeSeconds
+        engine.setSongTransition(style, crossfadeSeconds)
+    }
+
+    fun setAutoMix(enabled: Boolean) {
+        val style =
+            when {
+                enabled -> SongTransition.AutoMix
+                configuredTransition == SongTransition.Crossfade -> SongTransition.Crossfade
+                else -> SongTransition.Off
+            }
+        engine.setSongTransition(style, crossfadeSeconds)
+    }
+
+    fun suspendSongTransition() = engine.setSongTransition(SongTransition.Off, crossfadeSeconds)
 
     fun setSoundCheck(enabled: Boolean) = engine.setSoundCheck(enabled)
 
-    fun setEqualizer(settings: Int) = engine.setEqualizer(settings)
+    fun setEqualizer(settings: Equalizer?) = engine.setEqualizer(settings)
 
     fun setAlbumReplayGain(album: Boolean) = engine.setAlbumReplayGain(album)
 
-    suspend fun prepareTransition(source: PlaybackSource, key: Long, durationMs: Long) =
-        engine.prepareTransition(source, key, durationMs)
+    suspend fun prepareTransition(source: PlaybackSource, key: Long, durationMs: Long, hints: AutoMixHints? = null) =
+        engine.prepareTransition(source, key, durationMs, hints)
 
     fun cancelTransition() = engine.cancelTransition()
 
@@ -88,7 +116,7 @@ class PlaybackRuntimeController(
 
     fun closeEngine() = engine.close()
 
-    fun readSpectrumPower(output: FloatArray): Boolean = engine.readSpectrumPower(output)
+    fun readVisualSpectrum(output: FloatArray): Boolean = engine.readVisualSpectrum(output)
 
     override fun setPaused(paused: Boolean) = setPausedAction(paused)
 
