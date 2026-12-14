@@ -90,6 +90,9 @@
     <string name="error_request">服务器请求失败（%1$s）</string>
     <string name="error_delete_forbidden">当前账户没有删除权限</string>
     <string name="library_empty_title">音乐库中还没有音乐</string>
+    <string name="sing">歌唱</string>
+    <string name="sing_pitch">升降调</string>
+    <string name="mixing">混音中</string>
     <string name="original_audio">原始音频</string>
     <string name="search_empty_description">试试其他歌曲、专辑或艺人名称。</string>
     <string name="search_empty_title">没有找到音乐</string>
@@ -169,6 +172,7 @@
     <string name="unpin">取消固定</string>
     <string name="user_avatar">用户头像</string>
     <string name="username">用户名</string>
+    <string name="learn_more">了解更多</string>
     <string name="queue_title">队列</string>
     <string name="continue_playing">继续播放</string>
     <string name="queue_source">来自 %1$s</string>
@@ -176,8 +180,7 @@
     <string name="add_songs_to_queue">添加歌曲到队列</string>
     <string name="clear_history_confirmation">确定要清除播放历史记录吗？</string>
     <string name="clear_queue_confirmation">确定要清空播放队列吗？</string>
-    <string name="autoplay">自动播放</string>
-    <string name="automix">自动混音</string>
+    <string name="autoplay">无限播放</string>
     <string name="reorder_song">拖动排序</string>
     <string name="move_song_up">上移</string>
     <string name="move_song_down">下移</string>
@@ -299,7 +302,13 @@
     <string name="settings_off">关闭</string>
     <string name="sound_check">声音检查</string>
     <string name="settings_song_transitions">歌曲过渡</string>
+    <string name="settings_song_transitions_description">无缝过渡歌曲的开始和结尾。专辑和部分流派仍会不使用歌曲过渡来播放。</string>
+    <string name="settings_transition_style">过渡方式</string>
+    <string name="settings_transition_style_footer">AutoMix 需要 Bell Music Analysis 或其他兼容服务器插件。</string>
+    <string name="automix">智能混音</string>
     <string name="settings_crossfade">交叉淡化</string>
+    <string name="settings_crossfade_description">在歌曲之间按设定的时长进行淡入淡出过渡。</string>
+    <string name="settings_automix_description">根据音乐分析结果，在最佳时机自然衔接歌曲。</string>
     <string name="settings_album">专辑</string>
     <string name="settings_track">单曲</string>
     <string name="settings_normalization_mode">响度标准化模式</string>
@@ -353,4 +362,12 @@
     <string name="pinned_items">固定项目</string>
     <string name="edit_sidebar">编辑</string>
     <string name="hide_sidebar">隐藏侧栏</string>
+    <string name="server_type">服务器类型</string>
+    <string name="server_type_choose">选择</string>
+    <string name="server_type_detecting">正在检测…</string>
+    <string name="server_type_plex_sign_in">使用 Plex 登录</string>
+    <string name="settings_crossfade_duration">交叉淡化时长</string>
+    <plurals name="settings_crossfade_seconds">
+        <item quantity="other">%1$d 秒</item>
+    </plurals>
 </resources>
