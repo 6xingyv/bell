@@ -121,7 +121,7 @@ class JellyfinRemotePlaybackTest {
                 configureClient(this)
             }
             .use { client ->
-                val api = JellyfinApi(client).repositories().remotePlayback
+                val api = JellyfinApi(client).repositories().syncPlay
                 val target = api.playbackDevices(session).single()
                 assertEquals("Desk", target.label)
                 assertNull(target.item)

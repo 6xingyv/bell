@@ -2,16 +2,32 @@
 package com.mocharealm.bell.data.network
 
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.repository.ArtworkRepository
 import com.mocharealm.bell.domain.repository.StreamRepository
+import com.mocharealm.bell.domain.repository.TrackAnalysis
+import com.mocharealm.bell.domain.repository.TrackAnalysisRepository
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
-/** Data-layer-only wire access used by the durable media cache. */
-interface OfflineMediaSource : StreamRepository, ArtworkRepository {
-    suspend fun itemDocument(session: Session, id: String): JsonObject
+/** Remote metadata and streams used by the local media adapter. */
+interface OfflineMediaSource : StreamRepository, ArtworkRepository, TrackAnalysisRepository {
+    /** Keep the full server document, including features unknown to this client. */
+    suspend fun analysisDocument(session: Session, itemId: String): String? = null
 
-    suspend fun lyricDocument(session: Session, id: String): JsonObject
+    override suspend fun trackAnalysis(session: Session, itemId: String): TrackAnalysis? =
+        analysisDocument(session, itemId)?.let(::decodeTrackAnalysis)
+
+    suspend fun item(session: Session, id: String): Item
+
+    suspend fun lyrics(session: Session, id: String): LyricDocument
+
+    suspend fun itemDocument(session: Session, id: String): JsonObject =
+        wireJson.encodeToJsonElement(Item.serializer(), item(session, id)).jsonObject
+
+    suspend fun lyricDocument(session: Session, id: String): JsonObject =
+        wireJson.encodeToJsonElement(LyricDocument.serializer(), lyrics(session, id)).jsonObject
 
     suspend fun offlineItems(
         session: Session,
@@ -25,3 +41,6 @@ interface OfflineMediaSource : StreamRepository, ArtworkRepository {
 
     fun artworkUrl(session: Session, item: Item, width: Int): String
 }
+
+internal fun decodeTrackAnalysis(document: String): TrackAnalysis? =
+    wireJson.decodeFromString<TrackAnalysis>(document).takeIf { it.schemaVersion == 1 }

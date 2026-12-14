@@ -2,9 +2,11 @@
 package com.mocharealm.bell.data.network.plex
 
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.Session
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.encodeURLPathPart
@@ -23,7 +25,7 @@ internal class PlexLibrary(private val api: PlexApi, private val session: Sessio
 
     suspend fun item(id: String): Item? =
         try {
-            api.item(session, id.encodeURLPathPart())?.toItem()
+            api.metadata(session, id.encodeURLPathPart())?.toItem()
         } catch (error: ClientRequestException) {
             if (error.response.status == HttpStatusCode.NotFound) null else throw error
         }
@@ -94,18 +96,78 @@ internal class PlexLibrary(private val api: PlexApi, private val session: Sessio
                         extra["Filters"] == "IsFavorite",
                     )
             }
+        val filtered =
+            extra["GenreIds"]?.let { genre ->
+                entries.filter { it.genres.any { tag -> tag.equals(genre, ignoreCase = true) } }
+            } ?: entries
         val sorted =
             when (sort) {
-                "DateCreated" -> entries.sortedBy(Item::created)
-                "DatePlayed" -> entries.sortedBy { it.userData.lastPlayed }
-                "PlayCount" -> entries.sortedBy { it.userData.playCount }
+                "DateCreated" -> filtered.sortedBy(Item::created)
+                "DatePlayed" -> filtered.sortedBy { it.userData.lastPlayed }
+                "PlayCount" -> filtered.sortedBy { it.userData.playCount }
                 "ProductionYear",
-                "PremiereDate" -> entries.sortedBy(Item::year)
-                "ParentIndexNumber,IndexNumber,SortName" -> entries
-                else -> entries.sortedBy { it.name.lowercase() }
+                "PremiereDate" -> filtered.sortedBy(Item::year)
+                "ParentIndexNumber,IndexNumber,SortName" -> filtered
+                else -> filtered.sortedBy { it.name.lowercase() }
             }
         return (if (descending) sorted.asReversed() else sorted).take(limit)
     }
+
+    suspend fun genres(): List<Item> =
+        items("MusicAlbum,Audio")
+            .flatMap(Item::genres)
+            .filter(String::isNotBlank)
+            .distinct()
+            .sortedBy { it.lowercase() }
+            .map { Item(id = it, name = it, type = "MusicGenre") }
+
+    suspend fun mix(seed: String): List<Item> {
+        val seedItem = item(seed) ?: return emptyList()
+        val genres =
+            seedItem.genres.toSet().ifEmpty {
+                seedItem.albumId?.let { item(it)?.genres?.toSet() }.orEmpty()
+            }
+        return items("Audio")
+            .filter { candidate ->
+                candidate.id != seed &&
+                    (candidate.genres.any(genres::contains) ||
+                        candidate.albumArtist != null &&
+                            candidate.albumArtist == seedItem.albumArtist)
+            }
+            .shuffled()
+            .take(30)
+    }
+
+    suspend fun lyrics(id: String): LyricDocument {
+        val media = api.metadata(session, id.encodeURLPathPart()) ?: return LyricDocument()
+        val tracks =
+            media.Media.flatMap { it.Part }
+                .flatMap { it.Stream }
+                .distinctBy { it.key }
+                .mapNotNull { stream ->
+                    val key =
+                        stream.key?.takeIf { it.startsWith("/library/streams/") }
+                            ?: return@mapNotNull null
+                    val formats =
+                        listOf(
+                            stream.format,
+                            stream.codec,
+                            key.substringBefore('?').substringAfterLast('.'),
+                        )
+                    if (stream.streamType != 4 && formats.none { it.equals("lrc", true) })
+                        return@mapNotNull null
+                    try {
+                        parsePlexLyrics(api.request(session, key).bodyAsText(), stream.languageCode)
+                            .takeIf { it.lines.isNotEmpty() }
+                    } catch (error: ClientRequestException) {
+                        if (error.response.status != HttpStatusCode.NotFound) throw error
+                        null
+                    }
+                }
+        return LyricDocument(tracks = tracks)
+    }
+
+    suspend fun setPlaylistCover(id: String, jpeg: ByteArray) = api.uploadPoster(session, id, jpeg)
 
     suspend fun playlistTracks(id: String) = page("/playlists/${id.encodeURLPathPart()}/items")
 

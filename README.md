@@ -13,7 +13,7 @@
     <img src="https://img.shields.io/badge/Telegram-Community-blue?logo=telegram" alt="Telegram">
 </a>
 
-A cross-platform music client for your personal media servers.
+The music client, for your personal media servers.
 
 ## 👓 Screenshots
 

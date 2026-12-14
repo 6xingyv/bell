@@ -24,6 +24,7 @@ data class PlexAccount(
     val username: String? = null,
     val title: String? = null,
     val email: String? = null,
+    val thumb: String? = null,
 )
 
 @Serializable
@@ -60,6 +61,7 @@ data class PlexServerResource(
             serverId = clientIdentifier,
             addresses = orderedConnections.map(PlexConnection::endpointUri).distinct(),
             protocol = ServerProtocol.Plex,
+            accountAvatar = account.thumb?.takeIf { it.startsWith("https://") },
         )
     }
 }
@@ -114,6 +116,7 @@ data class PlexMetadata(
     val title: String = "",
     val summary: String? = null,
     val thumb: String? = null,
+    val composite: String? = null,
     val art: String? = null,
     val year: Int? = null,
     val index: Int? = null,
@@ -164,7 +167,7 @@ data class PlexMetadata(
                 ),
             imageTags =
                 buildMap {
-                    thumb?.let { put("PlexThumb", it) }
+                    (thumb ?: composite)?.let { put("PlexThumb", it) }
                     art?.let { put("PlexArt", it) }
                 },
             overview = summary,
@@ -191,4 +194,14 @@ data class PlexPart(
     val key: String = "",
     val duration: Long? = null,
     val file: String? = null,
+    val Stream: List<PlexStream> = emptyList(),
+)
+
+@Serializable
+data class PlexStream(
+    val streamType: Int = 0,
+    val key: String? = null,
+    val codec: String? = null,
+    val format: String? = null,
+    val languageCode: String? = null,
 )

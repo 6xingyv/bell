@@ -28,6 +28,10 @@ data class SubsonicResponse(
     val playlist: SubsonicPlaylist? = null,
     val playlists: SubsonicPlaylists? = null,
     val starred2: SubsonicStarred? = null,
+    val openSubsonicExtensions: List<SubsonicExtension> = emptyList(),
+    val genres: SubsonicGenres? = null,
+    val songsByGenre: SubsonicSongs? = null,
+    val similarSongs2: SubsonicSongs? = null,
     val lyricsList: SubsonicLyricsList? = null,
     val jukeboxPlaylist: SubsonicJukebox? = null,
     val jukeboxStatus: SubsonicJukebox? = null,
@@ -123,6 +127,8 @@ data class SubsonicSong(
     val artistId: String? = null,
     val starred: String? = null,
     val userRating: Int? = null,
+    val playCount: Int? = null,
+    val played: String? = null,
 ) {
     fun toItem() =
         Item(
@@ -133,6 +139,7 @@ data class SubsonicSong(
             albumId = albumId ?: parent,
             albumArtist = artist,
             artists = listOfNotNull(artist),
+            artistItems = listOfNotNull(artistId?.let { NamedItem(it, artist.orEmpty()) }),
             ticks = duration.toTicks(),
             number = track,
             container = suffix,
@@ -141,7 +148,12 @@ data class SubsonicSong(
             created = created,
             imageTags = coverArt?.let { mapOf("SubsonicCoverArtId" to it) }.orEmpty(),
             discNumber = discNumber,
-            userData = UserData(favorite = starred != null),
+            userData =
+                UserData(
+                    favorite = starred != null,
+                    playCount = playCount ?: 0,
+                    lastPlayed = played,
+                ),
         )
 }
 
@@ -208,8 +220,35 @@ data class SubsonicStructuredLyrics(
     val displayArtist: String? = null,
     val lang: String? = null,
     val synced: Boolean = false,
+    val kind: String? = null,
+    val cueLine: List<SubsonicCueLine> = emptyList(),
     val offset: Long = 0,
     val line: List<SubsonicTimedLine> = emptyList(),
 )
 
-@Serializable data class SubsonicTimedLine(val start: Long? = null, val value: String = "")
+@Serializable
+data class SubsonicTimedLine(val start: Long? = null, val end: Long? = null, val value: String = "")
+
+@Serializable
+data class SubsonicCueLine(
+    val index: Int = -1,
+    val value: String = "",
+    val cue: List<SubsonicCue> = emptyList(),
+)
+
+@Serializable
+data class SubsonicCue(
+    val start: Long,
+    val end: Long? = null,
+    val byteStart: Int,
+    val byteEnd: Int,
+)
+
+@Serializable data class SubsonicGenres(val genre: List<SubsonicGenre> = emptyList())
+
+@Serializable data class SubsonicGenre(val value: String = "")
+
+@Serializable data class SubsonicSongs(val song: List<SubsonicSong> = emptyList())
+
+@Serializable
+data class SubsonicExtension(val name: String = "", val versions: List<Int> = emptyList())
