@@ -25,10 +25,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +62,7 @@ import com.mocharealm.accompanist.lyrics.core.model.ISyncedLine
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.LyricKind
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.lyrics_character_count
 import com.mocharealm.bell.resources.lyrics_lines_selected
@@ -67,10 +70,12 @@ import com.mocharealm.bell.resources.share
 import com.mocharealm.bell.resources.share_lyrics
 import com.mocharealm.bell.ui.composables.IconTouch
 import com.mocharealm.bell.ui.composables.LocalMusicDark
+import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.musicShape
+import com.mocharealm.bell.ui.screen.player.DisplayLyrics
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -105,25 +110,32 @@ internal fun List<ISyncedLine>.excerptAtPosition(position: Int): LyricsExcerpt? 
         ?: firstNotNullOfOrNull { excerptFrom(it) }
 }
 
+internal fun DisplayLyrics.shareExcerpt(position: Int): LyricsExcerpt? =
+    if (kind == LyricKind.Unsynced)
+        lyricExcerptAt(lines.map { it.first }, lines.indexOfFirst { it.first.isNotBlank() })
+    else timed.lines.excerptAtPosition(position)
+
 @Composable
 internal fun LyricsShareSheet(
     artworkState: MusicArtworkState,
     loadArtwork: (Item, Int, Boolean) -> String?,
     item: Item,
-    excerpt: LyricsExcerpt,
+    excerpt: LyricsExcerpt?,
     visible: Boolean,
     source: Rect?,
     sourceFontSize: TextUnit,
-    mesh: GraphicsLayer,
+    mesh: GraphicsLayer?,
     dismiss: () -> Unit,
     share: (String) -> Unit,
+    emptyMessage: String? = null,
 ) {
+    val initialIndex = excerpt?.initialIndex ?: 0
     var selection by
-        remember(excerpt) { mutableStateOf(excerpt.initialIndex..excerpt.initialIndex) }
-    val list = rememberLazyListState(initialFirstVisibleItemIndex = excerpt.initialIndex)
+        remember(excerpt) { mutableStateOf(initialIndex..initialIndex) }
+    val list = key(excerpt) { rememberLazyListState(initialFirstVisibleItemIndex = initialIndex) }
     val characters =
         remember(excerpt, selection) {
-            selection.sumOf { excerpt.lines[it].length }
+            excerpt?.let { lyrics -> selection.sumOf { lyrics.lines[it].length } } ?: 0
         }
     val title = stringResource(Res.string.share_lyrics)
     val shareLabel = stringResource(Res.string.share)
@@ -147,27 +159,31 @@ internal fun LyricsShareSheet(
             ) {
                 MusicArtwork(artworkState, item, Modifier.size(44.dp), loadArtwork)
                 Column {
-                    val count = selection.count()
-                    MusicText(
-                        pluralStringResource(Res.plurals.lyrics_lines_selected, count, count),
-                        16,
-                        weight = FontWeight.SemiBold,
-                    )
-                    MusicText(
-                        stringResource(
-                            Res.string.lyrics_character_count,
-                            characters,
-                            LyricsCharacterLimit,
-                        ),
-                        13,
-                        foreground.copy(alpha = .55f),
-                    )
+                    if (excerpt == null) {
+                        MusicText(item.name, 16, weight = FontWeight.SemiBold, lines = 1)
+                    } else {
+                        val count = selection.count()
+                        MusicText(
+                            pluralStringResource(Res.plurals.lyrics_lines_selected, count, count),
+                            16,
+                            weight = FontWeight.SemiBold,
+                        )
+                        MusicText(
+                            stringResource(
+                                Res.string.lyrics_character_count,
+                                characters,
+                                LyricsCharacterLimit,
+                            ),
+                            13,
+                            foreground.copy(alpha = .55f),
+                        )
+                    }
                 }
             }
         },
         overlay = {
             val target = destination
-            if (visible && source != null && target != null && flight.value < 1f) {
+            if (visible && excerpt != null && source != null && target != null && flight.value < 1f) {
                 var rootOnScreen by remember { mutableStateOf<Offset?>(null) }
                 Box(
                     Modifier.matchParentSize().onGloballyPositioned { coordinates ->
@@ -218,6 +234,17 @@ internal fun LyricsShareSheet(
     ) {
         val dark = LocalMusicDark.current
         val foreground = if (dark) Color.White else Color.Black
+        if (excerpt == null) {
+            Box(
+                Modifier.fillMaxWidth().weight(1f).padding(20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (emptyMessage == null)
+                    CircularProgressIndicator(Modifier.size(24.dp), color = MusicAccent)
+                else MusicText(emptyMessage, 16, foreground, lines = Int.MAX_VALUE)
+            }
+            return@LyricsShareModal
+        }
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f),
             state = list,
@@ -320,7 +347,7 @@ internal fun LyricsShareSheet(
 }
 
 private fun Modifier.lyricsSelectionMesh(
-    mesh: GraphicsLayer,
+    mesh: GraphicsLayer?,
     topInViewport: () -> Float,
     opacity: Float,
 ) = drawWithCache {
@@ -331,7 +358,7 @@ private fun Modifier.lyricsSelectionMesh(
                 if (opacity < 1f) canvas.saveLayer(Rect(Offset.Zero, size), fade)
                 try {
                     drawRect(Color(0xFF34363C))
-                    if (mesh.size.width > 0 && mesh.size.height > 0) {
+                    if (mesh != null && mesh.size.width > 0 && mesh.size.height > 0) {
                         val scale = maxOf(size.width / mesh.size.width, 1f)
                         withTransform({
                             translate((size.width - mesh.size.width * scale) / 2f, -topInViewport())

@@ -101,11 +101,12 @@ internal actual fun AlbumOverviewSheet(
         LocalMusicDark provides dark,
         LocalMusicPlayerPlus provides false,
     ) {
+        val backdrop = LocalBlurBackdrop.current
         GlasmioBottomSheet(
             visible = visible,
             onDismissRequest = dismiss,
             title = title,
-            backdrop = LocalBlurBackdrop.current,
+            backdrop = backdrop,
             topBarBlurProgress = edge,
             contentBackground = {
                 Box(Modifier.fillMaxSize().background(colors.elevatedBackground))
@@ -121,7 +122,7 @@ internal actual fun AlbumOverviewSheet(
                 )
             },
         ) {
-            RequireMusicMenuRecording()
+            RequireMusicMenuRecording(backdrop)
             val padding = LocalGlasmioSheetContentPadding.current
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f),

@@ -4,6 +4,8 @@ package com.mocharealm.bell.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.LyricDocument
+import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.playback.PlaybackQueueController
 import com.mocharealm.bell.domain.playback.PlaybackSessionController
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
@@ -38,6 +40,7 @@ internal fun rememberBellAppAlbumFeature(
     details: DetailRouteDispatcher,
     openArtistByName: (Item, Boolean) -> Unit,
     loadArtwork: (Item, Int, Boolean) -> String?,
+    loadLyrics: suspend (Session, Item, Boolean) -> LyricDocument,
 ): AlbumViewModel {
     val state = remember {
         combine(library.state, downloads.state, playbackState, artworkSessionRevision) {
@@ -103,6 +106,7 @@ internal fun rememberBellAppAlbumFeature(
             delete = { dialogs.show(LibraryDialog.Delete(it)) },
             loadArtwork = loadArtwork,
             loadArtworkPixels = { repositories.artwork.load(it) },
+            loadLyrics = loadLyrics,
         )
     }
     return rememberFeatureViewModel(sessions) { AlbumViewModel(state, actions) }
