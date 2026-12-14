@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LicenseRef-Mocha-1.0 -->
+<resources>
+    <string name="grant_network_permission">Zugriff auf das lokale Netzwerk erlauben</string>
+    <string name="network_permission_description">Der Zugriff auf das lokale Netzwerk ist erforderlich, um eine Verbindung zum Server herzustellen.</string>
+    <string name="network_permission_title">Mit dem Musikserver verbinden</string>
+    <string name="next_track">Nächster Titel</string>
+    <string name="pause">Pause</string>
+    <string name="play">Wiedergabe</string>
+    <string name="playback_channel">Wiedergabe</string>
+    <string name="preparing_playback">Wiedergabe wird vorbereitet…</string>
+    <string name="previous_track">Vorheriger Titel</string>
+</resources>
