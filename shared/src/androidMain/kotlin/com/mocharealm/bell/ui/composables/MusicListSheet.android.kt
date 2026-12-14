@@ -52,6 +52,7 @@ actual fun MusicListSheet(
         LocalMusicPlayerPlus provides false,
         LocalMusicDark provides dark,
     ) {
+        val backdrop = LocalBlurBackdrop.current
         GlasmioBottomSheet(
             visible = visible,
             onDismissRequest = dismiss,
@@ -59,7 +60,7 @@ actual fun MusicListSheet(
             skipPartiallyExpanded = false,
             sheetState = sheet,
             contentWindowInsets = { WindowInsets.statusBars },
-            backdrop = LocalBlurBackdrop.current,
+            backdrop = backdrop,
             topBarBlurProgress = edge,
             topBar = {
                 GlasmioSheetTopToolbar(
@@ -72,7 +73,7 @@ actual fun MusicListSheet(
                 )
             },
         ) {
-            RequireMusicMenuRecording()
+            RequireMusicMenuRecording(backdrop)
             val padding = LocalGlasmioSheetContentPadding.current
             val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
             // The keyboard occludes the sheet; it must not move the sheet's physical bottom

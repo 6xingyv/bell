@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.domain.playback.PlaybackVolume
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.more
 import org.jetbrains.compose.resources.stringResource
@@ -91,14 +92,13 @@ enum class MusicMenuStyle {
     Glass,
     Plain,
     Player,
+    Lyrics,
 }
 
-interface DeviceVolume {
+interface DeviceVolume : PlaybackVolume {
     val current: Float
 
-    fun read(): Float = current
-
-    fun set(value: Float)
+    override fun read(): Float = current
 
     fun outputSettings()
 }
@@ -109,6 +109,7 @@ interface DeviceVolume {
 expect fun rememberDeviceVolume(
     interceptVolumeKeys: Boolean,
     onVolumeKey: () -> Unit,
+    observe: Boolean = true,
 ): DeviceVolume
 
 @Composable expect fun MusicSystemBars(lightContent: Boolean)
@@ -126,6 +127,7 @@ expect fun MusicGlass(
     radius: Dp,
     click: (() -> Unit)? = null,
     onVisualBoundsChanged: ((androidx.compose.ui.geometry.Rect) -> Unit)? = null,
+    drawGlass: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 )
 

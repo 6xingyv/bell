@@ -12,13 +12,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.playback.RemotePlaybackController
+import com.mocharealm.bell.domain.playback.RemotePlaybackState
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.audio_output
 import com.mocharealm.bell.resources.listen_together
 import com.mocharealm.bell.resources.output_transfer_failed
 import com.mocharealm.bell.resources.this_device
-import com.mocharealm.bell.ui.playback.RemotePlaybackController
-import com.mocharealm.bell.ui.playback.RemotePlaybackState
 import org.jetbrains.compose.resources.stringResource
 
 @Composable

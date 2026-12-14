@@ -64,6 +64,7 @@ internal actual fun decodedArtworkPixels(image: coil3.Image): IntArray {
 actual fun rememberDeviceVolume(
     interceptVolumeKeys: Boolean,
     onVolumeKey: () -> Unit,
+    observe: Boolean,
 ): DeviceVolume = remember {
     object : DeviceVolume {
         private val volume = androidx.compose.runtime.mutableFloatStateOf(.5f)
@@ -106,16 +107,21 @@ actual fun MusicGlass(
     radius: Dp,
     click: (() -> Unit)?,
     onVisualBoundsChanged: ((androidx.compose.ui.geometry.Rect) -> Unit)?,
+    drawGlass: Boolean,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
         modifier
-            .clip(musicShape(radius))
-            .background(
-                if (LocalMusicDark.current) Color.Black.copy(alpha = .25f)
-                else Color.White.copy(alpha = .8f)
+            .then(
+                if (drawGlass)
+                    Modifier.clip(musicShape(radius))
+                        .background(
+                            if (LocalMusicDark.current) Color.Black.copy(alpha = .25f)
+                            else Color.White.copy(alpha = .8f)
+                        )
+                        .border(.5.dp, Color.White.copy(alpha = .4f), musicShape(radius))
+                else Modifier
             )
-            .border(.5.dp, Color.White.copy(alpha = .4f), musicShape(radius))
             .then(click?.let { Modifier.clickable(onClick = it) } ?: Modifier),
         contentAlignment = Alignment.Center,
         content = content,
@@ -135,7 +141,11 @@ actual fun MusicMenu(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        if (style == MusicMenuStyle.Player)
+        if (style == MusicMenuStyle.Lyrics)
+            LyricsMenuAnchor(modifier, anchorIcon, anchorIconSize, anchorLabel, anchorActive) {
+                expanded = true
+            }
+        else if (style == MusicMenuStyle.Player)
             Box(
                 modifier
                     .size(32.dp)

@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.error
@@ -23,6 +24,8 @@ import com.mocharealm.bell.ui.nav.Routes
 import com.mocharealm.bell.ui.nav.routeTitle
 import com.mocharealm.bell.ui.screen.album.AlbumDetailContentState
 import com.mocharealm.bell.ui.screen.album.AlbumDetailStateHolder
+import com.mocharealm.bell.ui.screen.album.AlbumLyricsShare
+import com.mocharealm.bell.ui.screen.album.AlbumLyricsShareRequest
 import com.mocharealm.bell.ui.screen.album.AlbumScreen
 import com.mocharealm.bell.ui.screen.album.AlbumState
 import com.mocharealm.bell.ui.screen.albums.AlbumsScreen
@@ -258,7 +261,11 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                     )
                 }
             }
-            albumPageState != null ->
+            albumPageState != null -> {
+                var lyricsShare by
+                    remember(key, pageKey, session, offline) {
+                        mutableStateOf<AlbumLyricsShareRequest?>(null)
+                    }
                 AlbumScreen(
                     albumPageState,
                     albumViewModel,
@@ -274,11 +281,30 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                             appFeatures.libraryMenuActions,
                             item,
                             share,
+                            onShareLyrics =
+                                if (session != null && key == pageKey) {
+                                    { lyricsShare = AlbumLyricsShareRequest(item) }
+                                } else null,
                             offlineOnly = offline,
                         )
                     },
                     favoriteSongs = favoriteSongs,
                 )
+                if (session != null) {
+                    lyricsShare?.let { request ->
+                        key(request) {
+                            AlbumLyricsShare(
+                                item = request.item,
+                                session = session,
+                                offlineOnly = offline,
+                                artwork = albumPageState.artwork,
+                                viewModel = albumViewModel,
+                                share = share,
+                            )
+                        }
+                    }
+                }
+            }
             pageRoute == Routes.Library ->
                 LibraryScreen(
                     libraryPageState,

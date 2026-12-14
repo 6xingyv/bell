@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,13 +54,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import coil3.BitmapImage
 import coil3.Image
-import com.kyant.capsule.ContinuousRoundedRectangle
+import com.kyant.shapes.RoundedRectangle
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.collapsed
 import com.mocharealm.bell.resources.expanded
 import com.mocharealm.bell.resources.more
 import com.mocharealm.bell.resources.share_album
 import com.mocharealm.bell.ui.nav.MusicPlayerBackdropSource
+import com.mocharealm.bell.ui.nav.traceBellUi
 import com.mocharealm.bell.ui.utils.musicKnockout
 import com.mocharealm.bell.ui.utils.musicPlus
 import io.github.neoruaa.glasmio.core.GlassColors
@@ -74,6 +77,7 @@ import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.glasmioMenuAnchor
 import io.github.neoruaa.glasmio.glass.rememberGlasmioMenuAnchorState
 import io.github.neoruaa.glasmio.glass.rememberRasterizedBackdrop
+import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.trackBackdropPosition
@@ -91,14 +95,18 @@ internal class NativeMusicPlayerBackdrop(
     var dark by mutableStateOf(false)
 }
 
-actual fun musicShape(radius: Dp): Shape = ContinuousRoundedRectangle(radius)
+actual fun musicShape(radius: Dp): Shape = RoundedRectangle(radius)
 
 actual fun artworkPixels(data: ByteArray): IntArray {
     val image =
-        android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size) ?: return IntArray(0)
+        traceBellUi({ "Bell.Artwork.DecodePalette bytes=${data.size}" }) {
+            android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size)
+        } ?: return IntArray(0)
     return try {
-        IntArray(image.width * image.height).also {
-            image.getPixels(it, 0, image.width, 0, 0, image.width, image.height)
+        traceBellUi({ "Bell.Artwork.PalettePixels ${image.width}x${image.height}" }) {
+            IntArray(image.width * image.height).also {
+                image.getPixels(it, 0, image.width, 0, 0, image.width, image.height)
+            }
         }
     } finally {
         image.recycle()
@@ -112,7 +120,9 @@ internal actual fun decodedArtworkPixels(image: Image): IntArray {
     val original = (image as? BitmapImage)?.bitmap
     val readable =
         if (original?.config == Bitmap.Config.HARDWARE)
-            original.copy(Bitmap.Config.ARGB_8888, false)
+            traceBellUi({ "Bell.Artwork.PaletteReadback ${image.width}x${image.height}" }) {
+                original.copy(Bitmap.Config.ARGB_8888, false)
+            }
         else original
     return try {
         val canvas = Canvas(sample)
@@ -194,6 +204,7 @@ actual fun MusicGlass(
     radius: Dp,
     click: (() -> Unit)?,
     onVisualBoundsChanged: ((androidx.compose.ui.geometry.Rect) -> Unit)?,
+    drawGlass: Boolean,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val dark = LocalMusicDark.current
@@ -204,9 +215,10 @@ actual fun MusicGlass(
     ) {
         GlassSurface(
             modifier = modifier,
-            shape = ContinuousRoundedRectangle(radius),
+            shape = RoundedRectangle(radius),
             style = GlassSurfaceStyle.Navigation,
             onClick = click,
+            drawMaterial = drawGlass,
             onVisualBoundsChanged =
                 onVisualBoundsChanged?.let { callback ->
                     { bounds, _ -> callback(bounds) }
@@ -244,7 +256,11 @@ actual fun MusicMenu(
                     transferForeground = style == MusicMenuStyle.Glass,
                 )
             ) {
-                if (style == MusicMenuStyle.Glass)
+                if (style == MusicMenuStyle.Lyrics)
+                    LyricsMenuAnchor(modifier, anchorIcon, anchorIconSize, anchorLabel, anchorActive) {
+                        expanded = true
+                    }
+                else if (style == MusicMenuStyle.Glass)
                     MusicGlass(
                         modifier.size(44.dp).semantics { contentDescription = anchorLabel },
                         22.dp,
@@ -296,7 +312,9 @@ actual fun MusicMenu(
                         LocalBlurBackdrop.current,
                         anchorLabel,
                         onTriggerAlphaChanged =
-                            updateTriggerAlpha.takeUnless { style == MusicMenuStyle.Glass },
+                            updateTriggerAlpha.takeIf {
+                                style == MusicMenuStyle.Player || style == MusicMenuStyle.Plain
+                            },
                     ) {
                         triggerAlpha = 1f
                         expanded = false
@@ -320,7 +338,8 @@ internal fun MusicNativeMenu(
     val text_collapsed = stringResource(Res.string.collapsed)
     val text_expanded = stringResource(Res.string.expanded)
 
-    RequireMusicMenuRecording()
+    LaunchedEffect(Unit) { traceBellUi({ "Bell.Menu.Open" }) {} }
+    RequireMusicMenuRecording(backdrop)
     val colors = LocalGlassColors.current
     fun adapt(action: MusicMenuAction): GlasmioCascadingMenuItem =
         GlasmioCascadingMenuItem(
@@ -378,30 +397,33 @@ internal fun MusicNativeMenu(
     )
 }
 
-internal class MusicMenuRecording {
-    var consumers by mutableIntStateOf(0)
-}
+private class MusicMenuRecording(
+    val backdrop: Backdrop,
+    val consumers: MutableIntState,
+)
 
-internal val LocalMusicMenuRecording = staticCompositionLocalOf<MusicMenuRecording?> { null }
+private val LocalMusicMenuRecording = staticCompositionLocalOf<MusicMenuRecording?> { null }
 
 @Composable
-internal fun RequireMusicMenuRecording() {
-    val owner = LocalMusicMenuRecording.current
-    DisposableEffect(owner) {
-        if (owner != null) owner.consumers++
-        onDispose { if (owner != null) owner.consumers-- }
+internal fun RequireMusicMenuRecording(backdrop: Backdrop = LocalBlurBackdrop.current) {
+    val recording = LocalMusicMenuRecording.current?.takeIf { it.backdrop === backdrop } ?: return
+    DisposableEffect(recording) {
+        recording.consumers.intValue++
+        onDispose { recording.consumers.intValue-- }
     }
 }
 
 @Composable
 actual fun MusicMenuSource(content: @Composable () -> Unit) {
     val source = rememberLayerBackdrop()
-    val owner = remember { MusicMenuRecording() }
-    val popupSource = rememberRasterizedBackdrop(source, enabled = owner.consumers > 0)
+    val consumers = remember { mutableIntStateOf(0) }
+    val needsBackdrop = consumers.intValue > 0
+    val popupSource = rememberRasterizedBackdrop(source, enabled = needsBackdrop)
+    val owner = remember(popupSource, consumers) { MusicMenuRecording(popupSource, consumers) }
     // No page/player replay while no popup consumes it. With a popup, record once and
     // replay the same live display list, preserving dynamic cross-window sampling.
     val recording =
-        if (owner.consumers > 0) Modifier.layerBackdrop(source, reuseContent = true) else Modifier
+        if (needsBackdrop) Modifier.layerBackdrop(source, reuseContent = true) else Modifier
     CompositionLocalProvider(
         LocalBlurBackdrop provides popupSource,
         LocalMusicMenuRecording provides owner,
@@ -454,12 +476,13 @@ actual fun MusicDeleteAlert(
         LocalGlassColors provides colors,
         LocalContentColor provides colors.content,
     ) {
+        val backdrop = LocalBlurBackdrop.current
         GlasmioAlertDialog(
             visible = visible,
             onDismissRequest = dismiss,
             title = title,
             message = message,
-            backdrop = LocalBlurBackdrop.current,
+            backdrop = backdrop,
             buttons =
                 listOf(
                     GlasmioAlertButtonSpec(cancelLabel, dismiss, GlasmioAlertButtonRole.Cancel),
@@ -473,7 +496,7 @@ actual fun MusicDeleteAlert(
         ) {
             // The sample retains the dialog while its exit motion runs. Record
             // the backdrop for that lifetime, then release it with the window.
-            RequireMusicMenuRecording()
+            RequireMusicMenuRecording(backdrop)
         }
     }
 }

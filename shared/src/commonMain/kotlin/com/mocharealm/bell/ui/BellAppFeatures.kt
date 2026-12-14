@@ -3,31 +3,32 @@ package com.mocharealm.bell.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import com.mocharealm.bell.data.network.networkMusicError
+import com.mocharealm.bell.di.DeviceIdentity
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.MusicErrorKind
+import com.mocharealm.bell.domain.model.MusicErrorMapper
 import com.mocharealm.bell.domain.model.Session
-import com.mocharealm.bell.domain.model.SessionStore
 import com.mocharealm.bell.domain.model.musicRequire
+import com.mocharealm.bell.domain.playback.MediaLibraryLifecycle
+import com.mocharealm.bell.domain.playback.PlaybackApplicationLifecycle
+import com.mocharealm.bell.domain.playback.PlaybackLyricsController
 import com.mocharealm.bell.domain.playback.PlaybackNavigationController
 import com.mocharealm.bell.domain.playback.PlaybackQueueController
 import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
 import com.mocharealm.bell.domain.playback.PlaybackSessionController
+import com.mocharealm.bell.domain.playback.RemotePlaybackController
 import com.mocharealm.bell.domain.playback.SyncPlayPlaybackCoordinator
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.domain.repository.BellRepositories
 import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
+import com.mocharealm.bell.domain.usecase.AccountSessionCoordinator
 import com.mocharealm.bell.domain.usecase.LoadArtwork
 import com.mocharealm.bell.domain.usecase.ManageServerConnections
 import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.mvi.rememberFeatureViewModel
 import com.mocharealm.bell.ui.nav.RouteKey
-import com.mocharealm.bell.ui.playback.MediaLibraryLifecycle
-import com.mocharealm.bell.ui.playback.PlaybackApplicationLifecycle
-import com.mocharealm.bell.ui.playback.PlaybackLyricsController
-import com.mocharealm.bell.ui.playback.RemotePlaybackController
 import com.mocharealm.bell.ui.screen.album.AlbumDetailContentState
 import com.mocharealm.bell.ui.screen.album.AlbumDetailStateHolder
 import com.mocharealm.bell.ui.screen.album.AlbumViewModel
@@ -58,7 +59,6 @@ import com.mocharealm.bell.ui.screen.playlists.PlaylistEditingViewModel
 import com.mocharealm.bell.ui.screen.playlists.PlaylistsViewModel
 import com.mocharealm.bell.ui.screen.search.SearchViewModel
 import com.mocharealm.bell.ui.screen.settings.SettingsScreenActions
-import com.mocharealm.bell.ui.session.AccountSessionCoordinator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -104,7 +104,8 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
     val sessionRepository = koin.get<ActiveSessionRepository>()
     val clientPreferencesRepository = koin.get<ClientPreferencesRepository>()
     val diagnostics = koin.get<DiagnosticReporter>()
-    val deviceId = koin.get<SessionStore>().deviceId
+    val deviceId = koin.get<DeviceIdentity>().id
+    val errorMapper = koin.get<MusicErrorMapper>()
     val libraryFeature = koin.get<LibraryViewModel>()
     val downloadFeature = koin.get<DownloadViewModel>()
     val libraryDialogStateHolder = koin.get<LibraryDialogStateHolder>()
@@ -185,6 +186,7 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
             clientPreferences = clientPreferencesRepository,
             diagnostics = diagnostics,
             deviceId = deviceId,
+            errorMapper = errorMapper,
             playback = playbackSession,
             runtime = playbackRuntime,
             playbackState = playbackState,
@@ -222,7 +224,7 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
                 libraryFeature,
                 detailNavigation,
                 libraryDialogStateHolder,
-                ::networkMusicError,
+                errorMapper::map,
             )
         }
     val favoriteViewModel =
@@ -233,7 +235,7 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
                 libraryFeature,
                 detailNavigation,
                 playbackQueue::updateFavorite,
-                ::networkMusicError,
+                errorMapper::map,
             )
         }
     val libraryDialogActions =
@@ -254,7 +256,7 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
             StationPlaybackViewModel(
                 repositories.catalog,
                 sessionRepository.current,
-                playbackSession::play,
+                playbackSession::playStation,
                 libraryFeature::reportError,
             )
         }
@@ -333,6 +335,7 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
             details = detailNavigation,
             openArtistByName = ::openArtistByName,
             loadArtwork = { item, width, offline -> loadArtwork(item, width, offline) },
+            loadLyrics = playbackLyricsController::load,
         )
 
     val artists =

@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.scale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.model.Item
@@ -90,10 +91,12 @@ import com.mocharealm.bell.ui.nav.PlayerArtworkRole
 import com.mocharealm.bell.ui.nav.PlayerMotion
 import com.mocharealm.bell.ui.nav.RouteKey
 import com.mocharealm.bell.ui.nav.Routes
+import com.mocharealm.bell.ui.nav.bellUiTrace
 import com.mocharealm.bell.ui.nav.playerDrag
 import com.mocharealm.bell.ui.nav.playerPanelShape
 import com.mocharealm.bell.ui.nav.playerWindowCorners
 import com.mocharealm.bell.ui.nav.routeTitle
+import com.mocharealm.bell.ui.nav.usePlayerCanvasClip
 import com.mocharealm.bell.ui.screen.album.AlbumDetailContentState
 import com.mocharealm.bell.ui.screen.album.AlbumDetailStateHolder
 import com.mocharealm.bell.ui.screen.album.AlbumIntent
@@ -109,8 +112,8 @@ import com.mocharealm.bell.ui.screen.library.composables.libraryLayoutMenu
 import com.mocharealm.bell.ui.screen.login.LoginScreen
 import com.mocharealm.bell.ui.screen.player.PlayerIntent
 import com.mocharealm.bell.ui.screen.player.composables.MusicMiniPlayer
+import com.mocharealm.bell.ui.screen.player.composables.clipPlayerPanel
 import com.mocharealm.bell.ui.screen.player.composables.recordMiniPlayerContent
-import com.mocharealm.bell.ui.screen.player.composables.recordPlayerSurface
 import com.mocharealm.bell.ui.screen.search.SearchIntent
 import com.mocharealm.bell.ui.screen.search.composables.LocalSearchResultMenu
 import com.mocharealm.bell.ui.utils.DownloadedLibrary
@@ -150,6 +153,7 @@ internal fun BellAppContent(
                 Routes.SettingsGeneral,
                 Routes.SettingsNowPlaying,
                 Routes.SettingsSoundCheck,
+                Routes.SettingsSongTransitions,
                 Routes.SettingsAbout,
                 Routes.SettingsLicenses,
                 Routes.SettingsFullLicenses,
@@ -163,7 +167,6 @@ internal fun BellAppContent(
                 Routes.DownloadedFavoriteSongs,
             ) +
                 listOf(
-                    Routes.settingsPreference(Routes.SettingsAudio, "audio.transitions"),
                     Routes.settingsPreference(Routes.SettingsData, "data.cellularQuality"),
                     Routes.settingsPreference(Routes.SettingsData, "data.wifiQuality"),
                     Routes.settingsPreference(Routes.SettingsData, "data.downloadQuality"),
@@ -278,10 +281,13 @@ internal fun BellAppContent(
     val creditsFeatureState by appFeatures.creditsState.collectAsState()
     val searchViewModel = appFeatures.search
     val playerMotion = remember(scope) { PlayerMotion(scope) }
-    val miniLayer = rememberGraphicsLayer()
     val miniContentLayer = rememberGraphicsLayer()
     val playerLayer = rememberGraphicsLayer()
     val windowCorners = playerWindowCorners()
+    val layoutDirection = LocalLayoutDirection.current
+    val windowShape = remember(windowCorners, layoutDirection) {
+        playerPanelShape(1f, windowCorners, layoutDirection)
+    }
     LaunchedEffect(session) { playerMotion.settle(false) }
     val artworkNavigation = remember { ArtworkNavigation() }
     val artworkColors = remember { mutableStateMapOf<String, Color>() }
@@ -497,9 +503,10 @@ internal fun BellAppContent(
                                         val scale = 1f - .1f * playerMotion.progress
                                         scaleX = scale
                                         scaleY = scale
-                                        shape = playerPanelShape(1f, windowCorners)
-                                        clip = playerMotion.visible
+                                        shape = windowShape
+                                        clip = !usePlayerCanvasClip && playerMotion.visible
                                     }
+                                    .clipPlayerPanel(enabled = { playerMotion.visible }) { windowShape }
                                     .onGloballyPositioned {
                                         playerMotion.navigationCoordinates = it
                                     }
@@ -672,14 +679,10 @@ internal fun BellAppContent(
                                                     Modifier.onGloballyPositioned(
                                                             playerMotion::updateMiniBounds
                                                         )
-                                                        .recordPlayerSurface(
-                                                            miniLayer,
-                                                            recordWhenHidden = {
-                                                                playerMotion
-                                                                    .showMiniTransitionContent
-                                                            },
-                                                        ) {
-                                                            playerMotion.progress == 0f
+                                                        .bellUiTrace("MiniPlayer")
+                                                        .drawWithContent {
+                                                            if (playerMotion.showMiniTransitionContent)
+                                                                drawContent()
                                                         }
                                                         .then(
                                                             if (playerFeatureState.current != null)
@@ -694,7 +697,8 @@ internal fun BellAppContent(
                                                     Modifier.recordMiniPlayerContent(
                                                         miniContentLayer
                                                     ) {
-                                                        playerMotion.inProgress
+                                                        playerMotion.inProgress &&
+                                                            playerMotion.showMiniTransitionContent
                                                     },
                                                 tabletMode = tabletMode,
                                                 onPanel = { panel ->

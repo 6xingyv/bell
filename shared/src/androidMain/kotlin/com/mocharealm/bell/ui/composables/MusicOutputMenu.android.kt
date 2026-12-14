@@ -58,6 +58,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.playback.RemotePlaybackController
+import com.mocharealm.bell.domain.playback.RemotePlaybackState
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.audio_output
 import com.mocharealm.bell.resources.collapsed
@@ -65,8 +67,6 @@ import com.mocharealm.bell.resources.expanded
 import com.mocharealm.bell.resources.listen_together
 import com.mocharealm.bell.resources.output_transfer_failed
 import com.mocharealm.bell.resources.this_device
-import com.mocharealm.bell.ui.playback.RemotePlaybackController
-import com.mocharealm.bell.ui.playback.RemotePlaybackState
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
@@ -118,8 +118,9 @@ actual fun MusicOutputMenu(
     var routeVolume by remember { mutableFloatStateOf(0f) }
     var failed by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
-    val deviceName =
-        remember(context, expanded) { com.mocharealm.bell.data.platform.androidDeviceName(context) }
+    val identity =
+        org.koin.core.context.GlobalContext.get().get<com.mocharealm.bell.di.DeviceIdentity>()
+    val deviceName = remember(identity, expanded) { identity.name() }
     val label = stringResource(Res.string.audio_output)
     val groupLabel = stringResource(Res.string.listen_together)
     val anchor = rememberGlasmioMenuAnchorState()

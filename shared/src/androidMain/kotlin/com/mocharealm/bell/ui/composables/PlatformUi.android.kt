@@ -19,7 +19,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.kyant.capsule.ContinuousRoundedRectangle
+import com.kyant.shapes.RoundedRectangle
 import com.mocharealm.bell.ui.utils.musicTypography
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -95,7 +95,7 @@ actual fun BellAppLocale(languageTag: String, content: @Composable () -> Unit) {
     content()
 }
 
-actual fun artworkShape(): androidx.compose.ui.graphics.Shape = ContinuousRoundedRectangle(16.dp)
+actual fun artworkShape(): androidx.compose.ui.graphics.Shape = RoundedRectangle(16.dp)
 
 actual fun isVibrantPlusSupported(): Boolean =
     android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.BAKLAVA

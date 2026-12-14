@@ -31,7 +31,9 @@ internal actual fun Modifier.musicPlus(alpha: () -> Float): Modifier = composed 
     val paint = rememberMusicPlusPaint()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
         drawWithContent {
-            paint.alpha = alpha().coerceIn(0f, 1f)
+            val opacity = alpha().coerceIn(0f, 1f)
+            if (opacity == 0f) return@drawWithContent
+            paint.alpha = opacity
             val contentScope = this
             drawWithMusicPlus(paint) { contentScope.drawContent() }
         }

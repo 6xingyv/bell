@@ -47,6 +47,7 @@ fun androidDeviceVolume(context: Context): DeviceVolume =
 actual fun rememberDeviceVolume(
     interceptVolumeKeys: Boolean,
     onVolumeKey: () -> Unit,
+    observe: Boolean,
 ): DeviceVolume {
     val context = LocalContext.current.applicationContext
     val host = LocalActivity.current as? AndroidVolumeKeyHost
@@ -69,8 +70,8 @@ actual fun rememberDeviceVolume(
         }
     }
 
-    LaunchedEffect(volume, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { volume.observe() }
+    LaunchedEffect(volume, lifecycle, observe) {
+        if (observe) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { volume.observe() }
     }
     return volume
 }

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.ListeningState
+import com.mocharealm.bell.domain.playback.RemotePlaybackController
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.create_listening_group
 import com.mocharealm.bell.resources.default_listening_group_name
@@ -39,7 +40,6 @@ import com.mocharealm.bell.resources.leave_listening_group
 import com.mocharealm.bell.resources.listen_together
 import com.mocharealm.bell.resources.listening_group_name
 import com.mocharealm.bell.resources.no_listening_groups
-import com.mocharealm.bell.ui.playback.RemotePlaybackController
 import com.mocharealm.bell.ui.screen.player.PlayerViewModel
 import org.jetbrains.compose.resources.stringResource
 
