@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
-import com.mocharealm.bell.domain.lyrics.DisplayLyrics
 import com.mocharealm.bell.ui.screen.player.composables.LyricsExcerpt
 import com.mocharealm.bell.ui.screen.player.composables.MusicLyricsTypography
 import com.mocharealm.bell.ui.screen.player.composables.MusicPlayerQueue

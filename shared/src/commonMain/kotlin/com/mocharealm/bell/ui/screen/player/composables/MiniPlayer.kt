@@ -95,6 +95,7 @@ internal fun MusicMiniPlayer(
         24.dp,
         open,
         reportVisualBounds,
+        drawGlass = motion?.miniGlassVisible != false,
     ) {
         Row(
             Modifier.fillMaxSize()

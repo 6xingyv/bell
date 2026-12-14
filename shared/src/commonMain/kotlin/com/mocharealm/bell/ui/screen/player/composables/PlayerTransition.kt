@@ -14,17 +14,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -38,9 +45,11 @@ import com.mocharealm.bell.ui.composables.musicShape
 import com.mocharealm.bell.ui.nav.MusicPlayerGlassLayer
 import com.mocharealm.bell.ui.nav.PlayerMotion
 import com.mocharealm.bell.ui.nav.PlayerWindowCorners
+import com.mocharealm.bell.ui.nav.bellUiTrace
 import com.mocharealm.bell.ui.nav.coverBounds
 import com.mocharealm.bell.ui.nav.panelBounds
 import com.mocharealm.bell.ui.nav.playerPanelShape
+import com.mocharealm.bell.ui.nav.usePlayerCanvasClip
 import kotlin.math.roundToInt
 
 internal fun Modifier.recordPlayerSurface(
@@ -59,6 +68,26 @@ internal fun Modifier.recordMiniPlayerContent(
     capture: () -> Boolean,
 ) = drawWithContent {
     if (capture()) layer.record { this@drawWithContent.drawContent() } else drawContent()
+}
+
+internal fun Modifier.clipPlayerPanel(
+    enabled: () -> Boolean = { true },
+    shape: () -> Shape,
+): Modifier {
+    if (!usePlayerCanvasClip) return this
+    return drawWithCache {
+        when (val outline = if (enabled()) shape().createOutline(size, layoutDirection, this) else null) {
+            null -> onDrawWithContent { drawContent() }
+            is Outline.Rectangle -> onDrawWithContent {
+                val (left, top, right, bottom) = outline.rect
+                clipRect(left, top, right, bottom) { this@onDrawWithContent.drawContent() }
+            }
+            else -> {
+                val path = Path().apply { addOutline(outline) }
+                onDrawWithContent { clipPath(path) { this@onDrawWithContent.drawContent() } }
+            }
+        }
+    }
 }
 
 /** The sheet keeps its content aspect ratio while its terminal dock bounds change. */
@@ -99,16 +128,19 @@ internal fun MusicPlayerSurface(
     corners: PlayerWindowCorners,
 ) {
     if (!motion.inProgress) return
+    val layoutDirection = LocalLayoutDirection.current
     Box(
         Modifier.playerRectangle(motion::panelBounds, { motion.screenBounds })
+            .bellUiTrace("Player.Transition")
             .graphicsLayer {
                 val progress = motion.progress
                 val amount = (progress / .18f).coerceIn(0f, 1f)
                 val shadowFade = amount * amount * (3f - 2f * amount)
                 shadowElevation = 16.dp.toPx() * (1f - progress) * shadowFade
-                shape = playerPanelShape(progress, corners)
-                clip = true
+                shape = playerPanelShape(progress, corners, layoutDirection)
+                clip = !usePlayerCanvasClip
             }
+            .clipPlayerPanel { playerPanelShape(motion.progress, corners, layoutDirection) }
             .drawWithContent {
                 val p = motion.progress
                 // Live glass samples the navigation content at these current bounds.
@@ -138,8 +170,8 @@ private fun PlayerTransitionGlass(motion: PlayerMotion, corners: PlayerWindowCor
     val progress = motion.progress
     // The glass renderer reads the corner radii from the concrete shape type.
     MusicPlayerGlassLayer(
-        Modifier.fillMaxSize(),
-        playerPanelShape(progress, corners),
+        Modifier.fillMaxSize().bellUiTrace("Player.Glass"),
+        playerPanelShape(progress, corners, LocalLayoutDirection.current),
         halfResolution = progress > .45f,
     )
 }

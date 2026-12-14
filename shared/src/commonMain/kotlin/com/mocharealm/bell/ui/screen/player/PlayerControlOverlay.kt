@@ -46,6 +46,9 @@ internal fun PlayerControlOverlay(
     onSeekFinished: () -> Unit,
     seekEnabled: Boolean,
     remoteStatus: String?,
+    singing: Boolean,
+    mixing: Boolean,
+    trackKey: Long?,
     volume: Float?,
     onVolumeChange: (Float) -> Unit,
     dragModifier: Modifier,
@@ -86,6 +89,9 @@ internal fun PlayerControlOverlay(
                 onSeekFinished,
                 seekEnabled,
                 remoteStatus,
+                singing,
+                mixing,
+                trackKey,
             )
             Row(
                 Modifier.offset(y = transportTop - timelineTop)

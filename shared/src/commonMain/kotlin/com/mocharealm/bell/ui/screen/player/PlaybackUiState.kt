@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.player
 
+import com.mocharealm.bell.domain.playback.MixWindow
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.ListeningState
 import com.mocharealm.bell.domain.model.LyricDocument
@@ -12,6 +13,7 @@ data class PlayerAudioUiState(
     val durationMs: Long = 0,
     val buffering: Boolean = false,
     val revision: Long = 0,
+    val mix: MixWindow? = null,
 )
 
 /** Playback-only projection composed from the queue, engine, session and SyncPlay owners. */

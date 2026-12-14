@@ -6,13 +6,14 @@ import com.mocharealm.bell.domain.model.ListeningState
 import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.PlaybackHistoryEntry
 import com.mocharealm.bell.domain.playback.AudioSnapshot
+import com.mocharealm.bell.domain.playback.SingingController
+import com.mocharealm.bell.domain.playback.RemotePlaybackController
+import com.mocharealm.bell.domain.playback.RemotePlayerTarget
+import com.mocharealm.bell.domain.playback.normalizedPlaybackItemId
 import com.mocharealm.bell.domain.repository.RemoteQueueMode
 import com.mocharealm.bell.domain.repository.RemoteTransport
 import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.mvi.FeatureViewModel
-import com.mocharealm.bell.ui.playback.RemotePlaybackController
-import com.mocharealm.bell.ui.playback.RemotePlayerTarget
-import com.mocharealm.bell.ui.playback.normalizedPlaybackItemId
 import kotlinx.coroutines.flow.StateFlow
 
 data class PlayerState(
@@ -79,8 +80,8 @@ internal fun PlayerState.displaying(target: RemotePlayerTarget?): PlayerState {
         queue = queue.map { it.value },
         queueKeys = queue.map { it.index.toLong() },
         queueIndex = if (item == null) -1 else reportedIndex.coerceAtLeast(0),
-        manualQueueCount = 0,
-        queueContext = target.label,
+        manualQueueCount = (queue.lastIndex - reportedIndex.coerceAtLeast(0)).coerceAtLeast(0),
+        queueContext = null,
         history = emptyList(),
         shuffle = false,
         repeat = false,
@@ -187,7 +188,8 @@ internal data class PlayerActions(
     val remove: (Int) -> Unit,
     val enqueue: (Item) -> Unit,
     val playNext: (Item) -> Unit = {},
-    val readSpectrumPower: (FloatArray) -> Boolean = {
+    val singing: SingingController? = null,
+    val readVisualSpectrum: (FloatArray) -> Boolean = {
         it.fill(0f)
         false
     },
@@ -213,7 +215,9 @@ internal constructor(
     fun loadArtwork(item: Item, width: Int, offlineOnly: Boolean): String? =
         actions.loadArtwork(item, width, offlineOnly)
 
-    fun readSpectrumPower(output: FloatArray): Boolean = actions.readSpectrumPower(output)
+    val singing get() = actions.singing
+
+    fun readVisualSpectrum(output: FloatArray): Boolean = actions.readVisualSpectrum(output)
 
     suspend fun loadArtworkPixels(url: String): ByteArray = actions.loadArtworkPixels(url)
 
@@ -323,14 +327,18 @@ internal constructor(
                     actions.seek(intent.ms)
             is PlayerIntent.Next ->
                 if (
-                    remotePlayback?.transport(RemoteTransport.NextTrack, knownTracks = state.value.queue) !=
-                        true
+                    remotePlayback?.transport(
+                        RemoteTransport.NextTrack,
+                        knownTracks = state.value.queue,
+                    ) != true
                 )
                     actions.next(intent.automatic)
             PlayerIntent.Previous ->
                 if (
-                    remotePlayback?.transport(RemoteTransport.PreviousTrack, knownTracks = state.value.queue) !=
-                        true
+                    remotePlayback?.transport(
+                        RemoteTransport.PreviousTrack,
+                        knownTracks = state.value.queue,
+                    ) != true
                 )
                     actions.previous()
             PlayerIntent.Shuffle -> actions.shuffle()

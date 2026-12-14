@@ -63,6 +63,7 @@ fun MusicProgress(
     indeterminate: Boolean = false,
     animateValueChanges: Boolean = false,
     seekEnabled: Boolean = true,
+    mixGlow: androidx.compose.runtime.State<Float>? = null,
 ) {
     val onChange by rememberUpdatedState(change)
     val onFinished by rememberUpdatedState(finished)
@@ -149,10 +150,21 @@ fun MusicProgress(
         drawWithMusicPlus(plusPaint) {
             drawRoundRect(track, Offset(0f, y), Size(size.width, h), CornerRadius(h / 2))
         }
+        val displayedValue = touchValue ?: animatedValue?.value ?: value
+        val glow = mixGlow?.value ?: 0f
+        if (glow > 0f && !indeterminate && displayedValue > 0f) {
+            val width = size.width * displayedValue.coerceIn(0f, 1f)
+            for (i in 1..6) {
+                val r = i * 1.4.dp.toPx()
+                drawRoundRect(
+                    Color.White.copy(alpha = glow * (7 - i) * .018f),
+                    Offset(-r, y - r), Size(width + 2 * r, h + 2 * r), CornerRadius(h / 2 + r),
+                )
+            }
+        }
         val outline =
             Path().apply { addRoundRect(RoundRect(0f, y, size.width, y + h, CornerRadius(h / 2))) }
         clipPath(outline) {
-            val displayedValue = touchValue ?: animatedValue?.value ?: value
             if (indeterminate)
                 drawWithMusicPlus(plusPaint) {
                     drawRect(color, Offset(size.width * sweep.value, y), Size(size.width * .35f, h))
@@ -160,7 +172,7 @@ fun MusicProgress(
             else if (displayedValue > 0)
                 drawWithMusicPlus(plusPaint) {
                     drawRect(
-                        color,
+                        if (glow > 0f) androidx.compose.ui.graphics.lerp(color, Color.White, glow) else color,
                         Offset(0f, y),
                         Size(size.width * displayedValue.coerceIn(0f, 1f), h),
                     )

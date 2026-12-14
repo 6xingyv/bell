@@ -5,18 +5,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.LyricDocument
+import com.mocharealm.bell.domain.playback.PlaybackLyricsController
 import com.mocharealm.bell.domain.playback.PlaybackNavigationController
 import com.mocharealm.bell.domain.playback.PlaybackQueueController
 import com.mocharealm.bell.domain.playback.PlaybackQueueEditor
 import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
 import com.mocharealm.bell.domain.playback.PlaybackSessionController
+import com.mocharealm.bell.domain.playback.RemotePlaybackController
 import com.mocharealm.bell.domain.playback.SyncPlayPlaybackCoordinator
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.domain.repository.BellRepositories
 import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
 import com.mocharealm.bell.ui.mvi.rememberFeatureViewModel
-import com.mocharealm.bell.ui.playback.PlaybackLyricsController
-import com.mocharealm.bell.ui.playback.RemotePlaybackController
 import com.mocharealm.bell.ui.screen.library.FavoriteViewModel
 import com.mocharealm.bell.ui.screen.library.LibraryViewModel
 import com.mocharealm.bell.ui.screen.player.PlaybackUiState
@@ -51,7 +51,9 @@ internal fun rememberPlaybackUiState(
     val audioStatus =
         runtime.playback
             .map {
-                PlayerAudioUiState(it.paused, it.durationMs, it.buffering, it.revision)
+                PlayerAudioUiState(
+                    it.paused, it.durationMs, it.buffering, it.revision, it.mix
+                )
             }
             .distinctUntilChanged()
     combine(playback.state, queue.state, audioStatus, syncPlay.state) {
@@ -65,7 +67,7 @@ internal fun rememberPlaybackUiState(
                 queueIndex = queueState.currentIndex,
                 manualQueueCount = queueState.manualCount,
                 history = sessionState.history,
-                queueContext = sessionState.queueContext,
+                queueContext = queueState.stationSeed?.name,
                 autoPlay = sessionState.autoPlay,
                 autoMix = sessionState.autoMix,
                 audio = audio,
@@ -185,7 +187,8 @@ internal fun rememberBellAppPlaybackFeatures(
             remove = queue::removeQueueItem,
             enqueue = { queue.enqueue(listOf(it)) },
             playNext = { queue.enqueue(listOf(it), next = true) },
-            readSpectrumPower = runtime::readSpectrumPower,
+            singing = runtime.singing,
+            readVisualSpectrum = runtime::readVisualSpectrum,
             loadArtwork = loadArtwork,
             loadArtworkPixels = { repositories.artwork.load(it) },
             listeningAvatar = { userId ->

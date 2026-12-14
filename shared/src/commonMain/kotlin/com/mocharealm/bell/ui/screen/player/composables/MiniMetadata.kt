@@ -115,7 +115,8 @@ internal fun MusicMiniMetadata(
             busy = false
         } else {
             val forward =
-                state.queueIndex == previousIndex + 1 ||
+                (state.repeat && !state.repeatOne && state.queue.lastOrNull()?.id == displayed?.id) ||
+                    state.queueIndex == previousIndex + 1 ||
                     state.queueIndex == 0 && previousIndex == state.queue.lastIndex
             incoming = item
             offset = 0f

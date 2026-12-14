@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.player
 
+import com.mocharealm.bell.ui.screen.player.composables.LocalMixVisual
+import com.mocharealm.bell.ui.screen.player.composables.MixIncomingCover
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,9 +102,7 @@ internal fun PlayerArtworkHeader(
                 IntOffset(0, y)
             } else Modifier
         Box(Modifier.fillMaxSize().then(scrollOffset)) {
-            MusicArtwork(
-                state.artwork,
-                item,
+            val coverModifier =
                 Modifier.offset(x = coverX, y = coverTop)
                     .size(coverSide)
                     .graphicsLayer {
@@ -110,6 +110,11 @@ internal fun PlayerArtworkHeader(
                         scaleX = scale
                         scaleY = scale
                     }
+            val mix = LocalMixVisual.current
+            MusicArtwork(
+                state.artwork,
+                mix?.outgoing ?: item,
+                coverModifier
                     .then(
                         if (panel == PlayerPanel.Cover) dragModifier
                         else Modifier.clickable { selectPanel(PlayerPanel.Cover) }
@@ -119,6 +124,7 @@ internal fun PlayerArtworkHeader(
                 sharedKey = "playing:${item.id}",
                 shadowElevation = 24.dp * (1f - compact),
             )
+            if (mix != null) MixIncomingCover(state, mix, viewModel, coverModifier)
             Row(
                 Modifier.offset(
                         x = titleX,
@@ -157,13 +163,17 @@ internal fun PlayerArtworkHeader(
                                 )
                             }
                         }
-                    MusicPlayerMetadata(
-                        item.name,
-                        item.artist,
-                        Modifier.fillMaxWidth(),
-                        artistMenu(item, dismiss),
-                        expanded = 1f - compact,
-                    )
+                    androidx.compose.animation.Crossfade(
+                        item, animationSpec = androidx.compose.animation.core.tween(240), label = "Metadata"
+                    ) { track ->
+                        MusicPlayerMetadata(
+                            track.name,
+                            track.artist,
+                            Modifier.fillMaxWidth(),
+                            artistMenu(track, dismiss),
+                            expanded = 1f - compact,
+                        )
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 PlayerRoundIcon(

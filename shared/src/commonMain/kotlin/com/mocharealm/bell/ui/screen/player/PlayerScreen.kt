@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.player
 
+import com.mocharealm.bell.ui.screen.player.composables.LocalMixVisual
+import com.mocharealm.bell.ui.screen.player.composables.rememberMixVisual
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -70,10 +72,8 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
-import com.mocharealm.bell.domain.lyrics.display
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.LyricDocument
-import com.mocharealm.bell.domain.model.LyricKind
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.audio_output
 import com.mocharealm.bell.resources.collapse_player
@@ -95,6 +95,7 @@ import com.mocharealm.bell.resources.translation_and_pronunciation
 import com.mocharealm.bell.resources.volume
 import com.mocharealm.bell.ui.composables.DefaultMusicArtworkColor
 import com.mocharealm.bell.ui.composables.LocalMusicDark
+import com.mocharealm.bell.ui.composables.LyricsControlSize
 import com.mocharealm.bell.ui.composables.MusicMenu
 import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.composables.MusicMenuSource
@@ -107,8 +108,7 @@ import com.mocharealm.bell.ui.screen.player.composables.LyricsShareSheet
 import com.mocharealm.bell.ui.screen.player.composables.QueueDragOverlay
 import com.mocharealm.bell.ui.screen.player.composables.QueueDragState
 import com.mocharealm.bell.ui.screen.player.composables.QueueGlassHost
-import com.mocharealm.bell.ui.screen.player.composables.excerptAtPosition
-import com.mocharealm.bell.ui.screen.player.composables.lyricExcerptAt
+import com.mocharealm.bell.ui.screen.player.composables.shareExcerpt
 import com.mocharealm.bell.ui.screen.player.composables.queueCurrentIndex
 import com.mocharealm.bell.ui.screen.player.composables.rememberMusicLyricsTypography
 import com.mocharealm.bell.ui.utils.LocalMusicPlayerPlus
@@ -124,7 +124,7 @@ internal data class PlayerScreenActions(
     val songMenu: (Item, (() -> Unit)?, () -> Unit) -> List<MusicMenuAction>,
     val artistMenu: (Item, () -> Unit) -> List<MusicMenuAction>,
     val addSongsToQueue: () -> Unit,
-    val ambientArtwork: @Composable (Item, Boolean, Boolean, Modifier) -> Unit,
+    val ambientArtwork: @Composable (Item, Boolean, Boolean, Boolean, Modifier) -> Unit,
     val outputMenu: @Composable (Modifier, Boolean) -> Unit,
 )
 
@@ -137,6 +137,8 @@ internal fun PlayerScreen(
     dragModifier: Modifier = Modifier,
 ) {
     val playerState by viewModel.state.collectAsState()
+    val motion = LocalPlayerMotion.current
+    val active = motion?.visible != false
     val item = playerState.current
     if (item == null) {
         val collapseLabel = stringResource(Res.string.collapse_player)
@@ -178,6 +180,9 @@ internal fun PlayerScreen(
         return
     }
     val remote = playerState.remote
+    val singing = viewModel.singing?.takeIf { remote == null }
+    val singState = singing?.state?.collectAsState()
+    val singingEnabled by remember(singState) { derivedStateOf { singState?.value?.enabled == true } }
     val presentation by viewModel.presentation.collectAsState()
     val panel = presentation.panel
     val remoteLyrics by
@@ -188,9 +193,10 @@ internal fun PlayerScreen(
             item.id,
             playerState.artwork.sessionRevision,
             panel == PlayerPanel.Lyrics,
+            active,
         ) {
             value = LyricDocument()
-            if (remote != null && !remote.showSourceTrack && panel == PlayerPanel.Lyrics) {
+            if (active && remote != null && !remote.showSourceTrack && panel == PlayerPanel.Lyrics) {
                 try {
                     value = viewModel.loadRemoteLyrics(item)
                 } catch (error: CancellationException) {
@@ -237,7 +243,6 @@ internal fun PlayerScreen(
     val controlsVisible = presentation.controlsVisible
     var interaction by remember { mutableIntStateOf(0) }
     var touching by remember { mutableStateOf(false) }
-    val motion = LocalPlayerMotion.current
     val chromeAlpha = { (((motion?.progress ?: 1f) - .18f) / .32f).coerceIn(0f, 1f) }
     val queueList =
         rememberLazyListState(
@@ -256,8 +261,8 @@ internal fun PlayerScreen(
         viewModel.accept(PlayerIntent.SelectPanel(next))
         revealControls()
     }
-    LaunchedEffect(Unit) { revealControls() }
-    LaunchedEffect(panel, item.id) {
+    LaunchedEffect(active, panel, item.id) {
+        if (!active) return@LaunchedEffect
         revealControls()
         if (panel == PlayerPanel.Queue) {
             queueList.scrollToItem(
@@ -315,21 +320,31 @@ internal fun PlayerScreen(
             remote?.awaitingTrack == true -> remember { mutableIntStateOf(0) }
             remote != null && !remote.showSourceTrack && remoteState != null ->
                 key(remote.playingEntryId) {
-                    rememberRemotePlaybackPosition(remoteState, remote.id, item.id, item.durationMs)
+                    rememberRemotePlaybackPosition(
+                        remoteState, remote.id, item.id, item.durationMs, active,
+                    )
                 }
-            else -> rememberPlaybackPosition(viewModel.playback)
+            else -> rememberPlaybackPosition(viewModel.playback, active)
         }
     val seekEnabled = remote == null || remote.canSeek && item.durationMs > 0
     val remoteStatus = remote?.let { stringResource(Res.string.playing_on_device, it.label) }
     var seek by remember(item.id, remote?.id, seekEnabled) { mutableStateOf<Float?>(null) }
     val duration =
         (screenState.audio.durationMs.takeIf { it > 0 } ?: item.durationMs).coerceAtLeast(1)
+    val mix = rememberMixVisual(screenState, item, position)
     val lyricsMesh = rememberGraphicsLayer()
     var pressedOnScreen by remember { mutableStateOf<Offset?>(null) }
     var playerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var lyricsShareSource by remember(item.id) { mutableStateOf<Rect?>(null) }
     var lyricsExcerpt by remember(item.id) { mutableStateOf<LyricsExcerpt?>(null) }
     var lyricsShareVisible by remember(item.id) { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        if (!active) {
+            lyricsShareVisible = false
+            lyricsExcerpt = null
+            lyricsShareSource = null
+        }
+    }
     val chromeVisible by
         remember(motion) {
             derivedStateOf { (motion?.progress ?: 1f) > .18f }
@@ -339,11 +354,13 @@ internal fun PlayerScreen(
         else
             rememberDeviceVolume(
                 interceptVolumeKeys =
-                    chromeVisible &&
+                    active &&
+                        chromeVisible &&
                         hidden < .999f &&
                         !lyricsShareVisible &&
                         !listeningSheetVisible,
                 onVolumeKey = ::revealControls,
+                observe = active,
             )
     fun openLyricsShare(excerpt: LyricsExcerpt, source: Rect?) {
         lyricsShareSource = source
@@ -357,14 +374,7 @@ internal fun PlayerScreen(
                 ?.takeIf { it.lines.any { row -> row.first.isNotBlank() } }
                 ?.let { display ->
                     {
-                        val excerpt =
-                            if (display.kind == LyricKind.Unsynced)
-                                lyricExcerptAt(
-                                    display.lines.map { it.first },
-                                    display.lines.indexOfFirst { it.first.isNotBlank() },
-                                )
-                            else display.timed.lines.excerptAtPosition(position.intValue)
-                        excerpt?.let { openLyricsShare(it, null) }
+                        display.shareExcerpt(position.intValue)?.let { openLyricsShare(it, null) }
                     }
                 },
             dismiss,
@@ -373,6 +383,7 @@ internal fun PlayerScreen(
     val showPronunciation = lyricPresentation.showPronunciation
     val languageMenu = lyricPresentation.languageMenu
     CompositionLocalProvider(
+        LocalMixVisual provides mix,
         LocalMusicDark provides true,
         LocalMusicPlayerPlus provides plusEffectEnabled,
     ) {
@@ -490,9 +501,10 @@ internal fun PlayerScreen(
                     content = {
                         Box(Modifier.fillMaxSize()) {
                             actions.ambientArtwork(
-                                item,
+                                mix?.incoming ?: item,
                                 dynamicBackgroundEnabled,
                                 audioReactiveBackground,
+                                panel == PlayerPanel.Lyrics,
                                 Modifier.graphicsLayer { alpha = motion?.progress ?: 1f }
                                     .then(
                                         if (lyricsShareVisible)
@@ -644,42 +656,51 @@ internal fun PlayerScreen(
                                 selectPanel = ::selectPanel,
                                 revealControls = ::revealControls,
                             )
-                            // This is a true overlay on the lyric viewport, with its own hit
-                            // bounds.
-                            // Keeping it outside the controls' offscreen Plus layer prevents
-                            // clipping.
-                            if (
-                                hidden < .999f &&
-                                    panel == PlayerPanel.Lyrics &&
-                                    (lyricPresentation.hasTranslations || hasPronunciation)
-                            )
-                                Box(
-                                    Modifier.offset(
-                                            x =
-                                                if (tabletLandscape)
-                                                    lyricsPaneStart + lyricsPaneWidth - 56.dp
-                                                else 32.dp,
-                                            y =
-                                                if (tabletLandscape) lyricsTop + 8.dp
-                                                else
-                                                    timelineTop - 60.dp +
-                                                        (height - timelineTop + 24.dp) * hidden,
+                            // Keep both lyric controls outside the transport's Plus layer.
+                            if (hidden < .999f && panel == PlayerPanel.Lyrics) {
+                                val tablet = width >= 600.dp
+                                val hasLanguage = lyricPresentation.hasTranslations || hasPronunciation
+                                val right =
+                                    if (tabletLandscape) lyricsPaneStart + lyricsPaneWidth - 17.dp
+                                    else width - 32.dp
+                                val anchor =
+                                    if (tablet) lyricsTop + 9.dp
+                                    else timelineTop - 26.dp + (height - timelineTop + 24.dp) * hidden
+                                if (hasLanguage) {
+                                    Box(
+                                        Modifier.offset(
+                                                x = if (tablet) right - LyricsControlSize else 32.dp,
+                                                y = if (tablet) anchor else anchor - LyricsControlSize,
+                                            )
+                                            .graphicsLayer { alpha = (1f - hidden) * chromeAlpha() }
+                                    ) {
+                                        MusicMenu(
+                                            actions = languageMenu,
+                                            style = MusicMenuStyle.Lyrics,
+                                            anchorIcon = "translation",
+                                            anchorLabel = text_translation_and_pronunciation,
+                                            anchorActive =
+                                                (showTranslation && lyricPresentation.hasTranslations) ||
+                                                    (showPronunciation && hasPronunciation),
+                                            // Glasmio fits the wide translate symbol to 88% of its slot.
+                                            anchorIconSize = 30.dp,
                                         )
-                                        .size(40.dp)
-                                        .graphicsLayer { alpha = (1f - hidden) * chromeAlpha() }
-                                ) {
-                                    MusicMenu(
-                                        languageMenu,
-                                        Modifier.size(40.dp),
-                                        MusicMenuStyle.Player,
-                                        anchorIcon = "translation",
-                                        anchorLabel = text_translation_and_pronunciation,
-                                        anchorActive =
-                                            (showTranslation &&
-                                                lyricPresentation.hasTranslations) ||
-                                                (showPronunciation && hasPronunciation),
+                                    }
+                                }
+                                if (singing != null) {
+                                    SingControl(
+                                        controller = singing,
+                                        itemId = item.id,
+                                        right = right,
+                                        anchor =
+                                            if (tablet && hasLanguage) anchor + LyricsControlSize + 10.dp
+                                            else anchor,
+                                        fromTop = tablet,
+                                        alpha = { (1f - hidden) * chromeAlpha() },
+                                        revealControls = ::revealControls,
                                     )
                                 }
+                            }
                             PlayerControlOverlay(
                                 panel = panel,
                                 tabletLandscape = tabletLandscape,
@@ -709,6 +730,9 @@ internal fun PlayerScreen(
                                 },
                                 seekEnabled = seekEnabled,
                                 remoteStatus = remoteStatus,
+                                singing = singingEnabled,
+                                mixing = screenState.autoMix && screenState.audio.mix != null,
+                                trackKey = screenState.queueKeys.getOrNull(screenState.queueIndex),
                                 volume = remote?.volume ?: deviceVolume?.current,
                                 onVolumeChange = {
                                     if (remote == null) deviceVolume?.set(it)

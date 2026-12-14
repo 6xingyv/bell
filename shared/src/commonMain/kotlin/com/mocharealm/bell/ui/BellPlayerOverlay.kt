@@ -5,13 +5,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.layout.Layout
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.ui.composables.AmbientArtwork
@@ -23,6 +26,7 @@ import com.mocharealm.bell.ui.nav.LocalPlayerArtworkRole
 import com.mocharealm.bell.ui.nav.PlayerArtworkRole
 import com.mocharealm.bell.ui.nav.PlayerMotion
 import com.mocharealm.bell.ui.nav.PlayerWindowCorners
+import com.mocharealm.bell.ui.nav.bellUiTrace
 import com.mocharealm.bell.ui.nav.playerDrag
 import com.mocharealm.bell.ui.screen.library.LibraryMenuActions
 import com.mocharealm.bell.ui.screen.library.LibraryMenuState
@@ -66,11 +70,13 @@ internal fun BellPlayerOverlay(
     listeningSheetVisible: Boolean,
     onShowListeningSheet: () -> Unit,
 ) {
-    if (!motion.visible) return
-    val fullyOpen by
-        remember(motion) {
-            derivedStateOf(structuralEqualityPolicy()) { motion.progress == 1f }
-        }
+    var prepared by remember(motion) { mutableStateOf(false) }
+    LaunchedEffect(motion) {
+        withFrameNanos { }
+        withFrameNanos { }
+        prepared = true
+    }
+    if (!prepared && !motion.visible) return
 
     val screenActions =
         PlayerScreenActions(
@@ -98,7 +104,7 @@ internal fun BellPlayerOverlay(
                 )
             },
             addSongsToQueue = actions.addSongsToQueue,
-            ambientArtwork = { item, dynamicBackground, audioReactive, modifier ->
+            ambientArtwork = { item, dynamicBackground, audioReactive, showLyrics, modifier ->
                 AmbientArtwork(
                     artworkState = state.artwork,
                     item = item,
@@ -108,7 +114,8 @@ internal fun BellPlayerOverlay(
                     player = dynamicBackground,
                     audio = state.audio,
                     audioReactive = audioReactive,
-                    readSpectrumPower = viewModel::readSpectrumPower,
+                    showLyrics = showLyrics,
+                    readVisualSpectrum = viewModel::readVisualSpectrum,
                     modifier = modifier,
                 )
             },
@@ -126,22 +133,32 @@ internal fun BellPlayerOverlay(
         )
 
     CompositionLocalProvider(LocalPlayerArtworkRole provides PlayerArtworkRole.Expanded) {
-        Box(
-            Modifier.fillMaxSize()
-                .recordPlayerSurface(
-                    playerLayer,
-                    recordWhenHidden = { motion.inProgress },
-                    drawOriginal = { fullyOpen },
-                )
-                .graphicsLayer()
-        ) {
-            PlayerScreen(
-                dismiss = { motion.settle(false) },
-                viewModel = viewModel,
-                actions = screenActions,
-                listeningSheetVisible = listeningSheetVisible,
-                dragModifier = Modifier.playerDrag(motion, heightPx, velocityThreshold),
-            )
+        Layout(
+            modifier = Modifier.fillMaxSize(),
+            content = {
+                Box(
+                    Modifier.fillMaxSize()
+                        .bellUiTrace("Player.Content")
+                        .recordPlayerSurface(
+                            playerLayer,
+                            recordWhenHidden = { motion.inProgress },
+                            drawOriginal = { motion.fullyExpanded },
+                        )
+                        .graphicsLayer()
+                ) {
+                    PlayerScreen(
+                        dismiss = { motion.settle(false) },
+                        viewModel = viewModel,
+                        actions = screenActions,
+                        listeningSheetVisible = listeningSheetVisible,
+                        dragModifier = Modifier.playerDrag(motion, heightPx, velocityThreshold),
+                    )
+                }
+            },
+        ) { measurables, constraints ->
+            val player = measurables.single().measure(constraints)
+            // Unplaced content keeps its measurement but cannot draw or receive input.
+            layout(player.width, player.height) { if (motion.visible) player.place(0, 0) }
         }
     }
     MusicPlayerSurface(motion, miniContentLayer, playerLayer, windowCorners)
