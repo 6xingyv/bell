@@ -65,6 +65,9 @@ android {
     }
     buildFeatures { compose = true }
     buildTypes {
+        getByName("debug") {
+            matchingFallbacks += listOf("release")
+        }
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -83,7 +86,7 @@ android {
         jniLibs.srcDir(audioDir.resolve("jniLibs"))
         assets.srcDir(audioDir.resolve("build/generated/audioAssets"))
     }
-    androidResources { noCompress += "lpd" }
+    androidResources { noCompress += listOf("lpd", "tflite") }
     packaging {
         jniLibs.useLegacyPackaging = false
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -144,6 +147,7 @@ tasks.register("writeBellVersionMetadata") {
 
 dependencies {
     implementation(project(":shared"))
+    implementation(project(":core:data"))
     implementation(project(":glasmio-scaffold"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)

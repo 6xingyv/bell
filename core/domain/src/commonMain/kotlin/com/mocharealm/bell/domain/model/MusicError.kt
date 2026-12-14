@@ -26,3 +26,7 @@ fun musicRequire(condition: Boolean, kind: MusicErrorKind) {
 
 fun defaultMusicError(error: Exception): MusicError =
     (error as? MusicException)?.error ?: MusicError(MusicErrorKind.Connection)
+
+fun interface MusicErrorMapper {
+    fun map(error: Exception): MusicError
+}

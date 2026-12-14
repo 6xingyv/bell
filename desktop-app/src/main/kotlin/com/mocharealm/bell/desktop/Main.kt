@@ -5,23 +5,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import com.mocharealm.bell.data.network.mediabrowser.MediaBrowserApi
+import com.mocharealm.bell.data.network.createServerApi
+import com.mocharealm.bell.data.network.networkMusicError
 import com.mocharealm.bell.data.network.repositories
 import com.mocharealm.bell.data.platform.DesktopAudio
 import com.mocharealm.bell.data.platform.DesktopDiagnosticReporter
 import com.mocharealm.bell.data.platform.DesktopSessionStore
 import com.mocharealm.bell.data.platform.desktopClient
 import com.mocharealm.bell.data.playback.StreamingAudioCache
+import com.mocharealm.bell.data.storage.FileClientPreferencesStorage
 import com.mocharealm.bell.data.storage.FileMediaLibrary
+import com.mocharealm.bell.data.storage.FilePlaylistArtworkStorage
+import com.mocharealm.bell.data.storage.PersistentActiveSessionRepository
+import com.mocharealm.bell.data.storage.PersistentClientPreferencesRepository
 import com.mocharealm.bell.di.startBell
+import com.mocharealm.bell.domain.model.MusicErrorMapper
+import com.mocharealm.bell.domain.playback.MediaLibraryLifecycle
+import com.mocharealm.bell.domain.playback.PlaybackApplicationLifecycle
+import com.mocharealm.bell.domain.usecase.AccountSessionCoordinator
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.app_name
 import com.mocharealm.bell.ui.BellApp
-import com.mocharealm.bell.ui.playback.MediaLibraryLifecycle
-import com.mocharealm.bell.ui.playback.PlaybackApplicationLifecycle
 import com.mocharealm.bell.ui.screen.downloaded.DownloadViewModel
 import com.mocharealm.bell.ui.screen.library.LibraryViewModel
-import com.mocharealm.bell.ui.session.AccountSessionCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import org.jetbrains.compose.resources.stringResource
@@ -47,7 +53,13 @@ fun main() {
             client,
             diagnostics = diagnostics,
         )
-    val api = MediaBrowserApi(client)
+    val sessionStore = DesktopSessionStore()
+    val api =
+        createServerApi(
+            client,
+            preferencesStorage = FileClientPreferencesStorage(root.resolve("server-library.json")),
+            playlistArtwork = FilePlaylistArtworkStorage(root.resolve("playlist-covers")),
+        )
     val media =
         FileMediaLibrary(
             java.io.File(root, "media"),
@@ -56,15 +68,16 @@ fun main() {
             offlineMediaSource = api,
         )
     val audio = DesktopAudio(client, cache).also { engineDiagnostics = it::diagnosticSummary }
-    val sessionStore = DesktopSessionStore()
     val koin =
         startBell(
             api.repositories(),
-            sessionStore,
-            sessionStore,
+            PersistentActiveSessionRepository(sessionStore),
+            PersistentClientPreferencesRepository(sessionStore),
+            sessionStore.deviceId,
             audio,
             media,
             diagnostics,
+            errorMapper = MusicErrorMapper(::networkMusicError),
         )
     application {
         Window(

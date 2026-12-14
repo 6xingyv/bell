@@ -94,7 +94,7 @@ object NoLocalMediaLibrary : LocalMediaLibrary {
 
     override suspend fun source(streams: StreamRepository, session: Session, item: Item) =
         PlaybackSource(
-            streams.resolveStream(session, item.id, AudioQuality.Original),
+            streams.stream(session, item.id, AudioQuality.Original),
             session.server + "/" + session.user.id + "/" + item.id,
         )
 }

@@ -22,8 +22,7 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":core:model"))
-            implementation(project(":core:playback"))
+            api(project(":core:domain"))
             api(libs.ktor.client.core)
             implementation(libs.ktor.client.content.negotiation)
             implementation(libs.ktor.client.websockets)
@@ -41,10 +40,12 @@ kotlin {
             kotlin.exclude("**/MusicAnalysis.kt")
             dependencies {
                 implementation(libs.ktor.client.okhttp)
+                implementation(libs.litert)
             }
         }
         jvmMain {
             kotlin.srcDir("src/jvmSharedMain/kotlin")
+            resources.srcDir(rootProject.file("android-app/src/main/assets"))
             dependencies {
                 implementation(libs.ktor.client.cio)
                 implementation(libs.icu4j)

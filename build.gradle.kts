@@ -99,7 +99,7 @@ val bellSourceFiles =
         fileTree("android-app/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
         fileTree("shared/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
         fileTree("desktop-app/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
-        fileTree("core/model/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
+        fileTree("core/domain/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
         fileTree("core/data/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
         fileTree("core/playback/src") { include("**/*.kt", "**/*.java", "**/*.xml") },
         file("build.gradle.kts"),
@@ -107,7 +107,7 @@ val bellSourceFiles =
         file("android-app/build.gradle.kts"),
         file("shared/build.gradle.kts"),
         file("desktop-app/build.gradle.kts"),
-        file("core/model/build.gradle.kts"),
+        file("core/domain/build.gradle.kts"),
         file("core/data/build.gradle.kts"),
         file("core/playback/build.gradle.kts"),
     )

@@ -11,6 +11,7 @@ kotlin { jvmToolchain(21) }
 
 dependencies {
     implementation(project(":shared"))
+    implementation(project(":core:data"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.components.resources)

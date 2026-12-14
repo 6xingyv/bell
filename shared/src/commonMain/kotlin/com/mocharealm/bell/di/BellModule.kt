@@ -1,38 +1,46 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.di
 
-import com.mocharealm.bell.data.network.networkMusicError
-import com.mocharealm.bell.data.storage.PersistentActiveSessionRepository
-import com.mocharealm.bell.data.storage.PersistentClientPreferencesRepository
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.MusicError
 import com.mocharealm.bell.domain.model.MusicErrorKind
-import com.mocharealm.bell.domain.model.SessionStore
+import com.mocharealm.bell.domain.model.MusicErrorMapper
+import com.mocharealm.bell.domain.model.defaultMusicError
 import com.mocharealm.bell.domain.playback.AudioPlayer
+import com.mocharealm.bell.domain.playback.LAST_SONG_TRANSITION_STYLE
 import com.mocharealm.bell.domain.playback.ListeningCommand
 import com.mocharealm.bell.domain.playback.ListeningCommandState
+import com.mocharealm.bell.domain.playback.MediaLibraryLifecycle
 import com.mocharealm.bell.domain.playback.NoopPlaybackCheckpointStore
+import com.mocharealm.bell.domain.playback.PinnedMedia
+import com.mocharealm.bell.domain.playback.PlaybackApplicationLifecycle
 import com.mocharealm.bell.domain.playback.PlaybackCheckpointCoordinator
 import com.mocharealm.bell.domain.playback.PlaybackCheckpointState
 import com.mocharealm.bell.domain.playback.PlaybackCheckpointStore
+import com.mocharealm.bell.domain.playback.PlaybackLyricsController
 import com.mocharealm.bell.domain.playback.PlaybackNavigationController
 import com.mocharealm.bell.domain.playback.PlaybackNavigationOptions
 import com.mocharealm.bell.domain.playback.PlaybackPlanningOptions
 import com.mocharealm.bell.domain.playback.PlaybackQueueCommandPort
 import com.mocharealm.bell.domain.playback.PlaybackQueueController
+import com.mocharealm.bell.domain.playback.PlaybackRecoveryCoordinator
+import com.mocharealm.bell.domain.playback.PlaybackReportController
 import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
 import com.mocharealm.bell.domain.playback.PlaybackServiceController
 import com.mocharealm.bell.domain.playback.PlaybackSessionController
 import com.mocharealm.bell.domain.playback.PlaybackSessionState
 import com.mocharealm.bell.domain.playback.PlaybackSessionStateHolder
+import com.mocharealm.bell.domain.playback.RemotePlaybackController
+import com.mocharealm.bell.domain.playback.SONG_TRANSITION
+import com.mocharealm.bell.domain.playback.SongTransition
 import com.mocharealm.bell.domain.playback.SyncPlayPlaybackCoordinator
+import com.mocharealm.bell.domain.playback.songTransition
 import com.mocharealm.bell.domain.repository.AccountRepository
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.domain.repository.ArtworkRepository
 import com.mocharealm.bell.domain.repository.BellRepositories
 import com.mocharealm.bell.domain.repository.CatalogRepository
 import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
-import com.mocharealm.bell.domain.repository.ClientPreferencesStorage
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.domain.repository.LibraryPreferencesRepository
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
@@ -43,32 +51,30 @@ import com.mocharealm.bell.domain.repository.PlaybackRepository
 import com.mocharealm.bell.domain.repository.PlaylistRepository
 import com.mocharealm.bell.domain.repository.SearchRepository
 import com.mocharealm.bell.domain.repository.StreamRepository
+import com.mocharealm.bell.domain.repository.TrackAnalysisRepository
+import com.mocharealm.bell.domain.playback.AutoMixHints
 import com.mocharealm.bell.domain.repository.SyncPlayRepository
 import com.mocharealm.bell.domain.repository.UserDataRepository
+import com.mocharealm.bell.domain.usecase.AccountSessionCoordinator
 import com.mocharealm.bell.domain.usecase.LoadArtwork
 import com.mocharealm.bell.domain.usecase.LoadMusicLibrary
 import com.mocharealm.bell.domain.usecase.ManageServerConnections
 import com.mocharealm.bell.domain.usecase.ResolveListeningItems
 import com.mocharealm.bell.ui.composables.DeviceVolume
-import com.mocharealm.bell.ui.playback.MediaLibraryLifecycle
-import com.mocharealm.bell.ui.playback.PlaybackApplicationLifecycle
-import com.mocharealm.bell.ui.playback.PlaybackLyricsController
-import com.mocharealm.bell.ui.playback.PlaybackRecoveryCoordinator
-import com.mocharealm.bell.ui.playback.PlaybackReportController
-import com.mocharealm.bell.ui.playback.RemotePlaybackController
 import com.mocharealm.bell.ui.screen.downloaded.DownloadViewModel
 import com.mocharealm.bell.ui.screen.library.LibraryDialogStateHolder
 import com.mocharealm.bell.ui.screen.library.LibraryViewModel
-import com.mocharealm.bell.ui.session.AccountSessionCoordinator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import org.koin.core.context.startKoin
@@ -76,40 +82,49 @@ import org.koin.dsl.module
 
 fun startBell(
     repositories: BellRepositories,
-    store: SessionStore,
-    clientPreferencesStorage: ClientPreferencesStorage,
+    sessions: ActiveSessionRepository,
+    clientPreferences: ClientPreferencesRepository,
+    deviceId: String,
     player: AudioPlayer,
     media: LocalMediaLibrary = NoLocalMediaLibrary,
     diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     networkChanges: Flow<Unit> = emptyFlow(),
     deviceVolume: DeviceVolume? = null,
+    errorMapper: MusicErrorMapper = MusicErrorMapper(::defaultMusicError),
+    deviceName: () -> String = { "Bell" },
 ) = startKoin {
     modules(
         bellModule(
             repositories,
-            store,
-            clientPreferencesStorage,
+            sessions,
+            clientPreferences,
+            deviceId,
             player,
             media,
             diagnostics,
             scope,
             networkChanges,
             deviceVolume,
+            errorMapper,
+            deviceName,
         )
     )
 }
 
 fun bellModule(
     repositories: BellRepositories,
-    store: SessionStore,
-    clientPreferencesStorage: ClientPreferencesStorage,
+    sessions: ActiveSessionRepository,
+    clientPreferences: ClientPreferencesRepository,
+    deviceId: String,
     player: AudioPlayer,
     media: LocalMediaLibrary = NoLocalMediaLibrary,
     diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     networkChanges: Flow<Unit> = emptyFlow(),
     deviceVolume: DeviceVolume? = null,
+    errorMapper: MusicErrorMapper = MusicErrorMapper(::defaultMusicError),
+    deviceName: () -> String = { "Bell" },
 ) = module {
     single<BellRepositories> { repositories }
     single<AccountRepository> { repositories.account }
@@ -121,15 +136,20 @@ fun bellModule(
     single<UserDataRepository> { repositories.userData }
     single<PlaybackRepository> { repositories.playback }
     single<StreamRepository> { repositories.streams }
+    single<TrackAnalysisRepository> {
+        media as? TrackAnalysisRepository
+            ?: repositories.streams as? TrackAnalysisRepository
+            ?: TrackAnalysisRepository { _, _ -> null }
+    }
     single<ArtworkRepository> { repositories.artwork }
     single<SyncPlayRepository> { repositories.syncPlay }
     single<PlaybackCheckpointStore> {
         media as? PlaybackCheckpointStore ?: NoopPlaybackCheckpointStore
     }
-    single<SessionStore> { store }
-    single<ClientPreferencesStorage> { clientPreferencesStorage }
-    single<ActiveSessionRepository> { PersistentActiveSessionRepository(get()) }
-    single<ClientPreferencesRepository> { PersistentClientPreferencesRepository(get()) }
+    single { DeviceIdentity(deviceId, deviceName) }
+    single<ActiveSessionRepository> { sessions }
+    single<ClientPreferencesRepository> { clientPreferences }
+    single<MusicErrorMapper> { errorMapper }
     single<AudioPlayer> { player }
     single<LocalMediaLibrary> { media }
     single<DiagnosticReporter> { diagnostics }
@@ -137,10 +157,7 @@ fun bellModule(
     single {
         PlaybackSessionStateHolder(
             PlaybackSessionState(
-                autoMix =
-                    get<ClientPreferencesRepository>().values.value["audio.transitions"]?.let {
-                        it != "off"
-                    } ?: false
+                autoMix = clientPreferences.values.value.songTransition() == SongTransition.AutoMix,
             )
         )
     }
@@ -178,7 +195,7 @@ fun bellModule(
 
             override fun persistPlayback() = checkpoints.value.persistNow()
 
-            override fun stopEngine() = runtime.value.stopEngine()
+            override fun stopPlayback() = session.value.stopLocalPlayback()
         }
     }
     single<PlaybackRuntimeController> {
@@ -190,6 +207,7 @@ fun bellModule(
         val artwork = LoadArtwork(get(), get(), get())
         PlaybackRuntimeController(
             scope = scope,
+            analysis = get<TrackAnalysisRepository>(),
             engine = get(),
             queue = get<PlaybackQueueController>().state,
             session = get<ActiveSessionRepository>().current,
@@ -234,6 +252,7 @@ fun bellModule(
                     queueKeys = queued.keys,
                     history = playback.history,
                     manualQueueCount = queued.manualCount,
+                    stationSeed = queued.stationSeed,
                     context = playback.queueContext,
                     autoPlay = playback.autoPlay,
                     autoMix = playback.autoMix,
@@ -249,7 +268,12 @@ fun bellModule(
             playbackRepository = get(),
             queue = get(),
             runtime = get(),
-            library = get(),
+            onTrackStarted = { item ->
+                val library = get<LibraryViewModel>()
+                library.state.value.albums
+                    .firstOrNull { it.id == item.albumId }
+                    ?.let(library::recordRecentlyPlayed)
+            },
             deviceVolume = deviceVolume,
             handoffId = { get<RemotePlaybackController>().localHandoffId },
             listening = { get<SyncPlayPlaybackCoordinator>().state.value },
@@ -306,6 +330,7 @@ fun bellModule(
         val catalog = get<CatalogRepository>()
         val media = get<LocalMediaLibrary>()
         val streams = get<StreamRepository>()
+        val trackAnalysis = get<TrackAnalysisRepository>()
         PlaybackSessionController(
             scope = get(),
             queue = queue,
@@ -324,7 +349,7 @@ fun bellModule(
                 lyrics.value.fetch(session, item, revision)
             },
             onStarted = { _, _ -> },
-            onFailed = { error, _ -> library.setError(networkMusicError(error)) },
+            onFailed = { error, _ -> library.setError(errorMapper.map(error)) },
             onAudioChanged = { runtime.value.publish(it) },
             onNativeTransition = {},
             onRecoveryFailed = { stopped ->
@@ -342,7 +367,7 @@ fun bellModule(
                     emptyList()
                 }
             },
-            onQueueExtended = {},
+            onQueueExtended = { checkpoints.value.persistNow() },
             onAccountChanged = {
                 queue.clearShuffleOrder()
                 library.clearError()
@@ -351,25 +376,64 @@ fun bellModule(
                 val current = state.value
                 PlaybackPlanningOptions(
                     autoPlay = current.autoPlay,
-                    autoMix = current.autoMix,
+                    autoMix =
+                        current.autoMix ||
+                            clientPreferences.values.value.songTransition() == SongTransition.Crossfade,
                     repeat = current.repeat,
                     repeatOne = current.repeatOne,
                     shuffle = current.shuffle,
                     syncPlayActive = syncPlay.value.state.value.active,
+                    mixSingleRepeat = current.autoMix,
                 )
             },
             isBuffering = { state.value.buffering },
             prefetch = { session, item -> media.prefetch(session, item) },
             prepareTransition = { session, item, key ->
+                val playing = queue.state.value.let { it.items.getOrNull(it.currentIndex) }
+                val singleRepeat = state.value.repeatOne && playing?.id == item.id
+                val hints =
+                    if (!state.value.autoMix) null
+                    else try {
+                        withTimeoutOrNull(2500) {
+                            withContext(Dispatchers.Default) {
+                                if (singleRepeat) {
+                                    return@withContext AutoMixHints.forSingleRepeat(
+                                        trackAnalysis.trackAnalysis(session, item.id),
+                                        item.durationMs,
+                                    )
+                                }
+                                val outgoing =
+                                    async { playing?.let { trackAnalysis.trackAnalysis(session, it.id) } }
+                                val incoming = async { trackAnalysis.trackAnalysis(session, item.id) }
+                                AutoMixHints.select(
+                                    outgoing.await(),
+                                    incoming.await(),
+                                    playing?.durationMs ?: 0,
+                                    item.durationMs,
+                                )
+                            }
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        null
+                    }
                 runtime.value.prepareTransition(
                     media.source(streams, session, item),
                     key,
                     item.durationMs,
+                    hints ?: if (singleRepeat && state.value.autoMix)
+                        AutoMixHints.forSingleRepeat(null, item.durationMs)
+                    else null,
                 )
             },
             onEngineSample = {},
             routeRemotePlay = { items, index, position ->
                 get<RemotePlaybackController>().play(items, index, position)
+            },
+            persistTransitionStyle = {
+                clientPreferences.set(LAST_SONG_TRANSITION_STYLE, SongTransition.AutoMix.preference)
+                clientPreferences.set(SONG_TRANSITION, it.preference)
             },
             automaticNext = { navigation.value.next(automatic = true) },
             report = { reports.value.report(it) },
@@ -382,8 +446,16 @@ fun bellModule(
             sessions = get(),
             checkpoints = get(),
             playback = get(),
-            library = get(),
-            downloads = get(),
+            publishRecovery = { session, recovery ->
+                get<LibraryViewModel>().applyRecovery(session, recovery.library)
+                get<DownloadViewModel>()
+                    .applyRecovery(
+                        session,
+                        recovery.offlineLibrary,
+                        recovery.downloaded,
+                        recovery.downloadedCollections,
+                    )
+            },
             clientPreferences = get<ClientPreferencesRepository>().values,
             fetchLyrics = get<PlaybackLyricsController>()::fetch,
             diagnostics = get(),
@@ -445,12 +517,13 @@ fun bellModule(
                 queue = get(),
                 syncPlay = get(),
                 checkpoints = get(),
-                library = get(),
                 reportError = get<LibraryViewModel>()::reportError,
             )
             .start()
     }
     single {
+        val downloads = get<DownloadViewModel>()
+        val library = get<LibraryViewModel>()
         MediaLibraryLifecycle(
                 scope = get(),
                 sessions = get(),
@@ -458,8 +531,15 @@ fun bellModule(
                 queue = get(),
                 playback = get(),
                 runtime = get(),
-                downloads = get(),
-                library = get(),
+                pins = library.preferencesState.map { PinnedMedia(it.pinSession, it.pins) },
+                currentPins = {
+                    library.preferencesState.value.let { PinnedMedia(it.pinSession, it.pins) }
+                },
+                activeDownloads = { downloads.state.value.downloading },
+                pinnedTracks = { item -> library.tracksForPin(item) },
+                download = downloads::download,
+                publishDownloads = downloads::publish,
+                reportError = library::reportError,
                 preferences = get(),
             )
             .start()
@@ -501,12 +581,6 @@ fun bellModule(
                     positionMs = positionMs,
                     changed = changed,
                     resolveItems = resolveItems::invoke,
-                    awaitReady = {
-                        session.value.state.first { !it.buffering }
-                        library.state.value.error?.let {
-                            throw IllegalStateException("SyncPlay audio failed to load")
-                        }
-                    },
                     onApplied = { active ->
                         if (active) {
                             session.value.setAutoPlay(false)
@@ -526,7 +600,7 @@ fun bellModule(
             moveEntriesLocally = { from, to ->
                 coordinator.value.moveEntriesLocally(from, to)
             },
-            onError = { library.setError(networkMusicError(it)) },
+            onError = { library.setError(errorMapper.map(it)) },
             onLibraryChanged = library::onLibraryChanged,
             onRemotePlayback = { session, command ->
                 get<RemotePlaybackController>().receive(session, command)
@@ -538,7 +612,7 @@ fun bellModule(
         RemotePlaybackController(
             scope = get(),
             sessions = get(),
-            repository = repositories.remotePlayback,
+            repository = get(),
             catalog = repositories.catalog,
             playback = get(),
             runtime = get(),
@@ -546,7 +620,7 @@ fun bellModule(
             navigation = get(),
             listening = get<SyncPlayPlaybackCoordinator>().state,
             leaveListening = { get<SyncPlayPlaybackCoordinator>().leave(preservePlayback = true) },
-            serverTime = repositories.syncPlay::serverTime,
+            serverTime = get<SyncPlayRepository>()::serverTime,
             deviceVolume = deviceVolume,
             reportVolume = { get<PlaybackReportController>().report("/Progress") },
         )
@@ -560,14 +634,14 @@ fun bellModule(
             get(),
             get<ActiveSessionRepository>().current,
             get(),
-            ::networkMusicError,
+            errorMapper::map,
         )
     }
     single {
         DownloadViewModel(
             get<ActiveSessionRepository>().current,
             get(),
-            ::networkMusicError,
+            errorMapper::map,
         ) { error ->
             get<LibraryViewModel>().setError(error)
         }
@@ -575,3 +649,5 @@ fun bellModule(
     single { LibraryDialogStateHolder() }
     single<PlaybackServiceController> { get<PlaybackRuntimeController>() }
 }
+
+internal data class DeviceIdentity(val id: String, val name: () -> String)

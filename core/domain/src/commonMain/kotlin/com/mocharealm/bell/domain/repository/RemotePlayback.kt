@@ -2,7 +2,6 @@
 package com.mocharealm.bell.domain.repository
 
 import com.mocharealm.bell.domain.model.Item
-import com.mocharealm.bell.domain.model.Session
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -70,11 +69,11 @@ sealed interface RemotePlaybackCommand {
         val options: RemoteHandoffOptions? = null,
     ) : RemotePlaybackCommand
 
-    data class SetVolume(val percent: Int) : RemotePlaybackCommand
+    @Serializable data class SetVolume(val percent: Int) : RemotePlaybackCommand
 
-    data object SelectOutput : RemotePlaybackCommand
+    @Serializable data object SelectOutput : RemotePlaybackCommand
 
-    data class JumpToQueueEntry(val entryId: String) : RemotePlaybackCommand
+    @Serializable data class JumpToQueueEntry(val entryId: String) : RemotePlaybackCommand
 
     data class Play(
         val ids: List<String>,
@@ -85,32 +84,4 @@ sealed interface RemotePlaybackCommand {
 
     data class Transport(val action: RemoteTransport, val positionMs: Long? = null) :
         RemotePlaybackCommand
-}
-
-interface RemotePlaybackRepository {
-    suspend fun playbackDevices(session: Session): List<RemotePlaybackDevice>
-
-    suspend fun playOnDevice(
-        session: Session,
-        deviceId: String,
-        command: RemotePlaybackCommand.Play,
-    )
-
-    suspend fun controlDevice(
-        session: Session,
-        deviceId: String,
-        command: RemotePlaybackCommand.Transport,
-    )
-
-    suspend fun handoff(
-        session: Session,
-        deviceId: String,
-        command: RemotePlaybackCommand.Handoff,
-    )
-
-    suspend fun setVolume(session: Session, deviceId: String, percent: Int)
-
-    suspend fun jumpToQueueEntry(session: Session, deviceId: String, entryId: String)
-
-    suspend fun selectOutput(session: Session, deviceId: String)
 }

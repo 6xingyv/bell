@@ -9,16 +9,19 @@ kotlin {
     jvmToolchain(21)
 
     android {
-        namespace = "com.mocharealm.bell.core.model"
+        namespace = "com.mocharealm.bell.core.domain"
         compileSdk = 37
         minSdk = 33
     }
     jvm()
 
     sourceSets {
+        jvmTest.dependencies {
+            implementation(kotlin("test"))
+        }
         commonMain.dependencies {
             api(libs.coroutines.core)
-            api(libs.serialization.json)
+            implementation(libs.serialization.core)
         }
     }
 }

@@ -13,15 +13,20 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.network.ktor3.KtorNetworkFetcherFactory
-import com.mocharealm.bell.data.network.mediabrowser.MediaBrowserApi
+import com.mocharealm.bell.data.network.createServerApi
+import com.mocharealm.bell.data.network.networkMusicError
 import com.mocharealm.bell.data.network.repositories
 import com.mocharealm.bell.data.platform.AndroidAudio
 import com.mocharealm.bell.data.platform.AndroidDiagnosticReporter
 import com.mocharealm.bell.data.platform.AndroidSessionStore
 import com.mocharealm.bell.data.platform.androidClient
+import com.mocharealm.bell.data.storage.FilePlaylistArtworkStorage
 import com.mocharealm.bell.data.storage.MetadataRefreshJob
+import com.mocharealm.bell.data.storage.PersistentActiveSessionRepository
+import com.mocharealm.bell.data.storage.PersistentClientPreferencesRepository
 import com.mocharealm.bell.data.storage.androidMediaLibrary
 import com.mocharealm.bell.di.startBell
+import com.mocharealm.bell.domain.model.MusicErrorMapper
 import com.mocharealm.bell.ui.service.PlaybackService
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.channels.awaitClose
@@ -36,18 +41,22 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
         client = androidClient()
         val diagnostics = AndroidDiagnosticReporter(this)
         diagnostics.initialize()
+        val sessionStore = AndroidSessionStore(this)
+        val name = { com.mocharealm.bell.data.platform.androidDeviceName(this) }
         val api =
-            MediaBrowserApi(
+            createServerApi(
                 client,
-                deviceName = { com.mocharealm.bell.data.platform.androidDeviceName(this) },
+                deviceName = name,
                 supportsVolumeControl = true,
+                preferencesStorage = sessionStore,
+                playlistArtwork = FilePlaylistArtworkStorage(filesDir.resolve("playlist-covers")),
             )
         val media = androidMediaLibrary(this, client, api, diagnostics)
-        val sessionStore = AndroidSessionStore(this)
         startBell(
             api.repositories(),
-            sessionStore,
-            sessionStore,
+            PersistentActiveSessionRepository(sessionStore),
+            PersistentClientPreferencesRepository(sessionStore),
+            sessionStore.deviceId,
             AndroidAudio(
                 this,
                 client,
@@ -58,6 +67,8 @@ class BellApplication : Application(), SingletonImageLoader.Factory {
             },
             media,
             diagnostics,
+            errorMapper = MusicErrorMapper(::networkMusicError),
+            deviceName = name,
             networkChanges = networkChanges(),
             deviceVolume = com.mocharealm.bell.ui.composables.androidDeviceVolume(this),
         )

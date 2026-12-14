@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.domain.repository
 
+import com.mocharealm.bell.domain.playback.AutoMixHints
+
 enum class DiagnosticCode(val id: String) {
     ApplicationStarted("application_started"),
     PreviousRunAbnormal("previous_run_abnormal"),
@@ -41,6 +43,8 @@ enum class DiagnosticCode(val id: String) {
 }
 
 interface DiagnosticReporter {
+    fun recordPresentedMix(plan: AutoMixHints) = Unit
+
     fun record(code: DiagnosticCode, exceptionType: String? = null)
 
     fun createArchive(): ByteArray

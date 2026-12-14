@@ -27,18 +27,23 @@ thirdParty {
         register("patched-compose-ui") {
             val source = rootProject.file("vendor/androidx")
             name = "AndroidX Compose UI (Bell patch)"
-            version = source.resolve("libraryversions.toml").useLines { lines ->
-                lines.first { it.startsWith("COMPOSE = ") }.substringAfter('"').substringBefore('"')
-            }
+            version =
+                source.resolve("libraryversions.toml").useLines { lines ->
+                    lines
+                        .first { it.startsWith("COMPOSE = ") }
+                        .substringAfter('"')
+                        .substringBefore('"')
+                }
             repository = "https://github.com/6xingyv/androidx"
             license("Apache-2.0")
             licenseFile = source.resolve("LICENSE.txt")
         }
         register("glasmio") {
             name = "Glasmio"
-            version = rootProject.file("vendor/Glasmio/gradle.properties").useLines { lines ->
-                lines.first { it.startsWith("VERSION_NAME=") }.substringAfter('=')
-            }
+            version =
+                rootProject.file("vendor/Glasmio/gradle.properties").useLines { lines ->
+                    lines.first { it.startsWith("VERSION_NAME=") }.substringAfter('=')
+                }
             repository = "https://github.com/NEORUAA/Glasmio"
             license("Apache-2.0")
             licenseFile = rootProject.file("vendor/Glasmio/LICENSE")
@@ -46,11 +51,14 @@ thirdParty {
         }
         register("miniaudio") {
             name = "miniaudio"
-            version = rootProject.file("vendor/foundation-audio/zig/vendor/miniaudio.h").useLines { lines ->
-                lines.filter { it.startsWith("#define MA_VERSION_") }
-                    .take(3)
-                    .joinToString(".") { it.trim().substringAfterLast(' ').trim() }
-            }
+            version =
+                rootProject.file("vendor/foundation-audio/zig/vendor/miniaudio.h").useLines { lines
+                    ->
+                    lines
+                        .filter { it.startsWith("#define MA_VERSION_") }
+                        .take(3)
+                        .joinToString(".") { it.trim().substringAfterLast(' ').trim() }
+                }
             repository = "https://github.com/mackron/miniaudio"
             license("MIT-0 OR Unlicense")
             licenseFile = rootProject.file("vendor/foundation-audio/zig/vendor/MINIAUDIO-LICENSE")
@@ -67,12 +75,14 @@ thirdParty {
     }
 }
 
-val generateThirdPartyLicenses = tasks.named<com.mocharealm.licenser.GenerateTask>("generateThirdPartyLicenses")
-val prepareLicenseResources = tasks.register<Sync>("prepareLicenseResources") {
-    from(layout.projectDirectory.dir("src/commonMain/composeResources"))
-    from(generateThirdPartyLicenses.flatMap { it.noticesDirectory }) { into("files") }
-    into(layout.buildDirectory.dir("generated/thirdParty/composeResources"))
-}
+val generateThirdPartyLicenses =
+    tasks.named<com.mocharealm.licenser.GenerateTask>("generateThirdPartyLicenses")
+val prepareLicenseResources =
+    tasks.register<Sync>("prepareLicenseResources") {
+        from(layout.projectDirectory.dir("src/commonMain/composeResources"))
+        from(generateThirdPartyLicenses.flatMap { it.noticesDirectory }) { into("files") }
+        into(layout.buildDirectory.dir("generated/thirdParty/composeResources"))
+    }
 
 tasks.withType<Test>().configureEach {
     val nativeDir =
@@ -101,8 +111,7 @@ kotlin {
     jvm()
     sourceSets {
         commonMain.dependencies {
-            api(project(":core:model"))
-            api(project(":core:data"))
+            api(project(":core:domain"))
             api(project(":core:playback"))
             implementation(compose.runtime)
             implementation(compose.foundation)
@@ -125,6 +134,7 @@ kotlin {
             kotlin.srcDir("src/jvmSharedMain/kotlin")
             dependencies {
                 implementation(libs.ktor.client.okhttp)
+                implementation(libs.shapes)
                 implementation(project(":glasmio-scaffold"))
                 implementation(libs.androidx.activity.compose)
             }
@@ -138,7 +148,12 @@ kotlin {
             implementation(libs.jna)
             implementation(libs.jna.platform)
         }
+        jvmTest.dependencies {
+            runtimeOnly(compose.desktop.currentOs)
+            runtimeOnly(libs.coroutines.swing)
+        }
         commonTest.dependencies {
+            implementation(project(":core:data"))
             implementation(kotlin("test"))
             implementation(libs.ktor.client.mock)
             implementation(libs.coroutines.test)
@@ -164,6 +179,10 @@ kotlin.sourceSets.getByName("commonMain").kotlin.srcDir(generatedTranslationCont
 
 val generateTranslationContributors =
     tasks.register("generateTranslationContributors") {
+        val resourceFiles = fileTree("src/commonMain/composeResources") {
+            include("values*/strings.xml")
+        }
+        inputs.files(resourceFiles)
         outputs.file(generatedTranslationContributorsFile)
         outputs.file(translationContributorsReport)
         outputs.upToDateWhen { false }
@@ -325,7 +344,10 @@ val generateTranslationContributors =
                 authors.replaceAll { identity, author -> usernamesByIdentity[identity] ?: author }
             }
 
-            val supportedLocales = listOf("en", "zh", "pt-BR")
+            val supportedLocales = resourceFiles.files
+                .mapNotNull { localeForResource(it.invariantSeparatorsPath) }
+                .distinct()
+                .sorted()
             val reportLocales = (supportedLocales + contributors.keys).distinct()
             val source = buildString {
                 appendLine("// SPDX-License-Identifier: LicenseRef-Mocha-1.0")

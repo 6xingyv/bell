@@ -10,7 +10,8 @@ koin = "4.2.2"
 coil = "3.6.3"
 reorderable = "3.1.0"
 lyricsCore = "0.5.1"
-lyricsUi = "2.0.0"
+lyricsUi = "2.0.2"
+shapes = "1.2.1"
 phonetics = "0.1.0"
 activityCompose = "1.13.0"
 coreKtx = "1.19.1"
@@ -19,6 +20,7 @@ androidxTestJunit = "1.3.0"
 uiautomator = "2.4.0"
 icu = "79.1"
 jna = "5.19.1"
+litert = "1.4.2"
 
 [libraries]
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
@@ -32,6 +34,7 @@ coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", ve
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
+serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "serialization" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 koin-core = { module = "io.insert-koin:koin-core", version.ref = "koin" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
@@ -39,6 +42,7 @@ coil-network-ktor3 = { module = "io.coil-kt.coil3:coil-network-ktor3", version.r
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 lyrics-core = { module = "com.mocharealm.accompanist:lyrics-core", version.ref = "lyricsCore" }
 lyrics-ui = { module = "com.mocharealm.accompanist:lyrics-ui", version.ref = "lyricsUi" }
+shapes = { module = "io.github.kyant0:shapes", version.ref = "shapes" }
 lyrics-phonetics-runtime = { module = "com.mocharealm.accompanist:lyrics-phonetics-runtime", version.ref = "phonetics" }
 lyrics-phonetics-data-mandarin = { module = "com.mocharealm.accompanist:lyrics-phonetics-data-mandarin", version.ref = "phonetics" }
 lyrics-phonetics-data-cantonese = { module = "com.mocharealm.accompanist:lyrics-phonetics-data-cantonese", version.ref = "phonetics" }
@@ -52,6 +56,7 @@ androidx-uiautomator = { module = "androidx.test.uiautomator:uiautomator", versi
 icu4j = { module = "com.ibm.icu:icu4j", version.ref = "icu" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jna" }
+litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

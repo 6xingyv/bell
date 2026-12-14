@@ -12,15 +12,6 @@ interface ClientPreferencesRepository {
     fun remove(keys: Set<String>)
 }
 
-/** Platform persistence port used by the repository implementation. */
-interface ClientPreferencesStorage {
-    fun loadPreferences(): Map<String, String>
-
-    fun savePreference(key: String, value: String)
-
-    fun removePreference(key: String)
-}
-
 object NoopClientPreferencesRepository : ClientPreferencesRepository {
     override val values: StateFlow<Map<String, String>> =
         kotlinx.coroutines.flow.MutableStateFlow<Map<String, String>>(emptyMap())

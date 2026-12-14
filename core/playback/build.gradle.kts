@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 plugins {
     kotlin("multiplatform")
-    kotlin("plugin.serialization")
     id("com.android.kotlin.multiplatform.library")
 }
 
@@ -17,10 +16,12 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":core:model"))
+            api(project(":core:domain"))
             implementation(libs.coroutines.core)
-            implementation(libs.serialization.json)
         }
-        jvmTest.dependencies { implementation(kotlin("test")) }
+        jvmTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.coroutines.test)
+        }
     }
 }
