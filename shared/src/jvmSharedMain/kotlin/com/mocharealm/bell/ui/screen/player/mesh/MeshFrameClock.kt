@@ -11,12 +11,12 @@ internal suspend fun runMeshFrames(
     intervalNanos: Long,
     needsAnimation: () -> Boolean,
     nanoTime: () -> Long = System::nanoTime,
-    onFrame: (Long) -> Unit,
+    onFrame: suspend (Long) -> Unit,
 ) {
     require(intervalNanos > 0L)
     var nextFrameNanos: Long? = null
     while (coroutineContext.isActive && needsAnimation()) {
-        withFrameNanos { frameTime ->
+        val time = withFrameNanos { frameTime ->
             // Frame clocks can have a different epoch from System.nanoTime. Use their
             // timestamps only for animation, and the monotonic clock only for pacing.
             val now = nanoTime()
@@ -28,8 +28,9 @@ internal suspend fun runMeshFrames(
                 deadline += ((now - deadline) / intervalNanos + 1L) * intervalNanos
             }
             nextFrameNanos = deadline
-            onFrame(frameTime)
+            frameTime
         }
+        onFrame(time)
         if (!coroutineContext.isActive || !needsAnimation()) return
         // Absolute deadlines prevent vsync wait time accumulating into cadence drift.
         // Millisecond truncation lets us register just before a deadline's vsync.
