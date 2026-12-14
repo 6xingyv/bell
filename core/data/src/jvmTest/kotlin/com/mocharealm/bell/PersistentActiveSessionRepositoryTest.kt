@@ -2,8 +2,8 @@
 package com.mocharealm.bell
 
 import com.mocharealm.bell.data.storage.PersistentActiveSessionRepository
+import com.mocharealm.bell.data.storage.SessionStore
 import com.mocharealm.bell.domain.model.Session
-import com.mocharealm.bell.domain.model.SessionStore
 import com.mocharealm.bell.domain.model.User
 import kotlin.test.Test
 import kotlin.test.assertEquals

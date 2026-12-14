@@ -4,7 +4,7 @@ package com.mocharealm.bell
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.User
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
-import com.mocharealm.bell.ui.session.AccountSessionCoordinator
+import com.mocharealm.bell.domain.usecase.AccountSessionCoordinator
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.CompletableDeferred

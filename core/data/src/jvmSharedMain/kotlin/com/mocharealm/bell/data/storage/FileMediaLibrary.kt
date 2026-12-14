@@ -2,9 +2,8 @@
 package com.mocharealm.bell.data.storage
 
 import com.mocharealm.bell.data.network.OfflineMediaSource
-import com.mocharealm.bell.data.network.wireJson
+import com.mocharealm.bell.data.network.decodeTrackAnalysis
 import com.mocharealm.bell.data.playback.StreamingAudioCache
-import com.mocharealm.bell.data.playback.atomicMediaText
 import com.mocharealm.bell.data.playback.mediaHash
 import com.mocharealm.bell.data.playback.mediaScope
 import com.mocharealm.bell.domain.model.AudioDeliveryPolicy
@@ -22,6 +21,8 @@ import com.mocharealm.bell.domain.repository.LocalStorageUsage
 import com.mocharealm.bell.domain.repository.NoopDiagnosticReporter
 import com.mocharealm.bell.domain.repository.SavedLibrary
 import com.mocharealm.bell.domain.repository.StreamRepository
+import com.mocharealm.bell.domain.repository.TrackAnalysis
+import com.mocharealm.bell.domain.repository.TrackAnalysisRepository
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
@@ -30,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -44,10 +46,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 
 /**
  * Account-scoped, durable media/metadata. Stream cache eviction never deletes explicit downloads.
@@ -60,7 +61,7 @@ class FileMediaLibrary(
     private val offlineMediaSource: OfflineMediaSource? = null,
     private val networkIsCellular: (() -> Boolean)? = null,
     private val phoneStorageLow: (() -> Boolean)? = null,
-) : LocalMediaLibrary, PlaybackCheckpointStore {
+) : LocalMediaLibrary, PlaybackCheckpointStore, TrackAnalysisRepository {
     @Serializable
     private data class Record(
         val item: Item,
@@ -79,20 +80,20 @@ class FileMediaLibrary(
         val lock = Mutex()
         @Volatile
         var requests = runCatching {
-            wireJson.decodeFromString<Map<String, DownloadRequest>>(
+            storageJson.decodeFromString<Map<String, DownloadRequest>>(
                 File(folder, "downloads.json").readText()
             )
         }
             .getOrDefault(emptyMap())
         var playbackStamp = runCatching {
-            wireJson
+            storageJson
                 .decodeFromString<PlaybackCheckpoint>(File(folder, "playback.json").readText())
                 .capturedAt
         }
             .getOrDefault(0)
         @Volatile
         var index = runCatching {
-            wireJson.decodeFromString<Index>(File(folder, "index.json").readText())
+            storageJson.decodeFromString<Index>(File(folder, "index.json").readText())
         }
             .getOrDefault(Index())
         var artworkLimitBytes = Long.MAX_VALUE
@@ -156,7 +157,7 @@ class FileMediaLibrary(
         val originalKey = mediaScope(session) + "/" + item.id
         val key = quality.bitrate?.let { "$originalKey/aac-$it" } ?: originalKey
         return PlaybackSource(
-            streams.resolveStream(session, item.id, quality),
+            streams.stream(session, item.id, quality),
             key,
             streams.timeSeekUrl(session, item.id, quality),
         )
@@ -176,7 +177,7 @@ class FileMediaLibrary(
                     lastLocalPlayMs = maxOf(record.lastLocalPlayMs, current?.lastLocalPlayMs ?: 0),
                 )
             a.index = Index(a.index.entries + (record.item.id to merged))
-            atomicMediaText(File(a.folder, "index.json"), wireJson.encodeToString(a.index))
+            atomicMediaText(File(a.folder, "index.json"), storageJson.encodeToString(a.index))
             changes.update { it + 1 }
         }
 
@@ -274,13 +275,14 @@ class FileMediaLibrary(
             val folder = File(root, mediaScope(session))
             val files = folder.walkTopDown().filter { it.isFile }.toList()
             val artFolder = File(folder, "art").toPath()
-            val downloadedBytes = files.filter { it.name == "audio.media" }.sumOf { it.length() }
+            fun File.downloadPart() = name == "audio.media" || name == "analysis.json"
+            val downloadedBytes = files.filter { it.downloadPart() }.sumOf { it.length() }
             val artworkBytes =
                 files.filter { it.toPath().startsWith(artFolder) }.sumOf { it.length() }
             val otherBytes =
                 files
                     .filter {
-                        it.name != "audio.media" && !it.toPath().startsWith(artFolder)
+                        !it.downloadPart() && !it.toPath().startsWith(artFolder)
                     }
                     .sumOf { it.length() }
             LocalStorageUsage(
@@ -306,7 +308,10 @@ class FileMediaLibrary(
         val a = account(session)
         a.lock.withLock {
             a.requests = a.requests - item.id
-            atomicMediaText(File(a.folder, "downloads.json"), wireJson.encodeToString(a.requests))
+            atomicMediaText(
+                File(a.folder, "downloads.json"),
+                storageJson.encodeToString(a.requests),
+            )
         }
         runningDownloads[mediaScope(session) + item.id]?.cancelAndJoin()
     }
@@ -324,7 +329,7 @@ class FileMediaLibrary(
                     )
                 atomicMediaText(
                     File(account.folder, "index.json"),
-                    wireJson.encodeToString(account.index),
+                    storageJson.encodeToString(account.index),
                 )
             }
         }
@@ -381,13 +386,14 @@ class FileMediaLibrary(
                             val audio = downloadedAudio(account, id)
                             val size = audio.length()
                             if (size == 0L || !storageLow() || !audio.delete()) return@withLock 0L
+                            val sidecar = removeAnalysis(account, id)
                             account.index =
                                 Index(account.index.entries + (id to record.copy(audio = false)))
                             atomicMediaText(
                                 File(account.folder, "index.json"),
-                                wireJson.encodeToString(account.index),
+                                storageJson.encodeToString(account.index),
                             )
-                            size
+                            size + sidecar
                         }
                     if (bytes > 0) {
                         released += bytes
@@ -429,6 +435,7 @@ class FileMediaLibrary(
                                 check(!audio.exists() || audio.delete()) {
                                     "Unable to remove downloaded audio"
                                 }
+                                removeAnalysis(a, id)
                                 File(audio.parentFile, "audio.media.new").let { pending ->
                                     check(!pending.exists() || pending.delete()) {
                                         "Unable to remove incomplete audio"
@@ -440,7 +447,7 @@ class FileMediaLibrary(
                                 }
                                 atomicMediaText(
                                     File(a.folder, "index.json"),
-                                    wireJson.encodeToString(a.index),
+                                    storageJson.encodeToString(a.index),
                                 )
                             }
                         }
@@ -448,7 +455,7 @@ class FileMediaLibrary(
                         a.requests = a.requests.filterKeys { it != item.id && it !in ids }
                         atomicMediaText(
                             File(a.folder, "downloads.json"),
-                            wireJson.encodeToString(a.requests),
+                            storageJson.encodeToString(a.requests),
                         )
                     }
                     changes.update { it + 1 }
@@ -583,11 +590,64 @@ class FileMediaLibrary(
     override suspend fun lyrics(session: Session, id: String): LyricDocument? =
         withContext(Dispatchers.IO) {
             runCatching {
-                wireJson.decodeFromString<LyricDocument>(
+                storageJson.decodeFromString<LyricDocument>(
                     File(account(session).directory(id), "lyrics.json").readText()
                 )
             }
                 .getOrNull()
+        }
+
+    private fun analysisFile(account: Account, id: String) =
+        File(account.folder, "items/${mediaHash(id)}/analysis.json")
+
+    private fun removeAnalysis(account: Account, id: String): Long {
+        val file = analysisFile(account, id)
+        File(file.parentFile, "analysis.json.new").delete()
+        val length = file.length()
+        return if (file.delete()) length else 0
+    }
+
+    private class AnalysisDocument(val raw: String, val value: TrackAnalysis)
+
+    private suspend fun fetchAnalysis(api: OfflineMediaSource, session: Session, id: String): AnalysisDocument? =
+        try {
+            withTimeoutOrNull(5000) {
+                val raw = api.analysisDocument(session, id) ?: return@withTimeoutOrNull null
+                decodeTrackAnalysis(raw)?.let { AnalysisDocument(raw, it) }
+            }
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (_: Exception) {
+            // Missing plugins, unavailable analysis and invalid responses must not fail audio.
+            null
+        }
+
+    private suspend fun saveAnalysis(account: Account, id: String, document: AnalysisDocument?) {
+        if (document == null) return
+        account.lock.withLock {
+            // Removal can finish while the HTTP request is in flight.
+            if (account.index.entries[id]?.audio != true || downloadedAudio(account, id).length() == 0L)
+                return@withLock
+            try {
+                atomicMediaText(analysisFile(account, id), document.raw)
+            } catch (_: java.io.IOException) {
+                // A failed auxiliary write must leave the audio and previous analysis usable.
+            }
+        }
+    }
+
+    override suspend fun trackAnalysis(session: Session, itemId: String): TrackAnalysis? =
+        withContext(Dispatchers.IO) {
+            val a = account(session)
+            if (a.index.entries[itemId]?.audio != true || downloadedAudio(a, itemId).length() == 0L)
+                return@withContext offlineMediaSource?.trackAnalysis(session, itemId)
+            val cached = runCatching { decodeTrackAnalysis(analysisFile(a, itemId).readText()) }.getOrNull()
+            if (cached != null) return@withContext cached
+            val api = offlineMediaSource ?: return@withContext null
+            val fresh = fetchAnalysis(api, session, itemId)
+            saveAnalysis(a, itemId, fresh)
+            fresh?.value
         }
 
     private suspend fun metadata(
@@ -603,14 +663,10 @@ class FileMediaLibrary(
                 .withLock {
                     val itemDocument =
                         if (item.id.startsWith("jellify-"))
-                            wireJson.encodeToJsonElement(item) as JsonObject
+                            storageJson.encodeToJsonElement(Item.serializer(), item).jsonObject
                         else api.itemDocument(s, item.id)
-                    val detailed = wireJson.decodeFromJsonElement<Item>(itemDocument)
-                    val lyricDocument =
-                        if (item.type == "Audio") api.lyricDocument(s, item.id) else null
-                    val lyric = lyricDocument?.let {
-                        wireJson.decodeFromJsonElement<LyricDocument>(it)
-                    }
+                    val detailed = storageJson.decodeFromJsonElement(Item.serializer(), itemDocument)
+                    val lyrics = if (item.type == "Audio") api.lyricDocument(s, item.id) else null
                     val old = a.index.entries[item.id]
                     val record =
                         Record(
@@ -625,10 +681,10 @@ class FileMediaLibrary(
                             File(folder, "item.json"),
                             itemDocument.toString(),
                         )
-                        if (lyricDocument != null)
+                        if (lyrics != null)
                             atomicMediaText(
                                 File(folder, "lyrics.json"),
-                                lyricDocument.toString(),
+                                lyrics.toString(),
                             )
                     }
                     ensureArtwork(
@@ -677,56 +733,60 @@ class FileMediaLibrary(
                 }
                 update(0f)
                 try {
-                    val record = metadata(api, s, item)
-                    val a = account(s)
-                    if (includeAlbum)
-                        record.item.albumId?.let { id ->
-                            if (a.index.entries[id] == null)
-                                collection(
-                                    api,
-                                    s,
-                                    Item(id, record.item.album.orEmpty(), "MusicAlbum"),
-                                    emptyList(),
-                                )
-                        }
-                    val target = File(a.directory(item.id), "audio.media")
-                    if (!target.isFile || target.length() == 0L) {
-                        val quality = audioDelivery.download
-                        val imported =
-                            quality == AudioQuality.Original && legacyImport(s, record.item, target)
-                        if (!imported) {
-                            val entry = audioCache.entry(audioSource(api, s, record.item, quality))
-                            entry.acquire()
-                            try {
-                                val source = coroutineScope {
-                                    val monitor = launch {
-                                        while (isActive) {
-                                            update(entry.downloadFraction())
-                                            delay(100)
+                    coroutineScope {
+                        val analysis = async { fetchAnalysis(api, s, item.id) }
+                        val record = metadata(api, s, item)
+                        val a = account(s)
+                        if (includeAlbum)
+                            record.item.albumId?.let { id ->
+                                if (a.index.entries[id] == null)
+                                    collection(
+                                        api,
+                                        s,
+                                        Item(id, record.item.album.orEmpty(), "MusicAlbum"),
+                                        emptyList(),
+                                    )
+                            }
+                        val target = File(a.directory(item.id), "audio.media")
+                        if (!target.isFile || target.length() == 0L) {
+                            val quality = audioDelivery.download
+                            val imported =
+                                quality == AudioQuality.Original && legacyImport(s, record.item, target)
+                            if (!imported) {
+                                val entry = audioCache.entry(audioSource(api, s, record.item, quality))
+                                entry.acquire()
+                                try {
+                                    val source = coroutineScope {
+                                        val monitor = launch {
+                                            while (isActive) {
+                                                update(entry.downloadFraction())
+                                                delay(100)
+                                            }
+                                        }
+                                        try {
+                                            entry.awaitComplete()
+                                        } finally {
+                                            monitor.cancel()
                                         }
                                     }
-                                    try {
-                                        entry.awaitComplete()
-                                    } finally {
-                                        monitor.cancel()
+                                    val pending = File(target.parentFile, "audio.media.new")
+                                    source.inputStream().use { input ->
+                                        pending.outputStream().use { input.copyTo(it) }
                                     }
+                                    java.nio.file.Files.move(
+                                        pending.toPath(),
+                                        target.toPath(),
+                                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                                    )
+                                } finally {
+                                    entry.release()
                                 }
-                                val pending = File(target.parentFile, "audio.media.new")
-                                source.inputStream().use { input ->
-                                    pending.outputStream().use { input.copyTo(it) }
-                                }
-                                java.nio.file.Files.move(
-                                    pending.toPath(),
-                                    target.toPath(),
-                                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                                )
-                            } finally {
-                                entry.release()
                             }
                         }
+                        check(target.length() > 0) { "下载文件为空" }
+                        put(a, record.copy(audio = true))
+                        saveAnalysis(a, item.id, analysis.await())
                     }
-                    check(target.length() > 0) { "下载文件为空" }
-                    put(a, record.copy(audio = true))
                     update(1f)
                 } finally {
                     progress.update { it - item.id }
@@ -746,7 +806,7 @@ class FileMediaLibrary(
                 a.requests = a.requests + (item.id to request)
                 atomicMediaText(
                     File(a.folder, "downloads.json"),
-                    wireJson.encodeToString(a.requests),
+                    storageJson.encodeToString(a.requests),
                 )
             }
             performDownload(api, session, request)
@@ -799,7 +859,7 @@ class FileMediaLibrary(
                                 a.requests = a.requests - request.item.id
                                 atomicMediaText(
                                     File(a.folder, "downloads.json"),
-                                    wireJson.encodeToString(a.requests),
+                                    storageJson.encodeToString(a.requests),
                                 )
                             }
                         } finally {
@@ -831,7 +891,13 @@ class FileMediaLibrary(
                     try {
                         if (record.members != null)
                             collection(api, session, record.item, emptyList())
-                        else metadata(api, session, record.item)
+                        else {
+                            metadata(api, session, record.item)
+                            if (record.audio) {
+                                val id = record.item.id
+                                saveAnalysis(a, id, fetchAnalysis(api, session, id))
+                            }
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {} // Keep a complete previous snapshot while offline.
@@ -868,7 +934,7 @@ class FileMediaLibrary(
             if (!checkpoint.isFile) return@withContext null
             val saved =
                 try {
-                    wireJson.decodeFromString<PlaybackCheckpoint>(checkpoint.readText())
+                    storageJson.decodeFromString<PlaybackCheckpoint>(checkpoint.readText())
                 } catch (e: Exception) {
                     diagnostics.record(
                         DiagnosticCode.PlaybackCheckpointCorrupt,
@@ -889,15 +955,15 @@ class FileMediaLibrary(
                     saved.queueKeys.distinct().size == saved.queueKeys.size
             val unshuffledKeysValid =
                 saved.unshuffledKeys.isEmpty() ||
-                    (saved.unshuffledKeys.size == saved.queue.size &&
-                        saved.unshuffledKeys.distinct().size == saved.unshuffledKeys.size &&
-                        saved.unshuffledKeys.toSet() == saved.queueKeys.toSet())
+                    saved.unshuffledKeys.distinct().size == saved.unshuffledKeys.size
             saved.copy(
                 positionMs = saved.positionMs.coerceAtLeast(0),
                 queueKeys = saved.queueKeys.takeIf { keysValid }.orEmpty(),
                 history = saved.history?.distinctBy { it.key },
                 unshuffledKeys =
-                    saved.unshuffledKeys.takeIf { keysValid && unshuffledKeysValid }.orEmpty(),
+                    if (keysValid && unshuffledKeysValid)
+                        saved.unshuffledKeys.filter(saved.queueKeys.toSet()::contains)
+                    else emptyList(),
             )
         }
 
@@ -908,7 +974,7 @@ class FileMediaLibrary(
                 if (checkpoint.capturedAt == 0L || checkpoint.capturedAt >= a.playbackStamp) {
                     atomicMediaText(
                         File(a.folder, "playback.json"),
-                        wireJson.encodeToString(checkpoint),
+                        storageJson.encodeToString(checkpoint),
                     )
                     a.playbackStamp = checkpoint.capturedAt
                 }
@@ -918,7 +984,7 @@ class FileMediaLibrary(
     override suspend fun loadLibrary(session: Session): SavedLibrary? =
         withContext(Dispatchers.IO) {
             runCatching {
-                wireJson.decodeFromString<SavedLibrary>(
+                storageJson.decodeFromString<SavedLibrary>(
                     File(account(session).folder, "library.json").readText()
                 )
             }
@@ -929,7 +995,7 @@ class FileMediaLibrary(
         withContext(Dispatchers.IO) {
             val a = account(session)
             a.lock.withLock {
-                atomicMediaText(File(a.folder, "library.json"), wireJson.encodeToString(library))
+                atomicMediaText(File(a.folder, "library.json"), storageJson.encodeToString(library))
             }
         }
 

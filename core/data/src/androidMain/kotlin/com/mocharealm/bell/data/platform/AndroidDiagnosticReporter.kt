@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import com.mocharealm.bell.domain.playback.AutoMixHints
 import com.mocharealm.bell.domain.repository.DiagnosticCode
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.foundation.audio.AudioEngine
@@ -108,8 +109,23 @@ class AndroidDiagnosticReporter(context: Context) : DiagnosticReporter {
                 if (file.isFile) zip.writeEntry(file.name, file.readBytes())
             }
             zip.writeEntry("audio-engine.txt", safeAudioEngineDiagnostics())
+            val mixes = synchronized(recentMixes) { recentMixes.joinToString("\n") }
+            if (mixes.isNotEmpty()) zip.writeEntry("automix.txt", mixes)
         }
         return output.toByteArray()
+    }
+
+    // Snapshot only on a presented transition. No paths, titles or server identifiers.
+    private val recentMixes = ArrayDeque<String>()
+
+    override fun recordPresentedMix(plan: AutoMixHints) {
+        val rendered = safeAudioEngineDiagnostics().lineSequence().filter { it.startsWith("mix_") }.joinToString(" ")
+        val entry = "plan=${plan.strategy} style=${plan.mixStyle} start_ms=${plan.outgoing.cueMs} " +
+            "end_ms=${plan.endMs} entry_ms=${plan.incoming.cueMs} $rendered"
+        synchronized(recentMixes) {
+            if (recentMixes.size == 16) recentMixes.removeFirst()
+            recentMixes.addLast(entry)
+        }
     }
 
     private fun safeAudioEngineDiagnostics(): String {
@@ -132,7 +148,10 @@ class AndroidDiagnosticReporter(context: Context) : DiagnosticReporter {
                 "buffered_frames",
                 "underruns",
                 "last_error",
-                "ai",
+                "mix_style",
+                "mix_span_ms",
+                "mix_fallback",
+                "mix_stems_unready_frames_total",
             )
         val source =
             runCatching { AudioEngine.getDiagnosticLog() }.getOrNull() ?: return "unavailable\n"

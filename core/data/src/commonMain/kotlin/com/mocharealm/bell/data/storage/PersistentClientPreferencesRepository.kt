@@ -2,7 +2,6 @@
 package com.mocharealm.bell.data.storage
 
 import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
-import com.mocharealm.bell.domain.repository.ClientPreferencesStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 

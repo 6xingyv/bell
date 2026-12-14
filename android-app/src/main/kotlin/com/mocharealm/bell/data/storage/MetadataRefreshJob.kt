@@ -7,7 +7,7 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
-import com.mocharealm.bell.domain.model.SessionStore
+import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +25,7 @@ class MetadataRefreshJob : JobService() {
         work = scope.launch {
             try {
                 val koin = GlobalContext.get()
-                koin.get<SessionStore>().load()?.let {
+                koin.get<ActiveSessionRepository>().current.value?.let {
                     koin.get<LocalMediaLibrary>().refresh(it)
                 }
             } finally {

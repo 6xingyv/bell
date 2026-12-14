@@ -2,6 +2,7 @@
 package com.mocharealm.bell
 
 import com.mocharealm.bell.data.network.JellyfinApi
+import com.mocharealm.bell.data.network.OfflineMediaSource
 import com.mocharealm.bell.data.network.configureClient
 import com.mocharealm.bell.data.network.wireJson
 import com.mocharealm.bell.data.playback.StreamingAudioCache
@@ -50,6 +51,10 @@ class OfflineLibraryTest {
     private var online = true
     private val requests = java.util.Collections.synchronizedList(mutableListOf<String>())
 
+    private val analysisId = "aa00112233445566778899aabbccddee"
+    private var analysisBody =
+        """{"schemaVersion":1,"duration":90.0,"features":{"key":{"global":{"key":"C:major","confidence":0.95}},"rhythm":{"bpm":124},"futureField":[42]}}"""
+
     private fun client() =
         HttpClient(
             MockEngine { request ->
@@ -58,6 +63,7 @@ class OfflineLibraryTest {
                 requests += path
                 val body =
                     when (path) {
+                        "/MusicAnalysis/Items/$analysisId" -> analysisBody
                         "/Items/song" ->
                             """{"Id":"song","Name":"Song $version","Type":"Audio","Album":"Album","AlbumId":"album","RunTimeTicks":900000000,"ImageTags":{"Primary":"cover"},"ExtendedMetadata":{"allFields":true}}"""
                         "/Items/album" ->
@@ -125,6 +131,70 @@ class OfflineLibraryTest {
             assertContentEquals(payload, File(java.net.URI(source.url)).readBytes())
             assertEquals(5, restarted.lyrics(session, "song")!!.tracks.size)
             assertTrue(requests.isEmpty())
+        } finally {
+            media.close()
+            client.close()
+        }
+    }
+
+    private fun analysisSource(api: JellyfinApi) = object : OfflineMediaSource by api {
+        override suspend fun analysisDocument(session: Session, itemId: String): String? {
+            check(itemId == song.id)
+            return api.analysisDocument(session, analysisId)
+        }
+    }
+
+    @Test
+    fun downloadedAnalysisSurvivesRestartAndFailedRefresh() = runBlocking {
+        val root = temporary()
+        val client = client()
+        val folder = File(root, "media")
+        val cache = StreamingAudioCache(File(root, "cache"), client)
+        val media = FileMediaLibrary(folder, cache, offlineMediaSource = analysisSource(JellyfinApi(client)))
+        try {
+            media.download(session, Item("album", "Album", "MusicAlbum"))
+            val file = File(folder, "${mediaScope(session)}/items/${mediaHash(song.id)}/analysis.json")
+            assertTrue(file.readText().contains("futureField"))
+            assertEquals(1, requests.count { it == "/MusicAnalysis/Items/$analysisId" })
+            analysisBody = "invalid"
+            media.refresh(session, true)
+            assertTrue(file.readText().contains("futureField"))
+            online = false
+            requests.clear()
+            val restarted = FileMediaLibrary(folder, cache)
+            val stored = restarted.trackAnalysis(session, song.id)
+            assertEquals("C:major", stored?.features?.key?.global?.key)
+            assertEquals(124.0, stored?.features?.rhythm?.bpm)
+            assertNull(restarted.trackAnalysis(session.copy(user = User("other")), song.id))
+            assertTrue(requests.isEmpty())
+            restarted.removeDownload(session, song)
+            assertTrue(!file.exists())
+            assertNull(restarted.trackAnalysis(session, song.id))
+        } finally {
+            media.close()
+            client.close()
+        }
+    }
+
+    @Test
+    fun invalidAnalysisDoesNotBlockAudioAndLaterReadsRepairTheSidecar() = runBlocking {
+        val root = temporary()
+        val client = client()
+        val media = FileMediaLibrary(
+            File(root, "media"),
+            StreamingAudioCache(File(root, "cache"), client),
+            offlineMediaSource = analysisSource(JellyfinApi(client)),
+        )
+        try {
+            val valid = analysisBody
+            analysisBody = "not an analysis"
+            media.download(session, song)
+            assertTrue(song.id in media.downloaded(session))
+            assertNull(media.trackAnalysis(session, song.id))
+            analysisBody = valid
+            assertEquals(124.0, media.trackAnalysis(session, song.id)?.features?.rhythm?.bpm)
+            analysisBody = "invalid"
+            assertEquals(124.0, media.trackAnalysis(session, song.id)?.features?.rhythm?.bpm)
         } finally {
             media.close()
             client.close()

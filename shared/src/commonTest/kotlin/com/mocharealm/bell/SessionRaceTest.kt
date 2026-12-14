@@ -5,8 +5,8 @@ import com.mocharealm.bell.data.network.JellyfinApi
 import com.mocharealm.bell.data.network.configureClient
 import com.mocharealm.bell.data.network.repositories
 import com.mocharealm.bell.data.storage.PersistentActiveSessionRepository
+import com.mocharealm.bell.data.storage.SessionStore
 import com.mocharealm.bell.domain.model.Session
-import com.mocharealm.bell.domain.model.SessionStore
 import com.mocharealm.bell.domain.model.defaultMusicError
 import com.mocharealm.bell.domain.usecase.AuthenticateSession
 import com.mocharealm.bell.ui.screen.login.LoginIntent

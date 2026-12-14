@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell
 
+import com.mocharealm.bell.data.storage.ClientPreferencesStorage
 import com.mocharealm.bell.data.storage.PersistentClientPreferencesRepository
-import com.mocharealm.bell.domain.repository.ClientPreferencesStorage
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
