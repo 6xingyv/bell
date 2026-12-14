@@ -92,6 +92,16 @@ data class MusicArtworkState(
     val sessionRevision: Long = 0,
 )
 
+internal data class MeshArtworkKey(
+    val session: Session?,
+    val sessionRevision: Long,
+    val mediaRevision: Int,
+    val itemId: String,
+    val albumId: String?,
+    val imageTag: String?,
+    val offline: Boolean,
+)
+
 @Composable
 internal fun MusicArtwork(
     artworkState: MusicArtworkState,
@@ -521,7 +531,8 @@ internal fun AmbientArtwork(
     player: Boolean = false,
     audio: PlayerAudioUiState = PlayerAudioUiState(),
     audioReactive: Boolean = true,
-    readSpectrumPower: (FloatArray) -> Boolean = {
+    showLyrics: Boolean = false,
+    readVisualSpectrum: (FloatArray) -> Boolean = {
         it.fill(0f)
         false
     },
@@ -529,15 +540,25 @@ internal fun AmbientArtwork(
     animateColorChanges: Boolean = true,
 ) {
     if (player) {
+        val motion = LocalPlayerMotion.current
         val source by rememberArtworkSource(artworkState, item, 600, offline, loadArtwork)
-        val animate = LocalPlayerMotion.current?.inProgress != true
         MusicMeshBackground(
             item.id,
-            source,
+            MeshArtworkKey(
+                artworkState.playerSession,
+                artworkState.sessionRevision,
+                artworkState.mediaRevision,
+                item.id,
+                item.albumId,
+                item.imageTags?.get("Primary"),
+                offline,
+            ),
+            source.takeIf { motion?.visible != false },
             audio,
-            animate,
+            motion?.fullyExpanded != false,
             audioReactive,
-            readSpectrumPower,
+            showLyrics,
+            readVisualSpectrum,
             loadArtworkPixels,
             modifier,
         )
@@ -623,11 +644,13 @@ internal fun dominantMusicColor(pixels: IntArray): Color {
 @Composable
 internal expect fun MusicMeshBackground(
     itemId: String,
+    artworkKey: MeshArtworkKey,
     source: String?,
     audio: PlayerAudioUiState,
     animate: Boolean,
     audioReactive: Boolean,
-    readSpectrumPower: (FloatArray) -> Boolean,
+    showLyrics: Boolean,
+    readVisualSpectrum: (FloatArray) -> Boolean,
     loadArtworkPixels: suspend (String) -> ByteArray,
     modifier: Modifier,
 )

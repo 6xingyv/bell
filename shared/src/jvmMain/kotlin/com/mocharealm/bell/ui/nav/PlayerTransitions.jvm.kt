@@ -13,11 +13,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 @Composable internal actual fun playerWindowCorners() = PlayerWindowCorners()
 
-internal actual fun playerPanelShape(progress: Float, corners: PlayerWindowCorners): Shape {
+internal actual val usePlayerCanvasClip: Boolean = false
+
+internal actual fun playerPanelShape(
+    progress: Float,
+    corners: PlayerWindowCorners,
+    layoutDirection: LayoutDirection,
+): Shape {
     fun corner(end: Dp) = 24.dp + (end - 24.dp) * progress
     return RoundedCornerShape(
         corner(corners.topLeft),

@@ -252,14 +252,14 @@ internal actual fun MusicNavigationHost(
         )
     var pageSharedScope by remember { mutableStateOf<SharedTransitionScope?>(null) }
     val navigationBackdrop = rememberLayerBackdrop()
+    val sharedBackdrop = rememberSharedGlassBackdrop(navigationBackdrop, navigationBackdrop)
     val playerBackdrop = LocalMusicPlayerBackdropHost.current
     val livePlayerBackdrop =
-        remember(navigationBackdrop) { NativeMusicPlayerBackdrop(navigationBackdrop) }
+        remember(sharedBackdrop) { NativeMusicPlayerBackdrop(sharedBackdrop) }
     SideEffect {
         livePlayerBackdrop.dark = activeHeader.dark
         playerBackdrop?.source = livePlayerBackdrop
     }
-    val bottomBackdrop = rememberSharedGlassBackdrop(navigationBackdrop, navigationBackdrop)
     val topTabs = layout == GlasmioNavigationLayout.TopTabs
     val direction = LocalLayoutDirection.current
     val density = LocalDensity.current.density
@@ -271,6 +271,7 @@ internal actual fun MusicNavigationHost(
     var searchEntryCompact by remember { mutableFloatStateOf(0f) }
     val searchFocused = active == Routes.Search && searchEditing
     LaunchedEffect(active) {
+        traceBellUi({ "Bell.Route.${active.substringBefore(':')}" }) {}
         if (active in rootPages && active != Routes.Search) {
             searchEditing = false
             searchQuery = TextFieldValue()
@@ -341,7 +342,7 @@ internal actual fun MusicNavigationHost(
                     LocalGlassColors provides defaultGlassColors(dark, MusicAccent),
                     LocalMusicDark provides dark,
                 ) {
-                    GlasmioBackdropProvider(bottomBackdrop) {
+                    GlasmioBackdropProvider(sharedBackdrop) {
                         val dockModifier =
                             Modifier.align(Alignment.BottomCenter)
                                 .then(
@@ -376,7 +377,7 @@ internal actual fun MusicNavigationHost(
             onSearchEditingChange = { searchEditing = it },
             searchTransition = searchTransition,
             sourceBoundsInWindow = searchBounds,
-            navigationBackdrop = navigationBackdrop,
+            navigationBackdrop = sharedBackdrop,
             pageSharedScope = pageSharedScope,
             searchAnimation = entry(Routes.Search).animation,
             tabletDark = activeHeader.dark,
@@ -385,6 +386,7 @@ internal actual fun MusicNavigationHost(
                 GlasmioNavigationScaffold(
                     motion = motion,
                     contentBackdrop = navigationBackdrop,
+                    headerBackdrop = sharedBackdrop,
                     topBarPreferredWidth =
                         if (tabletMode)
                             GlasmioTabBarDefaults.preferredWidth(tabs, showsSidebar = true)
@@ -424,7 +426,7 @@ internal actual fun MusicNavigationHost(
                 ) { padding ->
                     // Keep the lifted page surfaces inside the content plane. Header,
                     // dock and menus remain above them and sample the moving page.
-                    SharedTransitionLayout(Modifier.fillMaxSize()) {
+                    SharedTransitionLayout(Modifier.fillMaxSize().bellUiTrace("Navigation")) {
                         val pageScope = this
                         SideEffect { pageSharedScope = pageScope }
                         CompositionLocalProvider(
@@ -541,6 +543,7 @@ internal actual fun MusicNavigationHost(
                                                     }
                                             GlasmioBackdropHost(
                                                 Modifier.fillMaxSize()
+                                                    .bellUiTrace("Page.${key.substringBefore(':')}")
                                                     .then(
                                                         musicSharedContainer(
                                                             containerKey,
@@ -581,7 +584,7 @@ internal actual fun MusicNavigationHost(
                         LocalGlassColors provides defaultGlassColors(dark, MusicAccent),
                         LocalMusicDark provides dark,
                     ) {
-                        GlasmioBackdropProvider(bottomBackdrop) {
+                        GlasmioBackdropProvider(sharedBackdrop) {
                             val dockModifier =
                                 Modifier.align(Alignment.BottomCenter)
                                     .padding(horizontal = 20.dp)
@@ -603,7 +606,7 @@ internal actual fun MusicNavigationHost(
                                 onTab = { selectTabPage(it) },
                                 onExpand = navScroll::expand,
                                 onSearchBounds = { searchBounds = it },
-                                backdrop = bottomBackdrop,
+                                backdrop = sharedBackdrop,
                                 modifier = dockModifier,
                                 onVoice = {
                                     try {

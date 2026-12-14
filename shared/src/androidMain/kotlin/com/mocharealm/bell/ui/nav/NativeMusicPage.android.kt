@@ -24,9 +24,11 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -48,6 +50,7 @@ import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicText
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.glass.CrossWindowBackdrop
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderScrollState
@@ -98,6 +101,20 @@ actual fun MusicPage(
     val pageBackground: (@Composable BoxScope.() -> Unit)? =
         if (groupedPage || backgroundColor != null) null else ({ background() })
     val pageBackdrop = rememberLayerBackdrop()
+    val modalConsumers = remember { mutableIntStateOf(0) }
+    val modalBackdrop =
+        remember(pageBackdrop, modalConsumers) {
+            CrossWindowBackdrop(
+                pageBackdrop,
+                onObserveSource = {
+                    Snapshot.withoutReadObservation { modalConsumers.intValue++ }
+                    val release: () -> Unit = {
+                        Snapshot.withoutReadObservation { modalConsumers.intValue-- }
+                    }
+                    release
+                },
+            )
+        }
     val searchLanding = title == Routes.Search && !LocalMusicSearchFocused.current
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val padding =
@@ -110,9 +127,10 @@ actual fun MusicPage(
                 else host.calculateTopPadding(),
             bottom = LocalNativeMusicBottom.current,
         )
-    CompositionLocalProvider(LocalBlurBackdrop provides pageBackdrop) {
+    CompositionLocalProvider(LocalBlurBackdrop provides modalBackdrop) {
         GlasmioPageBody(
             contentPadding = padding,
+            modifier = Modifier.bellUiTrace("PageBody"),
             backdrop = pageBackdrop,
             backgroundColor =
                 backgroundColor
@@ -120,6 +138,7 @@ actual fun MusicPage(
                     else if (LocalMusicDark.current) Color.Transparent else Color.White,
             topBarBlurProgress = edgeProgress,
             background = pageBackground,
+            captureFullBackdrop = modalConsumers.intValue > 0,
         ) { bodyPadding ->
             val pageList: @Composable () -> Unit = {
                 LazyColumn(

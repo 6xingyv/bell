@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.nav
 
+import android.os.Build
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -17,8 +18,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import com.kyant.shapes.UnevenRoundedRectangle
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.NativeMusicPlayerBackdrop
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -88,15 +91,23 @@ internal actual fun playerWindowCorners(): PlayerWindowCorners {
     )
 }
 
-internal actual fun playerPanelShape(progress: Float, corners: PlayerWindowCorners): Shape {
+internal actual fun playerPanelShape(
+    progress: Float,
+    corners: PlayerWindowCorners,
+    layoutDirection: LayoutDirection,
+): Shape {
     fun corner(end: Dp) = 24.dp + (end - 24.dp) * progress
-    return com.kyant.capsule.AbsoluteContinuousRoundedRectangle(
-        corner(corners.topLeft),
-        corner(corners.topRight),
-        corner(corners.bottomRight),
-        corner(corners.bottomLeft),
+    val ltr = layoutDirection == LayoutDirection.Ltr
+    return UnevenRoundedRectangle(
+        topStart = corner(if (ltr) corners.topLeft else corners.topRight),
+        topEnd = corner(if (ltr) corners.topRight else corners.topLeft),
+        bottomEnd = corner(if (ltr) corners.bottomRight else corners.bottomLeft),
+        bottomStart = corner(if (ltr) corners.bottomLeft else corners.bottomRight),
     )
 }
+
+// HWUI's native Outline bypasses Compose Canvas and its accelerated corner clipping.
+internal actual val usePlayerCanvasClip: Boolean = Build.VERSION.SDK_INT >= 35
 
 @OptIn(androidx.compose.animation.core.ExperimentalDeferredTransitionApi::class)
 @Composable

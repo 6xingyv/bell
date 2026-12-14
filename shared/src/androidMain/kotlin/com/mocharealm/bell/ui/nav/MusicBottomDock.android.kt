@@ -173,7 +173,7 @@ internal fun MusicBottomDock(
         backdrop = backdrop,
         joinNearbyControls = true,
         modifier =
-            modifier.padding(horizontal = searchOuterInset).height(height).graphicsLayer {
+            modifier.padding(horizontal = searchOuterInset).height(height).bellUiTrace("Dock").graphicsLayer {
                 val p = focusTransition.value
                 alpha = 1f - p
                 scaleX = 1f - .08f * p
@@ -203,6 +203,7 @@ internal fun MusicBottomDock(
                         mainCompact,
                         CompactBottomControlSize,
                         backdrop = backdrop,
+                        modifier = Modifier.bellUiTrace("Dock.Tabs"),
                         keepCompactAccent = true,
                     )
                 }
@@ -226,6 +227,7 @@ internal fun MusicBottomDock(
                             GlassSurface(
                                 modifier =
                                     Modifier.matchParentSize()
+                                        .bellUiTrace("Dock.Search")
                                         .onGloballyPositioned {
                                             if (!searchEditing) onSearchBounds(it.boundsInWindow())
                                         }

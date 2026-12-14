@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import coil3.Image
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.ui.composables.decodedArtworkPixels
+import kotlin.math.roundToInt
 import com.mocharealm.bell.ui.composables.dominantMusicColor
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
@@ -184,14 +185,23 @@ internal class MusicContainerGeometry {
 
 internal fun musicCorners(radius: Dp) = PlayerWindowCorners(radius, radius, radius, radius)
 
-private class MusicContainerClip(val geometry: MusicContainerGeometry) :
+private class MusicContainerClip(val geometry: MusicContainerGeometry, val isDestination: Boolean) :
     SharedTransitionScope.OverlayClip {
+    private val path = Path()
+    private var recordedBounds: Rect? = null
+    private var recordedCorners: PlayerWindowCorners? = null
+    private var recordedLayoutDirection: LayoutDirection? = null
+    private var recordedDensity = Float.NaN
+
     override fun getClipPath(
         sharedContentState: SharedTransitionScope.SharedContentState,
         bounds: Rect,
         layoutDirection: LayoutDirection,
         density: Density,
-    ): Path {
+    ): Path = traceBellUi({
+        val side = if (isDestination) "destination" else "source"
+        "Bell.Album.Clip.$side ${bounds.width.roundToInt()}x${bounds.height.roundToInt()}"
+    }) {
         val p = geometry.progress(bounds)
         val from = geometry.sourceCorners
         val to = geometry.destinationCorners
@@ -203,12 +213,24 @@ private class MusicContainerClip(val geometry: MusicContainerGeometry) :
                 corner(from.bottomRight, to.bottomRight),
                 corner(from.bottomLeft, to.bottomLeft),
             )
-        return Path().apply {
-            addOutline(
-                playerPanelShape(1f, corners).createOutline(bounds.size, layoutDirection, density)
+        if (
+            recordedBounds != bounds ||
+                recordedCorners != corners ||
+                recordedLayoutDirection != layoutDirection ||
+                recordedDensity != density.density
+        ) {
+            path.rewind()
+            path.addOutline(
+                playerPanelShape(1f, corners, layoutDirection)
+                    .createOutline(bounds.size, layoutDirection, density)
             )
-            translate(bounds.topLeft)
+            path.translate(bounds.topLeft)
+            recordedBounds = bounds
+            recordedCorners = corners
+            recordedLayoutDirection = layoutDirection
+            recordedDensity = density.density
         }
+        path
     }
 }
 
@@ -236,7 +258,7 @@ internal fun musicSharedContainer(
             if (screen != null && !screen.isEmpty) geometry.destinationBounds = screen
         } else geometry.sourceCorners = corners
     }
-    val clip = remember(geometry) { MusicContainerClip(geometry) }
+    val clip = remember(geometry, isDestination) { MusicContainerClip(geometry, isDestination) }
     val config = remember {
         object : SharedTransitionScope.SharedContentConfig {
             override val permitTransformDuringDeferredTransition = true
@@ -286,7 +308,13 @@ internal data class PlayerWindowCorners(
 
 @Composable internal expect fun playerWindowCorners(): PlayerWindowCorners
 
-internal expect fun playerPanelShape(progress: Float, corners: PlayerWindowCorners): Shape
+internal expect fun playerPanelShape(
+    progress: Float,
+    corners: PlayerWindowCorners,
+    layoutDirection: LayoutDirection,
+): Shape
+
+internal expect val usePlayerCanvasClip: Boolean
 
 internal enum class PlayerArtworkRole {
     Mini,
@@ -401,7 +429,9 @@ internal class PlayerMotion(private val scope: CoroutineScope) {
 
     val visible by
         derivedStateOf(structuralEqualityPolicy()) { expanded || dragging || progress > 0f }
+    val miniGlassVisible by derivedStateOf(structuralEqualityPolicy()) { progress == 0f }
     val inProgress by derivedStateOf(structuralEqualityPolicy()) { progress > 0f && progress < 1f }
+    val fullyExpanded by derivedStateOf(structuralEqualityPolicy()) { progress == 1f }
     val pastMidpoint by derivedStateOf(structuralEqualityPolicy()) { progress > .5f }
     val showMiniTransitionContent by derivedStateOf(structuralEqualityPolicy()) { progress < .18f }
     var playingArtwork by mutableStateOf<DecodedPlayerArtwork?>(null)
@@ -441,6 +471,10 @@ internal class PlayerMotion(private val scope: CoroutineScope) {
                             ),
                             initialVelocity = -event.velocity / height,
                         )
+                        traceBellUi({
+                            if (event.expanded) "Bell.Player.Open.Settled"
+                            else "Bell.Player.Close.Settled"
+                        }) {}
                     }
                 }
             }
@@ -448,6 +482,7 @@ internal class PlayerMotion(private val scope: CoroutineScope) {
     }
 
     fun settle(value: Boolean, velocity: Float = 0f) {
+        traceBellUi({ if (value) "Bell.Player.Open.Request" else "Bell.Player.Close.Request" }) {}
         if (value && progress == 0f && !dragging) {
             openingGlassOffsets = miniGlassOffsets()
             returningToMiniAt = 0f
@@ -461,6 +496,7 @@ internal class PlayerMotion(private val scope: CoroutineScope) {
     }
 
     fun begin() {
+        traceBellUi({ "Bell.Player.Drag.Start" }) {}
         if (progress == 0f) {
             openingGlassOffsets = miniGlassOffsets()
             returningToMiniAt = 0f
