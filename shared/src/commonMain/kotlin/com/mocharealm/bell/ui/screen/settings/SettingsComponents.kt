@@ -35,7 +35,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mocharealm.bell.domain.repository.LocalStorageUsage
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.sp
 import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.learn_more
 import com.mocharealm.bell.resources.name
 import com.mocharealm.bell.resources.settings_system
 import com.mocharealm.bell.ui.composables.LocalMusicDark
@@ -401,8 +410,26 @@ internal fun SettingsDivider(@Suppress("UNUSED_PARAMETER") dark: Boolean) {
 }
 
 @Composable
-internal fun SettingsFooter(text: String) {
-    SettingsTableFooter(text)
+internal fun SettingsFooter(text: String, learnMoreUrl: String? = null) {
+    if (learnMoreUrl == null) {
+        SettingsTableFooter(text)
+        return
+    }
+    val learnMore = stringResource(Res.string.learn_more)
+    val link = LinkAnnotation.Url(learnMoreUrl, TextLinkStyles(style = SpanStyle(color = MusicAccent)))
+    BasicText(
+        buildAnnotatedString {
+            appendLine(text)
+            withLink(link) { append(learnMore) }
+        },
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.bodyLarge.copy(
+            color = if (LocalMusicDark.current) Color(0xFF98989D) else Color(0xFF8E8E93),
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            letterSpacing = (-0.08).sp,
+        ),
+    )
 }
 
 @Composable
@@ -413,12 +440,14 @@ internal fun SettingsSelectionRow(
     showTopSeparator: Boolean = true,
     showDisclosure: Boolean = false,
     modifier: Modifier = Modifier,
+    multilineSubtitle: Boolean = false,
     onClick: () -> Unit,
 ) {
     SettingsListRow(
         title = title,
         modifier = modifier,
         subtitle = subtitle,
+        multilineSubtitle = multilineSubtitle,
         showTopSeparator = showTopSeparator,
         onClick = onClick,
         showDisclosure = showDisclosure,

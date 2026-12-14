@@ -14,14 +14,13 @@ internal fun SettingsPreferenceSettings(
     preferenceKey: String,
     parentRoute: String,
     preferences: Map<String, String>,
-    fallbackValue: String?,
     foreground: Color,
     secondary: Color,
     setPreference: (String, String) -> Unit,
     onComplete: (String) -> Unit,
 ) {
     val definition = settingsPreferenceDefinition(preferenceKey) ?: return
-    val selected = preferences[preferenceKey] ?: fallbackValue ?: definition.defaultValue
+    val selected = preferences[preferenceKey] ?: definition.defaultValue
     MusicPage(
         definition.title,
         largeTitle = false,

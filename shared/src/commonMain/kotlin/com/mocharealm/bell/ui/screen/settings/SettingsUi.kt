@@ -68,6 +68,7 @@ expect fun SettingsListRow(
     showDisclosure: Boolean = onClick != null && trailing == null,
     titleColor: Color = Color.Unspecified,
     titleAlignment: TextAlign = TextAlign.Start,
+    multilineSubtitle: Boolean = false,
 )
 
 @Composable

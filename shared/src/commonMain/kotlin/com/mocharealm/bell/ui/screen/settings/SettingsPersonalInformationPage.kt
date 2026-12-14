@@ -4,9 +4,10 @@ package com.mocharealm.bell.ui.screen.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.name
 import com.mocharealm.bell.resources.settings_change_avatar
@@ -19,12 +20,15 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun PersonalInformationSettings(
     name: String,
+    account: AccountSettingsActions,
     foreground: Color,
     secondary: Color,
     groupColor: Color,
     dark: Boolean,
     navigate: (String) -> Unit,
 ) {
+    val uriHandler = LocalUriHandler.current
+    val protocol = account.operations.protocol
     val title = stringResource(Res.string.settings_personal_information)
     val nameLabel = stringResource(Res.string.name)
     val changeAvatar = stringResource(Res.string.settings_change_avatar)
@@ -44,26 +48,34 @@ internal fun PersonalInformationSettings(
                     SettingsDivider(dark)
                     SettingsTextActionRow(
                         changeAvatar,
+                        enabled = protocol != ServerProtocol.Subsonic,
                     ) {
-                        navigate(
-                            Routes.settingsInfo(
-                                Routes.SettingsPersonalInformation,
-                                "change-avatar",
+                        if (protocol == ServerProtocol.Plex) {
+                            uriHandler.openUri("https://app.plex.tv/desktop/#!/settings/account")
+                        } else
+                            navigate(
+                                Routes.settingsInfo(
+                                    Routes.SettingsPersonalInformation,
+                                    "change-avatar",
+                                )
                             )
-                        )
                     }
                 }
                 SettingsGroup(groupColor) {
                     SettingsTextActionRow(
                         changePassword,
                         showTopSeparator = false,
+                        enabled = account.operations.supportsPasswordChange,
                     ) {
-                        navigate(
-                            Routes.settingsInfo(
-                                Routes.SettingsPersonalInformation,
-                                "change-password",
+                        if (protocol == ServerProtocol.Plex) {
+                            uriHandler.openUri("https://app.plex.tv/desktop/#!/settings/account")
+                        } else
+                            navigate(
+                                Routes.settingsInfo(
+                                    Routes.SettingsPersonalInformation,
+                                    "change-password",
+                                )
                             )
-                        )
                     }
                 }
             }

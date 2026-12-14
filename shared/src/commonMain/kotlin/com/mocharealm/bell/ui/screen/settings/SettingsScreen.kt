@@ -136,17 +136,6 @@ internal fun SettingsScreen(
                         preferenceKey = Routes.settingsPreferenceKey(route).orEmpty(),
                         parentRoute = Routes.settingsPreferenceParent(route).orEmpty(),
                         preferences = preferences,
-                        fallbackValue =
-                            if (
-                                Routes.settingsPreferenceKey(route) == "audio.transitions" &&
-                                    state.autoMix
-                            ) {
-
-                                "crossfade"
-                            } else {
-
-                                null
-                            },
                         foreground = foreground,
                         secondary = secondary,
                         setPreference = actions.setPreference,
@@ -220,6 +209,7 @@ internal fun SettingsScreen(
                         Routes.SettingsPersonalInformation ->
                             PersonalInformationSettings(
                                 name,
+                                actions.account,
                                 foreground,
                                 secondary,
                                 groupColor,
@@ -275,6 +265,17 @@ internal fun SettingsScreen(
 
                         Routes.SettingsSoundCheck ->
                             SoundCheckSettings(
+                                preferences,
+                                actions.setPreference,
+                                foreground,
+                                secondary,
+                                groupColor,
+                                dark,
+                            )
+
+                        Routes.SettingsSongTransitions ->
+                            SongTransitionSettings(
+                                state.autoMix,
                                 preferences,
                                 actions.setPreference,
                                 foreground,

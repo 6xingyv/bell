@@ -21,8 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
@@ -41,9 +41,9 @@ import com.mocharealm.bell.resources.settings_address_assist
 import com.mocharealm.bell.resources.settings_address_assist_hint
 import com.mocharealm.bell.resources.settings_addresses
 import com.mocharealm.bell.resources.settings_reorder_address
-import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.MusicAccent
+import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.utils.displayText
 import org.jetbrains.compose.resources.stringResource
@@ -51,10 +51,10 @@ import sh.calvin.reorderable.ReorderableColumn
 
 @Composable
 internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: Color) {
-    val connections = account.connections
+    val connections = account.operations.connections
     val current by connections.current.collectAsState()
     val session = current ?: return
-    val operation = rememberSettingsAccountOperation()
+    val operation = rememberSettingsAccountOperation(account.errorMapper)
     val addresses = session.addresses
     var showInput by remember(session.storageServer) { mutableStateOf(false) }
     var input by remember(session.storageServer) { mutableStateOf(TextFieldValue()) }
@@ -118,29 +118,41 @@ internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: 
                                             title = address,
                                             modifier =
                                                 settingsGroupedRowBackground(
-                                                    first = index == 0,
-                                                    last = false,
-                                                    showBottomSeparator = true,
-                                                ).then(
-                                                    if (!active && !session.addressAssist && !operation.running)
-                                                        settingsGroupRowClick {
-                                                            operation.run {
-                                                                connections.selectAddress(address)
-                                                            }
-                                                        }
-                                                    else Modifier
-                                                ).semantics {
-                                                    selected = active
-                                                    if (addresses.size > 1 && !operation.running) {
-                                                        customActions =
-                                                            listOf(
-                                                                CustomAccessibilityAction(delete) {
-                                                                    remove(address)
-                                                                    true
+                                                        first = index == 0,
+                                                        last = false,
+                                                        showBottomSeparator = true,
+                                                    )
+                                                    .then(
+                                                        if (
+                                                            !active &&
+                                                                !session.addressAssist &&
+                                                                !operation.running
+                                                        )
+                                                            settingsGroupRowClick {
+                                                                operation.run {
+                                                                    connections.selectAddress(
+                                                                        address
+                                                                    )
                                                                 }
-                                                            )
-                                                    }
-                                                },
+                                                            }
+                                                        else Modifier
+                                                    )
+                                                    .semantics {
+                                                        selected = active
+                                                        if (
+                                                            addresses.size > 1 && !operation.running
+                                                        ) {
+                                                            customActions =
+                                                                listOf(
+                                                                    CustomAccessibilityAction(
+                                                                        delete
+                                                                    ) {
+                                                                        remove(address)
+                                                                        true
+                                                                    }
+                                                                )
+                                                        }
+                                                    },
                                             showDisclosure = false,
                                             showTopSeparator = false,
                                             trailing = {
@@ -177,7 +189,8 @@ internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: 
                                                                                 }
                                                                             )
                                                                         if (
-                                                                            index < addresses.lastIndex
+                                                                            index <
+                                                                                addresses.lastIndex
                                                                         )
                                                                             add(
                                                                                 CustomAccessibilityAction(
@@ -223,19 +236,19 @@ internal fun ServerAddressSettings(account: AccountSettingsActions, groupColor: 
                             enabled = !operation.running,
                             modifier =
                                 settingsGroupedRowBackground(
-                                    first = addresses.isEmpty(),
-                                    last = true,
-                                ).then(
-                                    settingsGroupRowClick(enabled = !operation.running) {
-                                        operation.clearError()
-                                        input = TextFieldValue()
-                                        showInput = true
-                                    }
-                                ),
+                                        first = addresses.isEmpty(),
+                                        last = true,
+                                    )
+                                    .then(
+                                        settingsGroupRowClick(enabled = !operation.running) {
+                                            operation.clearError()
+                                            input = TextFieldValue()
+                                            showInput = true
+                                        }
+                                    ),
                         )
                     }
-                    if (!showInput)
-                        operation.error?.let { SettingsFooter(it.displayText()) }
+                    if (!showInput) operation.error?.let { SettingsFooter(it.displayText()) }
                 }
             }
         }

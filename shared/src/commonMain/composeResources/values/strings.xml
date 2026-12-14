@@ -90,6 +90,9 @@
     <string name="error_request">Server request failed (%1$s)</string>
     <string name="error_delete_forbidden">Your account doesn’t have permission to delete items.</string>
     <string name="library_empty_title">Your library is empty</string>
+    <string name="sing">Sing</string>
+    <string name="sing_pitch">Pitch</string>
+    <string name="mixing">Mixing</string>
     <string name="original_audio">Original audio</string>
     <string name="search_empty_description">Try another song, album, or artist.</string>
     <string name="search_empty_title">No music found</string>
@@ -120,8 +123,6 @@
     <string name="name">Name</string>
     <string name="name_ascending">Name, ascending</string>
     <string name="name_descending">Name, descending</string>
-
-
     <string name="new_playlist">New Playlist</string>
     <string name="playlist_title">Playlist Title</string>
     <string name="choose_playlist_cover">Choose playlist cover</string>
@@ -181,6 +182,7 @@
 
     <string name="user_avatar">User avatar</string>
     <string name="username">Username</string>
+    <string name="learn_more">Learn more</string>
 
     <string name="queue_title">Queue</string>
     <string name="continue_playing">Continue playing</string>
@@ -190,7 +192,6 @@
     <string name="clear_history_confirmation">Clear your listening history?</string>
     <string name="clear_queue_confirmation">Clear the queue?</string>
     <string name="autoplay">Autoplay</string>
-    <string name="automix">Auto mix</string>
     <string name="reorder_song">Reorder song</string>
     <string name="move_song_up">Move up</string>
     <string name="move_song_down">Move down</string>
@@ -313,7 +314,18 @@
     <string name="settings_off">Off</string>
     <string name="sound_check">Sound Check</string>
     <string name="settings_song_transitions">Song Transitions</string>
+    <string name="settings_song_transitions_description">Seamlessly blends beginnings and endings of songs together. Albums and some other genres will still play without transitions.</string>
+    <string name="automix">AutoMix</string>
     <string name="settings_crossfade">Crossfade</string>
+    <string name="settings_transition_style">Transition Style</string>
+    <string name="settings_transition_style_footer">AutoMix requires Bell Music Analysis or a compatible server plugin.</string>
+    <string name="settings_crossfade_description">Simple song transitions from one to the next for a set duration.</string>
+    <string name="settings_automix_description">Songs transition at the perfect moment, based on the analysis of the music.</string>
+    <string name="settings_crossfade_duration">Crossfade Duration</string>
+    <plurals name="settings_crossfade_seconds">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
     <string name="settings_album">Album</string>
     <string name="settings_track">Track</string>
     <string name="settings_normalization_mode">Normalization Mode</string>

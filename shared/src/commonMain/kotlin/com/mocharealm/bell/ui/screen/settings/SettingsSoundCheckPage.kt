@@ -62,6 +62,7 @@ internal fun SoundCheckSettings(
                         SettingsSection(mode, secondary) {
                             SettingsGroup(groupColor) {
                                 SettingsSelectionRow(
+                                    multilineSubtitle = true,
                                     title = automatic,
                                     subtitle = decideByQueue,
                                     selected =
@@ -73,6 +74,7 @@ internal fun SoundCheckSettings(
                                 }
                                 SettingsDivider(dark)
                                 SettingsSelectionRow(
+                                    multilineSubtitle = true,
                                     title = album,
                                     subtitle = albumDescription,
                                     selected = preferences["audio.soundCheckMode"] == "album",
@@ -81,6 +83,7 @@ internal fun SoundCheckSettings(
                                 }
                                 SettingsDivider(dark)
                                 SettingsSelectionRow(
+                                    multilineSubtitle = true,
                                     title = track,
                                     subtitle = trackDescription,
                                     selected = preferences["audio.soundCheckMode"] == "track",

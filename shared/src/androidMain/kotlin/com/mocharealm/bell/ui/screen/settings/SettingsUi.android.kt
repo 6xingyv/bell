@@ -87,6 +87,7 @@ actual fun SettingsListRow(
     showDisclosure: Boolean,
     titleColor: Color,
     titleAlignment: TextAlign,
+    multilineSubtitle: Boolean,
 ) {
     GlasmioListRow(
         title = title,
@@ -102,6 +103,7 @@ actual fun SettingsListRow(
         showDisclosure = showDisclosure,
         titleColor = titleColor,
         titleAlignment = titleAlignment,
+        multilineSubtitle = multilineSubtitle,
     )
 }
 

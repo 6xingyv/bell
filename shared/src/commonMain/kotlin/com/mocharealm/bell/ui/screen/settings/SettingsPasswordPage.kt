@@ -22,7 +22,7 @@ internal fun PasswordSettings(
     groupColor: Color,
     done: () -> Unit,
 ) {
-    val operation = rememberSettingsAccountOperation()
+    val operation = rememberSettingsAccountOperation(account.errorMapper)
     var current by remember { mutableStateOf("") }
     var replacement by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
@@ -57,7 +57,7 @@ internal fun PasswordSettings(
                 val password = replacement
                 val previous = current
                 operation.run {
-                    account.updatePassword(previous, password)
+                    account.operations.updatePassword(previous, password)
                     current = ""
                     replacement = ""
                     confirmation = ""

@@ -16,14 +16,14 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun AvatarSettings(account: AccountSettingsActions, groupColor: Color, done: () -> Unit) {
-    val operation = rememberSettingsAccountOperation()
+    val operation = rememberSettingsAccountOperation(account.errorMapper)
     var invalidImage by remember { mutableStateOf(false) }
     val pick =
         rememberPlaylistCoverPicker(
             onPicked = { jpeg ->
                 invalidImage = false
                 operation.run {
-                    account.updateAvatar(jpeg)
+                    account.operations.updateAvatar(jpeg)
                     done()
                 }
             },

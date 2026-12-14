@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.visible
 import androidx.compose.foundation.layout.width
@@ -105,6 +106,7 @@ actual fun SettingsListRow(
     showDisclosure: Boolean,
     titleColor: Color,
     titleAlignment: TextAlign,
+    multilineSubtitle: Boolean,
 ) {
     val dark = LocalMusicDark.current
     val foreground = if (dark) Color.White else Color.Black
@@ -120,12 +122,15 @@ actual fun SettingsListRow(
         }
         Row(
             Modifier.fillMaxWidth()
-                .height(if (subtitle == null) 52.dp else 68.dp)
+                .then(
+                    if (multilineSubtitle && subtitle != null) Modifier.heightIn(min = 68.dp)
+                    else Modifier.height(if (subtitle == null) 52.dp else 68.dp)
+                )
                 .then(
                     if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick)
                     else Modifier
                 )
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp, vertical = if (multilineSubtitle && subtitle != null) 10.dp else 0.dp)
                 .alpha(if (enabled) 1f else .4f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -146,7 +151,9 @@ actual fun SettingsListRow(
                     align = titleAlignment,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                subtitle?.let { MusicText(it, 14, secondary, lines = 1) }
+                subtitle?.let {
+                    MusicText(it, 14, secondary, lines = if (multilineSubtitle) Int.MAX_VALUE else 1)
+                }
             }
             detail?.let {
                 Spacer(Modifier.width(8.dp))

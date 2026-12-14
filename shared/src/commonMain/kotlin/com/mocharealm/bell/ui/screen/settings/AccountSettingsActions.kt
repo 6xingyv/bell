@@ -1,75 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.settings
 
-import com.mocharealm.bell.domain.model.ServerProtocol
-import com.mocharealm.bell.domain.model.Session
-import com.mocharealm.bell.domain.repository.AccountRepository
-import com.mocharealm.bell.domain.repository.ActiveSessionRepository
-import com.mocharealm.bell.domain.usecase.ManageServerConnections
-import kotlinx.coroutines.ensureActive
+import com.mocharealm.bell.domain.model.MusicErrorMapper
+import com.mocharealm.bell.domain.usecase.ManageAccount
 
-internal class AccountSettingsActions(
-    private val account: AccountRepository,
-    private val sessions: ActiveSessionRepository,
-    val connections: ManageServerConnections,
-    private val switchSession: suspend (Session?, Session) -> Unit,
-    private val onAvatarChanged: () -> Unit,
-) {
-    val deviceId
-        get() = sessions.current.value?.deviceId
-
-    private fun session() = requireNotNull(sessions.current.value)
-
-    suspend fun quickConnectEnabled() = account.quickConnectEnabled(session())
-
-    suspend fun supportsQuickConnect() = account.supportsQuickConnect(session())
-
-    suspend fun authorize(code: String) {
-        require(account.authorizeQuickConnect(session(), code))
-    }
-
-    suspend fun devices() = account.listDevices(session())
-
-    suspend fun removeDevice(id: String) = account.removeDevice(session(), id)
-
-    suspend fun updatePassword(current: String, replacement: String) =
-        account.updatePassword(session(), current, replacement)
-
-    suspend fun updateAvatar(jpeg: ByteArray) {
-        val session = session()
-        account.updateAvatar(session, jpeg)
-        if (sessions.current.value == session) onAvatarChanged()
-    }
-
-    suspend fun detectServerProtocol(address: String) = account.detectServerProtocol(address)
-
-    suspend fun addPlexServer(address: String, openBrowser: (String) -> Unit) {
-        val previous = session()
-        val next = account.authorizePlex(address, previous.deviceId, openBrowser)
-        kotlin.coroutines.coroutineContext.ensureActive()
-        switchSession(previous, next)
-    }
-
-    suspend fun addServer(
-        address: String,
-        username: String,
-        password: String,
-        protocol: ServerProtocol,
-    ) {
-        val previous = session()
-        val next = account.login(address, username, password, previous.deviceId, protocol)
-        switchSession(previous, next)
-    }
-
-    suspend fun switchServer(saved: Session) {
-        val previous = sessions.current.value
-        switchSession(previous, connections.connect(saved))
-    }
-
-    suspend fun refreshServerName() {
-        val session = session()
-        val name = account.serverName(session)
-        if (sessions.current.value == session && name.isNotBlank())
-            sessions.setCurrent(session.copy(serverName = name))
-    }
-}
+internal data class AccountSettingsActions(
+    val operations: ManageAccount,
+    val errorMapper: MusicErrorMapper,
+)

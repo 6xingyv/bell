@@ -11,8 +11,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.mocharealm.bell.data.network.networkMusicError
 import com.mocharealm.bell.domain.model.MusicError
+import com.mocharealm.bell.domain.model.MusicErrorMapper
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.utils.displayText
 import kotlinx.coroutines.CancellationException
@@ -20,7 +20,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-internal class SettingsAccountOperation(private val scope: CoroutineScope) {
+internal class SettingsAccountOperation(
+    private val scope: CoroutineScope,
+    private val errorMapper: MusicErrorMapper,
+) {
     var running by mutableStateOf(false)
         private set
 
@@ -47,7 +50,7 @@ internal class SettingsAccountOperation(private val scope: CoroutineScope) {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                this@SettingsAccountOperation.error = networkMusicError(error)
+                this@SettingsAccountOperation.error = errorMapper.map(error)
             } finally {
                 running = false
             }
@@ -56,9 +59,11 @@ internal class SettingsAccountOperation(private val scope: CoroutineScope) {
 }
 
 @Composable
-internal fun rememberSettingsAccountOperation(): SettingsAccountOperation {
+internal fun rememberSettingsAccountOperation(
+    errorMapper: MusicErrorMapper
+): SettingsAccountOperation {
     val scope = rememberCoroutineScope()
-    return remember(scope) { SettingsAccountOperation(scope) }
+    return remember(scope, errorMapper) { SettingsAccountOperation(scope, errorMapper) }
 }
 
 @Composable

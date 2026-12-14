@@ -20,13 +20,13 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun DevicesSettings(account: AccountSettingsActions, groupColor: Color) {
-    val operation = rememberSettingsAccountOperation()
+    val operation = rememberSettingsAccountOperation(account.errorMapper)
     var devices by remember { mutableStateOf<List<AccountDevice>?>(null) }
     var pendingRemoval by remember { mutableStateOf<AccountDevice?>(null) }
-    LaunchedEffect(account) { operation.run { devices = account.devices() } }
+    LaunchedEffect(account) { operation.run { devices = account.operations.devices() } }
     SettingsAccountForm(stringResource(Res.string.settings_devices), groupColor, operation) {
         devices?.forEachIndexed { index, device ->
-            val current = device.id == account.deviceId
+            val current = device.id == account.operations.deviceId
             SettingsListRow(
                 title = device.name.ifBlank { device.appName.ifBlank { device.id } },
                 subtitle =
@@ -63,7 +63,7 @@ internal fun DevicesSettings(account: AccountSettingsActions, groupColor: Color)
                         {
                             pendingRemoval = null
                             operation.run {
-                                account.removeDevice(device.id)
+                                account.operations.removeDevice(device.id)
                                 devices = devices?.filterNot { it.id == device.id }
                             }
                         },

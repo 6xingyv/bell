@@ -37,15 +37,19 @@ internal fun ServerNameSettings(
     groupColor: Color,
     done: () -> Unit,
 ) {
-    val current by account.connections.current.collectAsState()
-    val saved by account.connections.inactive.collectAsState()
-    val operation = rememberSettingsAccountOperation()
+    val current by account.operations.connections.current.collectAsState()
+    val saved by account.operations.connections.inactive.collectAsState()
+    val operation = rememberSettingsAccountOperation(account.errorMapper)
     var showInput by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf(TextFieldValue()) }
     var formRevision by remember { mutableStateOf(0) }
     val protocol =
         key(formRevision) {
-            rememberServerProtocolSelection(address.text, showInput, account::detectServerProtocol)
+            rememberServerProtocolSelection(
+                address.text,
+                showInput,
+                account.operations::detectServerProtocol,
+            )
         }
     val isPlex = protocol.selected == ServerProtocol.Plex
     val openBrowser = LocalUriHandler.current
@@ -83,7 +87,7 @@ internal fun ServerNameSettings(
                                     else {
                                         {
                                             operation.run {
-                                                account.switchServer(session)
+                                                account.operations.switchServer(session)
                                                 done()
                                             }
                                         }
@@ -115,7 +119,7 @@ internal fun ServerNameSettings(
                             showTopSeparator = false,
                             enabled = !operation.running,
                         ) {
-                            operation.run { account.refreshServerName() }
+                            operation.run { account.operations.refreshServerName() }
                         }
                     }
                     if (!showInput) operation.error?.let { SettingsFooter(it.displayText()) }
@@ -155,9 +159,12 @@ internal fun ServerNameSettings(
                         if (selected != null)
                             operation.run {
                                 if (selected == ServerProtocol.Plex) {
-                                    account.addPlexServer(address.text.trim(), openBrowser::openUri)
+                                    account.operations.addPlexServer(
+                                        address.text.trim(),
+                                        openBrowser::openUri,
+                                    )
                                 } else {
-                                    account.addServer(
+                                    account.operations.addServer(
                                         address.text.trim(),
                                         username.trim(),
                                         password,

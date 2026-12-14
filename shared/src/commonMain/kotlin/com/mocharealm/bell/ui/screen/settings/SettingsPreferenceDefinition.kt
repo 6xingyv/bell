@@ -12,7 +12,6 @@ import com.mocharealm.bell.resources.settings_animated_art
 import com.mocharealm.bell.resources.settings_artworks
 import com.mocharealm.bell.resources.settings_automatic
 import com.mocharealm.bell.resources.settings_cellular_streaming
-import com.mocharealm.bell.resources.settings_crossfade
 import com.mocharealm.bell.resources.settings_dark
 import com.mocharealm.bell.resources.settings_downloads
 import com.mocharealm.bell.resources.settings_first_screen
@@ -26,7 +25,6 @@ import com.mocharealm.bell.resources.settings_original_quality
 import com.mocharealm.bell.resources.settings_phonetics_preference
 import com.mocharealm.bell.resources.settings_plus
 import com.mocharealm.bell.resources.settings_plus_effect
-import com.mocharealm.bell.resources.settings_song_transitions
 import com.mocharealm.bell.resources.settings_streaming_music
 import com.mocharealm.bell.resources.settings_system
 import com.mocharealm.bell.resources.settings_theme
@@ -60,12 +58,6 @@ internal fun settingsPreferenceDefinition(key: String): SettingsPreferenceDefini
     val wifiOnly = stringResource(Res.string.settings_wifi_only)
     val cache = listOf("256 MB", "512 MB", "1 GB", "2 GB")
     return when (key) {
-        "audio.transitions" ->
-            SettingsPreferenceDefinition(
-                stringResource(Res.string.settings_song_transitions),
-                "off",
-                listOf(off to "off", stringResource(Res.string.settings_crossfade) to "crossfade"),
-            )
         "data.cellularQuality" ->
             SettingsPreferenceDefinition(
                 stringResource(Res.string.settings_cellular_streaming),

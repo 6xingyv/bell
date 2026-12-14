@@ -3,8 +3,8 @@ package com.mocharealm.bell.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import com.mocharealm.bell.data.network.networkMusicError
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.MusicErrorMapper
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
 import com.mocharealm.bell.domain.playback.PlaybackSessionController
@@ -13,8 +13,10 @@ import com.mocharealm.bell.domain.repository.BellRepositories
 import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
+import com.mocharealm.bell.domain.usecase.AccountSessionCoordinator
 import com.mocharealm.bell.domain.usecase.AuthenticateSession
 import com.mocharealm.bell.domain.usecase.LoadCredits
+import com.mocharealm.bell.domain.usecase.ManageAccount
 import com.mocharealm.bell.domain.usecase.ManageServerConnections
 import com.mocharealm.bell.domain.usecase.ResolveServerName
 import com.mocharealm.bell.ui.mvi.rememberFeatureViewModel
@@ -26,7 +28,6 @@ import com.mocharealm.bell.ui.screen.settings.AccountSettingsActions
 import com.mocharealm.bell.ui.screen.settings.AccountSettingsViewModel
 import com.mocharealm.bell.ui.screen.settings.ClientPreferencesViewModel
 import com.mocharealm.bell.ui.screen.settings.SettingsScreenActions
-import com.mocharealm.bell.ui.session.AccountSessionCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +55,7 @@ internal fun rememberBellAppAccountFeatures(
     clientPreferences: ClientPreferencesRepository,
     diagnostics: DiagnosticReporter,
     deviceId: String,
+    errorMapper: MusicErrorMapper,
     playback: PlaybackSessionController,
     runtime: PlaybackRuntimeController,
     playbackState: StateFlow<PlaybackUiState>,
@@ -64,15 +66,18 @@ internal fun rememberBellAppAccountFeatures(
 ): BellAppAccountFeatures {
     val preferenceViewModel =
         rememberFeatureViewModel(sessions) {
-            ClientPreferencesViewModel(clientPreferences, playback, runtime)
+            ClientPreferencesViewModel(clientPreferences)
         }
     val accountActions = remember {
         AccountSettingsActions(
-            repositories.account,
-            sessions,
-            connections,
-            accountSession::switchServer,
-            onAvatarChanged,
+            ManageAccount(
+                repositories.account,
+                sessions,
+                connections,
+                accountSession::switchServer,
+                onAvatarChanged,
+            ),
+            errorMapper,
         )
     }
     val settingsActions = remember {
@@ -133,9 +138,9 @@ internal fun rememberBellAppAccountFeatures(
                 loginWithProtocol = { server, user, password, protocol ->
                     authenticate(server, user, password, deviceId, protocol)
                 },
-                mapError = ::networkMusicError,
+                mapError = errorMapper::map,
                 inactive = connections.inactive,
-                resume = accountActions::switchServer,
+                resume = accountActions.operations::switchServer,
             )
         }
     return BellAppAccountFeatures(

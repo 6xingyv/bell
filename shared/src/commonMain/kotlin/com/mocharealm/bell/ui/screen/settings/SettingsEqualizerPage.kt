@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.settings
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -11,6 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.domain.model.EQUALIZER_ENABLED
+import com.mocharealm.bell.domain.model.EQUALIZER_PROFILE
+import com.mocharealm.bell.domain.model.equalizerBands
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.settings_eq_classical
 import com.mocharealm.bell.resources.settings_eq_custom
@@ -26,35 +30,7 @@ import com.mocharealm.bell.ui.nav.MusicPage
 import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.stringResource
 
-private const val ENABLED = "audio.equalizer.enabled"
-private const val PROFILE = "audio.equalizer.profile"
-private val presets =
-    mapOf(
-        "flat" to listOf(0, 0, 0, 0, 0),
-        "classical" to listOf(4, 2, 0, 2, 4),
-        "jazz" to listOf(4, 2, -2, 2, 5),
-        "pop" to listOf(-1, 2, 4, 1, -2),
-        "rock" to listOf(5, 3, -1, 3, 5),
-    )
 private val bandLabels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
-
-private fun equalizerBands(profile: String): List<Int> =
-    presets[profile]
-        ?: profile
-            .removePrefix("custom:")
-            .split(',')
-            .mapNotNull(String::toIntOrNull)
-            .takeIf { it.size == bandLabels.size }
-            ?.map { it.coerceIn(-12, 12) }
-        ?: presets.getValue("flat")
-
-internal fun equalizerSettings(preferences: Map<String, String>): Int {
-    if (preferences[ENABLED] != "true") return 0
-    val bands = equalizerBands(preferences[PROFILE] ?: "flat")
-    return bands.foldIndexed(1 shl 25) { index, packed, gain ->
-        packed or ((gain + 12) shl (index * 5))
-    }
-}
 
 @Composable
 internal fun EqualizerSettings(
@@ -73,52 +49,63 @@ internal fun EqualizerSettings(
             "pop" to stringResource(Res.string.settings_eq_pop),
             "rock" to stringResource(Res.string.settings_eq_rock),
         )
-    val enabled = preferences[ENABLED] == "true"
-    val profile = preferences[PROFILE] ?: "flat"
+    val enabled = preferences[EQUALIZER_ENABLED] == "true"
+    val profile = preferences[EQUALIZER_PROFILE] ?: "flat"
     var bands by remember(profile) { mutableStateOf(equalizerBands(profile)) }
     MusicPage(title, largeTitle = false, horizontalInset = 20.dp, alwaysShowTopBarTitle = true) {
         item(key = "equalizer-settings") {
-            SettingsGroup(groupColor) {
-                SettingsListRow(
-                    title = title,
-                    showTopSeparator = false,
-                    trailing = {
-                        SettingsNativeSwitch(enabled, { setPreference(ENABLED, it.toString()) })
-                    },
-                )
-                if (enabled) {
+            Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                SettingsGroup(groupColor) {
                     SettingsListRow(
-                        title = presetTitle,
+                        title = title,
+                        showTopSeparator = false,
                         trailing = {
-                            val options =
-                                if (profile in titles) titles else titles + (profile to customTitle)
-                            SettingsPopupSelector(profile, options) { selected ->
-                                if (selected != profile) setPreference(PROFILE, selected)
-                            }
+                            SettingsNativeSwitch(
+                                enabled,
+                                { setPreference(EQUALIZER_ENABLED, it.toString()) },
+                            )
                         },
                     )
-                    bandLabels.forEachIndexed { index, label ->
-                        val gain = bands[index]
-                        Column {
-                            SettingsListRow(
-                                title = label,
-                                detail =
-                                    stringResource(Res.string.settings_eq_gain, gain.toString()),
-                            )
-                            Column(Modifier.padding(horizontal = 16.dp)) {
-                                BellSlider(
-                                    value = gain.toFloat(),
-                                    change = { value ->
-                                        bands = bands.mapIndexed { i, previous ->
-                                            if (i == index) value.roundToInt().coerceIn(-12, 12)
-                                            else previous
-                                        }
-                                    },
-                                    range = -12f..12f,
-                                    finished = {
-                                        setPreference(PROFILE, "custom:" + bands.joinToString(","))
-                                    },
+                }
+                if (enabled) {
+                    SettingsGroup(groupColor) {
+                        SettingsListRow(
+                            title = presetTitle,
+                            showTopSeparator = false,
+                            trailing = {
+                                val options =
+                                    if (profile in titles) titles else titles + (profile to customTitle)
+                                SettingsPopupSelector(profile, options) { selected ->
+                                    if (selected != profile) setPreference(EQUALIZER_PROFILE, selected)
+                                }
+                            },
+                        )
+                        bandLabels.forEachIndexed { index, label ->
+                            val gain = bands[index]
+                            Column {
+                                SettingsListRow(
+                                    title = label,
+                                    detail =
+                                        stringResource(Res.string.settings_eq_gain, gain.toString()),
                                 )
+                                Column(Modifier.padding(horizontal = 16.dp)) {
+                                    BellSlider(
+                                        value = gain.toFloat(),
+                                        change = { value ->
+                                            bands = bands.mapIndexed { i, previous ->
+                                                if (i == index) value.roundToInt().coerceIn(-12, 12)
+                                                else previous
+                                            }
+                                        },
+                                        range = -12f..12f,
+                                        finished = {
+                                            setPreference(
+                                                EQUALIZER_PROFILE,
+                                                "custom:" + bands.joinToString(","),
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

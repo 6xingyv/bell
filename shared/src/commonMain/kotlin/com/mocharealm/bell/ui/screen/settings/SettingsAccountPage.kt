@@ -18,8 +18,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.account
 import com.mocharealm.bell.resources.cancel
@@ -60,6 +62,7 @@ internal fun AccountSettings(
     canManageDevices: Boolean,
     sessionRevision: Long,
 ) {
+    val openBrowser = LocalUriHandler.current
     val title = stringResource(Res.string.account)
     val personalInformation = stringResource(Res.string.settings_personal_information)
     val quickConnect = stringResource(Res.string.settings_quick_connect)
@@ -75,7 +78,7 @@ internal fun AccountSettings(
     LaunchedEffect(server, sessionRevision, accountActions) {
         supportsQuickConnect = false
         try {
-            supportsQuickConnect = accountActions.supportsQuickConnect()
+            supportsQuickConnect = accountActions.operations.supportsQuickConnect()
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -117,9 +120,13 @@ internal fun AccountSettings(
                         Color(0xFF8E8E93),
                         foreground,
                         secondary,
-                        enabled = canManageDevices,
+                        enabled =
+                            canManageDevices ||
+                                accountActions.operations.protocol == ServerProtocol.Plex,
                     ) {
-                        navigate(Routes.settingsInfo(Routes.SettingsAccount, "devices"))
+                        if (accountActions.operations.protocol == ServerProtocol.Plex)
+                            openBrowser.openUri("https://app.plex.tv/desktop/#!/settings/devices")
+                        else navigate(Routes.settingsInfo(Routes.SettingsAccount, "devices"))
                     }
                 }
                 SettingsGroup(groupColor) {
@@ -190,7 +197,7 @@ private fun QuickConnectActionRow(
     foreground: Color,
     secondary: Color,
 ) {
-    val operation = rememberSettingsAccountOperation()
+    val operation = rememberSettingsAccountOperation(account.errorMapper)
     var dialogVisible by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf<Boolean?>(null) }
     var code by remember { mutableStateOf("") }
@@ -218,7 +225,7 @@ private fun QuickConnectActionRow(
         enabled = null
         code = ""
         operation.run {
-            enabled = account.quickConnectEnabled()
+            enabled = account.operations.quickConnectEnabled()
             dialogVisible = true
         }
     }
@@ -245,12 +252,13 @@ private fun QuickConnectActionRow(
                             {
                                 val submitted = code
                                 operation.run {
-                                    account.authorize(submitted)
+                                    account.operations.authorize(submitted)
                                     dismiss()
                                 }
                             },
                             enabled =
-                                code.length == 6 && code.all { it in '0'..'9' } &&
+                                code.length == 6 &&
+                                    code.all { it in '0'..'9' } &&
                                     !operation.running,
                         )
                     )

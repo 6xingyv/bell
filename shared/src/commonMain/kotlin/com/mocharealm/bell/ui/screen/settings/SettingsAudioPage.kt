@@ -4,14 +4,14 @@ package com.mocharealm.bell.ui.screen.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.domain.playback.SongTransition
+import com.mocharealm.bell.domain.playback.songTransition
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.settings_audio
 import com.mocharealm.bell.resources.settings_audio_engine
 import com.mocharealm.bell.resources.settings_automatic
-import com.mocharealm.bell.resources.settings_crossfade
 import com.mocharealm.bell.resources.settings_decoder
 import com.mocharealm.bell.resources.settings_equalizer
 import com.mocharealm.bell.resources.settings_ffmpeg
@@ -42,7 +42,6 @@ internal fun AudioSettings(
     val transitions = stringResource(Res.string.settings_song_transitions)
     val engine = stringResource(Res.string.settings_audio_engine)
     val off = stringResource(Res.string.settings_off)
-    val crossfade = stringResource(Res.string.settings_crossfade)
     val decoder = stringResource(Res.string.settings_decoder)
     val spatial = stringResource(Res.string.settings_spatial_audio)
     val output = stringResource(Res.string.settings_output)
@@ -77,19 +76,19 @@ internal fun AudioSettings(
                         navigate(Routes.SettingsSoundCheck)
                     }
                     SettingsDivider(dark)
-                    SettingsChoiceRow(
+                    SettingsNavigationRow(
                         title = transitions,
-                        value =
-                            preferences["audio.transitions"] ?: if (autoMix) "crossfade" else "off",
-                        options =
-                            listOf(
-                                off to "off",
-                                crossfade to "crossfade",
-                            ),
+                        symbol = null,
+                        tileColor = foreground,
                         foreground = foreground,
                         secondary = secondary,
-                        preferenceKey = "audio.transitions",
-                    )
+                        value = songTransitionLabel(
+                            preferences.songTransition() ?: if (autoMix) SongTransition.AutoMix
+                            else SongTransition.Off,
+                        ),
+                    ) {
+                        navigate(Routes.SettingsSongTransitions)
+                    }
                 }
                 SettingsSection(engine, secondary) {
                     SettingsGroup(groupColor) {
