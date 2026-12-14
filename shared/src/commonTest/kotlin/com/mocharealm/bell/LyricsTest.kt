@@ -3,7 +3,6 @@ package com.mocharealm.bell
 
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
-import com.mocharealm.bell.domain.lyrics.display
 import com.mocharealm.bell.domain.lyrics.translationTracks
 import com.mocharealm.bell.domain.model.LyricArtist
 import com.mocharealm.bell.domain.model.LyricDocument
@@ -12,6 +11,7 @@ import com.mocharealm.bell.domain.model.LyricLine
 import com.mocharealm.bell.domain.model.LyricMetadata
 import com.mocharealm.bell.domain.model.LyricSyllable
 import com.mocharealm.bell.domain.model.LyricTrack
+import com.mocharealm.bell.ui.screen.player.display
 import com.mocharealm.bell.ui.utils.isMusicPhoneticCaption
 import com.mocharealm.bell.ui.utils.musicPhoneticsForDisplay
 import com.mocharealm.bell.ui.utils.needsMusicPhonetics

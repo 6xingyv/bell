@@ -10,11 +10,8 @@ import androidx.compose.runtime.setValue
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.mocharealm.accompanist.lyrics.core.utils.withPhonetics
-import com.mocharealm.bell.domain.lyrics.DisplayLyrics
-import com.mocharealm.bell.domain.lyrics.display
 import com.mocharealm.bell.domain.lyrics.lyricLanguageMatches
 import com.mocharealm.bell.domain.lyrics.translationTracks
-import com.mocharealm.bell.domain.lyrics.withoutKaraoke
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.LyricKind
 import com.mocharealm.bell.resources.Res
@@ -55,8 +52,10 @@ internal fun rememberPlayerLyricsPresentation(
     val text_hide_translation = stringResource(Res.string.hide_translation)
     val text_show_translation = stringResource(Res.string.show_translation)
 
-    val translationLanguagePreference = state.clientPreferences["lyrics.translationLanguage"] ?: "system"
-    var language by remember(item.id, translationLanguagePreference) { mutableStateOf<String?>(null) }
+    val translationLanguagePreference =
+        state.clientPreferences["lyrics.translationLanguage"] ?: "system"
+    var language by
+        remember(item.id, translationLanguagePreference) { mutableStateOf<String?>(null) }
     val systemLanguage = systemLanguageTag()
     val configuredLanguage = state.clientPreferences["general.language"] ?: "system"
     val deviceRegion =
@@ -73,8 +72,8 @@ internal fun rememberPlayerLyricsPresentation(
             else -> configuredLanguage
         }
     val translationLanguage =
-        language ?:
-            if (translationLanguagePreference == "system") systemLanguage
+        language
+            ?: if (translationLanguagePreference == "system") systemLanguage
             else translationLanguagePreference
     val phoneticsPreference = state.clientPreferences["lyrics.phonetics"] ?: "automatic"
     val karaokeEnabled = state.clientPreferences["lyrics.karaokeWhenAvailable"] != "false"
@@ -126,21 +125,24 @@ internal fun rememberPlayerLyricsPresentation(
                     val supplied = if (karaokeEnabled) enriched else enriched.withoutKaraoke()
                     if (!generatePhonetics || supplied.hasPhonetics()) supplied
                     else
-                        supplied.copy(
-                            timed = display.timed
-                                .withPhonetics(phoneticProvider)
-                                .musicPhoneticsForDisplay(),
-                            phonetics =
-                                if (display.kind == LyricKind.Unsynced) {
-                                    display.lines.map { row ->
-                                        if (row.first.needsMusicPhonetics())
-                                            phoneticProvider
-                                                .getPhonetic(row.first, lyricsLanguageTag)
-                                                .takeIf { it.isMusicPhoneticCaption() }
-                                        else null
-                                    }
-                                } else supplied.phonetics,
-                        ).let { if (karaokeEnabled) it else it.withoutKaraoke() }
+                        supplied
+                            .copy(
+                                timed =
+                                    display.timed
+                                        .withPhonetics(phoneticProvider)
+                                        .musicPhoneticsForDisplay(),
+                                phonetics =
+                                    if (display.kind == LyricKind.Unsynced) {
+                                        display.lines.map { row ->
+                                            if (row.first.needsMusicPhonetics())
+                                                phoneticProvider
+                                                    .getPhonetic(row.first, lyricsLanguageTag)
+                                                    .takeIf { it.isMusicPhoneticCaption() }
+                                            else null
+                                        }
+                                    } else supplied.phonetics,
+                            )
+                            .let { if (karaokeEnabled) it else it.withoutKaraoke() }
                 }
         }
     val translationTracks =
@@ -154,14 +156,16 @@ internal fun rememberPlayerLyricsPresentation(
     val hasTranslations = translationTracks.isNotEmpty()
     val selectedLanguage = language
     val selectedTranslationIndex =
-        translationTracks.indexOfFirst { track ->
-            when {
-                selectedLanguage == null ->
-                    lyricLanguageMatches(track.language, translationLanguage)
-                selectedLanguage.isBlank() -> track.language.isNullOrBlank()
-                else -> lyricLanguageMatches(track.language, selectedLanguage)
+        translationTracks
+            .indexOfFirst { track ->
+                when {
+                    selectedLanguage == null ->
+                        lyricLanguageMatches(track.language, translationLanguage)
+                    selectedLanguage.isBlank() -> track.language.isNullOrBlank()
+                    else -> lyricLanguageMatches(track.language, selectedLanguage)
+                }
             }
-        }.takeIf { it >= 0 } ?: 0
+            .takeIf { it >= 0 } ?: 0
     val languageMenu = buildList {
         if (phoneticsPreference != "off")
             add(
@@ -195,8 +199,7 @@ internal fun rememberPlayerLyricsPresentation(
                     MusicMenuAction(
                         track.language?.takeIf(String::isNotBlank)
                             ?: stringResource(Res.string.translation_language, index + 1),
-                        if (index == selectedTranslationIndex) "check"
-                        else "translation",
+                        if (index == selectedTranslationIndex) "check" else "translation",
                         separatorBefore = index == 0,
                     ) {
                         language = track.language ?: ""
