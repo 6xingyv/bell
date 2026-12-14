@@ -6,15 +6,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.visible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.dp
-import com.kyant.capsule.ContinuousRoundedRectangle
+import com.kyant.shapes.RoundedRectangle
 import com.mocharealm.bell.ui.composables.LocalMusicDark
-import com.mocharealm.bell.ui.composables.LocalMusicMenuRecording
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicText
+import com.mocharealm.bell.ui.composables.RequireMusicMenuRecording
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.defaultGlassColors
 import io.github.neoruaa.glasmio.glass.GlassSurface
@@ -60,7 +59,7 @@ internal actual fun QueueDraggedSurface(
     lift: Float,
     content: @Composable () -> Unit,
 ) {
-    val shape = ContinuousRoundedRectangle(10.dp)
+    val shape = RoundedRectangle(10.dp)
     CompositionLocalProvider(LocalGlassColors provides defaultGlassColors(true, MusicAccent)) {
         GlassSurface(
             modifier.shadow(14.dp * lift, shape, clip = false),
@@ -85,7 +84,7 @@ internal actual fun QueueConfirmationAlert(
     dismiss: () -> Unit,
     action: () -> Unit,
 ) {
-    val owner = LocalMusicMenuRecording.current
+    val backdrop = LocalBlurBackdrop.current
     val dark = LocalMusicDark.current
     CompositionLocalProvider(LocalGlassColors provides defaultGlassColors(dark, MusicAccent)) {
         GlasmioAlertDialog(
@@ -101,17 +100,14 @@ internal actual fun QueueConfirmationAlert(
                     lines = 4,
                 )
             },
-            backdrop = LocalBlurBackdrop.current,
+            backdrop = backdrop,
             buttons =
                 listOf(
                     GlasmioAlertButtonSpec(cancel, dismiss, GlasmioAlertButtonRole.Cancel),
                     GlasmioAlertButtonSpec(confirm, action, GlasmioAlertButtonRole.Destructive),
                 ),
         ) {
-            DisposableEffect(owner) {
-                owner?.let { it.consumers++ }
-                onDispose { owner?.let { it.consumers-- } }
-            }
+            RequireMusicMenuRecording(backdrop)
         }
     }
 }

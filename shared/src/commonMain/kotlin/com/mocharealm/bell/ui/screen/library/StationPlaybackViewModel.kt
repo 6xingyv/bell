@@ -17,7 +17,7 @@ class StationPlaybackViewModel
 internal constructor(
     private val catalog: CatalogRepository,
     private val activeSession: StateFlow<Session?>,
-    private val play: (List<Item>) -> Unit,
+    private val play: (List<Item>, Item) -> Unit,
     private val onError: (Exception) -> Unit,
 ) : FeatureViewModel<Nothing>() {
     private var stationJob: Job? = null
@@ -47,7 +47,7 @@ internal constructor(
             try {
                 val tracks = catalog.mix(session, item.id)
                 musicRequire(tracks.isNotEmpty(), MusicErrorKind.EmptyStation)
-                if (identity(activeSession.value) == expectedIdentity) play(tracks)
+                if (identity(activeSession.value) == expectedIdentity) play(tracks.distinctBy { it.id }, item)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

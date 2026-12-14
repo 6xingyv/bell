@@ -33,7 +33,10 @@ class PlaybackQueueController(
         return nextOccurrenceKey
     }
 
-    fun keys(count: Int): List<Long> = List(count) { nextKey() }
+    fun keys(count: Int): List<Long> {
+        advanceKeyPast(state.value.keys.maxOrNull() ?: 0L)
+        return List(count) { ++nextOccurrenceKey }
+    }
 
     fun advanceKeyPast(key: Long) {
         nextOccurrenceKey = maxOf(nextOccurrenceKey, key)
@@ -83,19 +86,18 @@ class PlaybackQueueController(
         val port = commands()
         if (port.routeListeningCommand(ListeningCommand.Shuffle)) return true
         val current = state.value
-        val start = (current.currentIndex + 1 + current.manualCount).coerceIn(0, current.items.size)
-        val entries = current.items.drop(start).zip(current.keys.drop(start))
-        val reordered =
-            if (!port.shuffleEnabled()) {
-                setShuffleOrder(entries.map { it.second })
-                entries.shuffled().let {
-                    if (it.size > 1 && it == entries) it.drop(1) + it.first() else it
-                }
-            } else
-                entries.sortedBy {
-                    shuffleOrder.indexOf(it.second).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE
-                }
-        reorderUpcoming(start, reordered.map { it.second })
+        val start = (current.currentIndex + 1).coerceIn(0, current.items.size)
+        val upcoming = current.keys.drop(start)
+        val enabling = !port.shuffleEnabled()
+        if (enabling) setShuffleOrder(upcoming)
+        val order = shuffleOrder.withIndex().associate { it.value to it.index }
+        fun reorder(keys: List<Long>): List<Long> {
+            if (!enabling) return keys.sortedBy { order[it] ?: Int.MAX_VALUE }
+            val result = keys.shuffled()
+            return if (keys.size > 1 && result == keys) keys.drop(1) + keys.first() else result
+        }
+        reorderUpcoming(start, reorder(upcoming.take(current.manualCount)) +
+            reorder(upcoming.drop(current.manualCount)))
         port.invalidatePlan()
         port.setPlaybackModes(!port.shuffleEnabled(), port.repeatEnabled(), port.repeatOneEnabled())
         port.persistPlayback()
@@ -166,23 +168,27 @@ class PlaybackQueueController(
         val entry = port.history().firstOrNull { it.key == key } ?: return
         val remaining = current.items.drop(current.currentIndex + 1)
         port.play(listOf(entry.item) + remaining, 0)
-        replace(state.value.copy(manualCount = current.manualCount))
+        replace(state.value.copy(manualCount = current.manualCount, stationSeed = current.stationSeed))
     }
 
     fun removeQueueItem(index: Int) {
         val port = commands()
         if (port.routeListeningCommand(ListeningCommand.Remove(index))) return
         val before = state.value
-        val removal = remove(index)
+        val removal = PlaybackQueueEditor.remove(before, index)
         if (removal.state == before) return
         if (removal.removedCurrent) {
             if (removal.state.items.isEmpty()) {
-                port.stopEngine()
-                replace(PlaybackQueueState(emptyList(), emptyList(), -1, 0))
+                port.stopPlayback()
+                return
             } else {
+                val remainingShuffleOrder = shuffleOrder - before.keys[index]
                 port.play(removal.state.items, removal.state.currentIndex)
-                replace(removal.state.copy(currentIndex = removal.state.currentIndex))
+                replace(removal.state)
+                setShuffleOrder(remainingShuffleOrder)
             }
+        } else {
+            remove(index)
         }
         port.invalidatePlan()
         port.persistPlayback()
@@ -245,5 +251,5 @@ interface PlaybackQueueCommandPort {
 
     fun persistPlayback(): Job
 
-    fun stopEngine()
+    fun stopPlayback()
 }

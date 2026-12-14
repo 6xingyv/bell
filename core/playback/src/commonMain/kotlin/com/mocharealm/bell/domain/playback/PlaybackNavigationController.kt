@@ -38,7 +38,7 @@ class PlaybackNavigationController(
                 automatic = automatic,
             )
         if (index == null) {
-            if (automatic && prefs.autoPlay && !prefs.repeat) {
+            if ((prefs.autoPlay || current.stationSeed != null) && !prefs.repeat) {
                 continueQueue()
                 return
             }
@@ -56,6 +56,11 @@ class PlaybackNavigationController(
         if (routeListeningCommand(ListeningCommand.Previous)) return
         val current = queue.state.value
         if (position() > 3000) seek(0)
-        else play(current.items, (current.currentIndex - 1).coerceAtLeast(0))
+        else {
+            val modes = options()
+            val previous = if (current.currentIndex == 0 && modes.repeat && !modes.repeatOne)
+                current.items.lastIndex else (current.currentIndex - 1).coerceAtLeast(0)
+            play(current.items, previous)
+        }
     }
 }

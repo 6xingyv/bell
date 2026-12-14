@@ -7,11 +7,11 @@ import com.mocharealm.bell.domain.playback.ListeningCommand
 import com.mocharealm.bell.domain.playback.PlaybackQueueCommandPort
 import com.mocharealm.bell.domain.playback.PlaybackQueueController
 import com.mocharealm.bell.domain.playback.PlaybackQueueState
-import kotlinx.coroutines.Job
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Job
 
 class PlaybackQueueControllerTest {
     @Test
@@ -119,6 +119,20 @@ class PlaybackQueueControllerTest {
         assertEquals(1, port.persistCount)
     }
 
+    @Test
+    fun removingOnlyTrackStopsPlaybackBeforeClearingTheQueue() {
+        val track = Item("current")
+        val controller = PlaybackQueueController(PlaybackQueueState(listOf(track), listOf(1), 0, 0))
+        val port = QueueCommandPortFake(controller)
+        controller.bindCommands(port)
+
+        controller.removeQueueItem(0)
+
+        assertEquals(track, port.stoppedTrack)
+        assertEquals(1, port.stops)
+        assertEquals(emptyList(), controller.state.value.items)
+    }
+
     private class QueueCommandPortFake(private val queue: PlaybackQueueController) :
         PlaybackQueueCommandPort {
         var routeRemotely = false
@@ -130,6 +144,7 @@ class PlaybackQueueControllerTest {
         var invalidations = 0
         var persistCount = 0
         var stops = 0
+        var stoppedTrack: Item? = null
         val played = mutableListOf<Pair<List<Item>, Int>>()
 
         override fun routeListeningCommand(command: ListeningCommand): Boolean {
@@ -167,8 +182,11 @@ class PlaybackQueueControllerTest {
             return Job()
         }
 
-        override fun stopEngine() {
+        override fun stopPlayback() {
             stops++
+            val snapshot = queue.state.value
+            stoppedTrack = snapshot.items.getOrNull(snapshot.currentIndex)
+            queue.replace(PlaybackQueueState(emptyList(), emptyList(), -1, 0))
         }
     }
 }

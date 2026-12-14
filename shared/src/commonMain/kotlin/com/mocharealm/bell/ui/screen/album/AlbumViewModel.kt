@@ -2,7 +2,9 @@
 package com.mocharealm.bell.ui.screen.album
 
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.model.LyricDocument
 import com.mocharealm.bell.domain.model.NamedItem
+import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.mvi.FeatureViewModel
 import kotlinx.coroutines.flow.StateFlow
@@ -53,6 +55,7 @@ internal data class AlbumActions(
     val delete: (Item) -> Unit,
     val loadArtwork: (Item, Int, Boolean) -> String?,
     val loadArtworkPixels: suspend (String) -> ByteArray,
+    val loadLyrics: suspend (Session, Item, Boolean) -> LyricDocument,
 )
 
 class AlbumViewModel
@@ -79,4 +82,7 @@ internal constructor(
         actions.loadArtwork(item, width, offlineOnly)
 
     suspend fun loadArtworkPixels(url: String): ByteArray = actions.loadArtworkPixels(url)
+
+    internal suspend fun loadLyrics(session: Session, item: Item, offlineOnly: Boolean): LyricDocument =
+        actions.loadLyrics(session, item, offlineOnly)
 }

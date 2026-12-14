@@ -201,7 +201,7 @@ internal fun MusicPlayerQueue(
         viewModel.accept(PlayerIntent.QueueDragging(false))
         drag.finish(collapsedPx)
     }
-    val manualEnd = (state.queueIndex + 1 + state.manualQueueCount).coerceIn(0, state.queue.size)
+    val queueEnd = (state.queueIndex + 1 + state.manualQueueCount).coerceIn(0, state.queue.size)
     val showHistory by
         remember(list, state.history.size) {
             derivedStateOf {
@@ -215,7 +215,7 @@ internal fun MusicPlayerQueue(
     BoxWithConstraints(modifier) {
         // Even with no following songs, the current item can reach (and keep) offset zero.
         val remaining = (state.queue.size - state.queueIndex - 1).coerceAtLeast(0)
-        val hasContinuation = manualEnd < state.queue.size || state.autoPlay
+        val hasContinuation = state.queueContext != null || state.autoPlay || queueEnd < state.queue.size
         var measuredContinuation by
             remember(source, state.manualQueueCount) {
                 mutableStateOf(52.dp + (if (state.manualQueueCount > 0) 18.dp else 0.dp))
@@ -225,7 +225,7 @@ internal fun MusicPlayerQueue(
             72.dp +
                 (if (editable) 74.dp else 0.dp) +
                 56.dp * remaining +
-                (if (state.manualQueueCount > 0) 96.dp else 0.dp) +
+                (if (state.manualQueueCount == 0) 0.dp else if (editable) 96.dp else 40.dp) +
                 continuationHeight
         val endSpace = (maxHeight - contentHeight - 16.dp).coerceAtLeast(0.dp)
         val historyHeight = with(density) { 40.dp.toPx() }
@@ -302,7 +302,7 @@ internal fun MusicPlayerQueue(
                 stickyHeader(key = "manual-heading") {
                     QueueHeading(
                         queueLabel,
-                        clear,
+                        clear.takeIf { editable },
                         onClear = {
                             viewModel.accept(PlayerIntent.ConfirmClear(QueueConfirmation.Queue))
                         },
@@ -387,8 +387,8 @@ internal fun MusicPlayerQueue(
                     )
                 }
             }
-            songs((state.queueIndex + 1).coerceAtLeast(0), manualEnd)
-            if (state.manualQueueCount > 0)
+            songs((state.queueIndex + 1).coerceAtLeast(0), queueEnd)
+            if (editable && state.manualQueueCount > 0)
                 item(key = "queue-add-songs") {
                     Row(
                         Modifier.fillMaxWidth()
@@ -425,7 +425,7 @@ internal fun MusicPlayerQueue(
                             )
                     ) {
                         MusicText(
-                            continueLabel,
+                            if (state.queueContext != null) continueLabel else autoPlay,
                             17,
                             Color.White.copy(alpha = .65f),
                             FontWeight.SemiBold,
@@ -433,7 +433,7 @@ internal fun MusicPlayerQueue(
                         MusicText(source, 12, Color.White.copy(alpha = .4f))
                     }
                 }
-            songs(manualEnd, state.queue.size)
+            songs(queueEnd, state.queue.size)
             item(key = "queue-bottom-space") { Spacer(Modifier.height(endSpace)) }
         }
         if (showHistory)
@@ -509,7 +509,7 @@ internal fun QueueDragOverlay(
 @Composable
 private fun QueueHeading(
     title: String,
-    clear: String,
+    clear: String?,
     onClear: () -> Unit,
     expanded: Boolean? = null,
     onToggle: (() -> Unit)? = null,
@@ -532,7 +532,7 @@ private fun QueueHeading(
                         },
                 )
         }
-        MusicText(
+        if (clear != null) MusicText(
             clear,
             17,
             Color.White.copy(alpha = .5f),

@@ -15,6 +15,16 @@ class PlaybackQueueEditorTest {
     private val initial = PlaybackQueueState(songs, (10L..15L).toList(), 1, 2)
 
     @Test
+    fun listRepeatAppendsPlayedOccurrencesAfterRemainingQueue() {
+        val queue = PlaybackQueueState(songs.take(3), listOf(10, 11, 12), 1, 1)
+        val rotated = PlaybackQueueEditor.rotateForRepeat(queue)
+        assertEquals(listOf(11L, 12L, 10L), rotated.keys)
+        assertEquals(2, rotated.manualCount)
+        assertEquals(0, rotated.currentIndex)
+        assertEquals(songs[1], rotated.items.first())
+    }
+
+    @Test
     fun movePreservesCurrentOccurrenceAndTracksManualQueueBoundary() {
         val moved = PlaybackQueueEditor.move(initial, fromKey = 12, toKey = 15)
 
@@ -65,13 +75,13 @@ class PlaybackQueueEditorTest {
     }
 
     @Test
-    fun removingCurrentSelectsNextOccurrenceAndResetsManualCount() {
+    fun removingCurrentConsumesOnlyTheNextQueuedOccurrence() {
         val removal = PlaybackQueueEditor.remove(initial, initial.currentIndex)
 
         assertTrue(removal.removedCurrent)
         assertEquals(songs.filterIndexed { index, _ -> index != 1 }, removal.state.items)
         assertEquals(1, removal.state.currentIndex)
-        assertEquals(0, removal.state.manualCount)
+        assertEquals(1, removal.state.manualCount)
     }
 
     @Test

@@ -413,6 +413,18 @@ internal constructor(
         it.copy(recommendations = it.recommendations.filterNot { item -> item.id == id })
     }
 
+    internal fun tracksForPin(item: Item): List<Item> =
+        when {
+            item.id.startsWith("jellify-album:") ->
+                state.value.songs.filter { it.album == item.name }
+            item.id.startsWith("jellify-mix:") ->
+                state.value.mixes
+                    .firstOrNull { it.seed.id == item.id.removePrefix("jellify-mix:") }
+                    ?.tracks
+                    .orEmpty()
+            else -> emptyList()
+        }
+
     fun recordRecentlyPlayed(item: Item) = mutableState.update {
         it.copy(
             recentlyPlayed =

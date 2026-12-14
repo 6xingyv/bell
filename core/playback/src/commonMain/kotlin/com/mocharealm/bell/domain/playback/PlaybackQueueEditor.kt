@@ -8,7 +8,9 @@ data class PlaybackQueueState(
     val items: List<Item>,
     val keys: List<Long>,
     val currentIndex: Int,
+    /** Upcoming explicit tracks, including playback started from a collection. */
     val manualCount: Int,
+    val stationSeed: Item? = null,
 )
 
 data class PlaybackQueueRemoval(
@@ -18,6 +20,20 @@ data class PlaybackQueueRemoval(
 
 /** Pure queue transitions shared by playback controls and the application shell. */
 object PlaybackQueueEditor {
+    /** In list repeat the played prefix is the next lap, after the remaining songs. */
+    fun rotateForRepeat(state: PlaybackQueueState): PlaybackQueueState {
+        val index = state.currentIndex
+        if (index !in state.items.indices || state.stationSeed != null) return state
+        val end = (index + 1 + state.manualCount).coerceAtMost(state.items.size)
+        if (index == 0 && end == state.items.size) return state
+        return state.copy(
+            items = state.items.subList(index, end) + state.items.take(index),
+            keys = state.keys.subList(index, end) + state.keys.take(index),
+            currentIndex = 0,
+            manualCount = end - 1,
+        )
+    }
+
     fun enqueue(
         state: PlaybackQueueState,
         items: List<Item>,
@@ -89,7 +105,8 @@ object PlaybackQueueEditor {
                     items = items,
                     keys = keys,
                     currentIndex = index.coerceAtMost(items.lastIndex),
-                    manualCount = 0,
+                    manualCount = (state.manualCount - 1).coerceAtLeast(0),
+                    stationSeed = state.stationSeed,
                 ),
                 removedCurrent = true,
             )
