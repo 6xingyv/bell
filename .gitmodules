@@ -5,7 +5,7 @@
 [submodule "foundation-audio"]
 	path = vendor/foundation-audio
 	url = https://github.com/6xingyv/foundation.audio.git
-	branch = bell/zig-audio
+	branch = main
 [submodule "androidx"]
 	path = vendor/androidx
 	url = https://github.com/6xingyv/androidx.git
