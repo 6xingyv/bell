@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -73,7 +75,6 @@ class PlaybackSessionController(
     private val onAccountChanged: () -> Unit,
     private val planningOptions: () -> PlaybackPlanningOptions,
     private val isBuffering: () -> Boolean,
-    private val prefetch: suspend (Session, Item) -> Unit,
     private val prepareTransition: suspend (Session, Item, Long) -> Unit,
     private val onEngineSample: (AudioSnapshot) -> Unit,
     private val automaticNext: () -> Unit,
@@ -82,6 +83,8 @@ class PlaybackSessionController(
     private val diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
     private val routeRemotePlay: (List<Item>, Int, Long) -> Boolean = { _, _, _ -> false },
     private val persistTransitionStyle: (SongTransition) -> Unit = {},
+    private val captureRemoteStation: (Item) -> ((List<Item>) -> Unit)? = { null },
+    private val hasRemoteContentTarget: () -> Boolean = { false },
 ) {
     val state = stateHolder.state
 
@@ -235,6 +238,7 @@ class PlaybackSessionController(
     private var monitorJob: Job? = null
     private var transitionJob: Job? = null
     private var plannedKey: PlaybackPlanKey? = null
+    private var stationQueueEdit: Job? = null
 
     private data class PlaybackPlanKey(
         val items: List<Item>,
@@ -247,12 +251,20 @@ class PlaybackSessionController(
     fun startMonitoring() {
         if (monitorJob?.isActive == true) return
         monitorJob = scope.launch {
-            var reports = 0
+            var reportRevision = -1L
+            var lastReportAt = 0L
+            fun shouldMonitor(queued: PlaybackQueueState, audio: AudioSnapshot) =
+                queued.currentIndex in queued.items.indices && !audio.paused && !audio.ended
             while (true) {
+                if (!shouldMonitor(queue.state.value, runtime.playback.value)) {
+                    // Resume/seek/restore publish their own samples; a stationary native
+                    // engine needs neither a timer nor a JNI call.
+                    combine(queue.state, runtime.playback, ::shouldMonitor).first { it }
+                }
                 kotlinx.coroutines.delay(100)
                 val current = queue.state.value
                 if (
-                    current.currentIndex !in current.items.indices ||
+                    !shouldMonitor(current, runtime.playback.value) ||
                         isBuffering() ||
                         pauseJob?.isActive == true ||
                         seekJob?.isActive == true ||
@@ -278,17 +290,25 @@ class PlaybackSessionController(
                         snapshot.positionMs > startingPosition
                 ) {
                     firstProgressPosition = null
+                    reportRevision = sampledRevision
+                    lastReportAt = snapshot.sampledAt
                     report("/Progress")
                 }
                 if (snapshot.ended && !isCompleted()) {
                     markCompleted()
                     automaticNext()
                 }
-                planUpcomingTransition(snapshot)
-                extendQueue()
-                if (++reports >= 100) {
-                    reports = 0
-                    report("/Progress")
+                if (!snapshot.paused && !snapshot.ended && !snapshot.failed) {
+                    planUpcomingTransition(snapshot)
+                    extendQueue()
+                    // Preserve progress heartbeats while a local track is actually active.
+                    if (sampledRevision != reportRevision) {
+                        reportRevision = sampledRevision
+                        lastReportAt = snapshot.sampledAt
+                    } else if (snapshot.sampledAt - lastReportAt >= 10_000L) {
+                        lastReportAt = snapshot.sampledAt
+                        report("/Progress")
+                    }
                 }
             }
         }
@@ -301,9 +321,14 @@ class PlaybackSessionController(
     }
 
     private fun planUpcomingTransition(snapshot: AudioSnapshot) {
+        if (stationQueueEdit?.isActive == true) return
         val current = queue.state.value
         val options = planningOptions()
         val item = current.items.getOrNull(current.currentIndex) ?: return
+        if (!options.autoMix || options.syncPlayActive) return
+        // A server AutoMix plan can start well before the final 25 seconds. Keep the existing
+        // planning horizon; the transition source buffers on demand rather than downloading a
+        // speculative full file separately.
         val lead = minOf(maxOf(90_000L, snapshot.durationMs / 2), snapshot.durationMs * 4 / 5)
         if (
             snapshot.paused ||
@@ -332,17 +357,10 @@ class PlaybackSessionController(
             ) ?: return
         val activeSession = session() ?: return
         val nextItem = current.items.getOrNull(index) ?: return
-        if (options.syncPlayActive ||
-            (index == current.currentIndex && !(options.repeatOne && options.mixSingleRepeat))
-        ) return
+        if (index == current.currentIndex && !(options.repeatOne && options.mixSingleRepeat)) return
         val entryKey = current.keys.getOrNull(index) ?: return
         transitionJob = scope.launch {
-            try {
-                prefetch(activeSession, nextItem)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {}
-            if (options.autoMix && plannedKey == key)
+            if (plannedKey == key)
                 try {
                     prepareTransition(activeSession, nextItem, entryKey)
                 } catch (e: CancellationException) {
@@ -405,7 +423,7 @@ class PlaybackSessionController(
         val currentQueue = queue.state.value
         val index = currentQueue.keys.indexOf(snapshot.nativeEntryKey)
         if (index < 0) {
-            play(currentQueue.items, currentQueue.currentIndex, runtime.playback.value.positionMs)
+            playOwnedQueue(currentQueue.items, currentQueue.currentIndex, runtime.playback.value.positionMs)
             return true
         }
         invalidatePlan()
@@ -492,7 +510,7 @@ class PlaybackSessionController(
                 if (awaitingContinuation) {
                     awaitingContinuation = false
                     val updated = queue.state.value
-                    play(updated.items, updated.currentIndex + 1)
+                    playOwnedQueue(updated.items, updated.currentIndex + 1)
                 }
             } else if (awaitingContinuation) {
                 awaitingContinuation = false
@@ -595,11 +613,24 @@ class PlaybackSessionController(
         if (expectedRevision != revision) return
         val sample = audio.copy(revision = advanceRevision())
         runtime.publish(sample)
+        if (command == SyncPlayAction.Pause || command == SyncPlayAction.Unpause ||
+            command == SyncPlayAction.Seek
+        ) {
+            persistPlayback()
+            report("/Progress")
+        }
+        check(command != SyncPlayAction.Unpause || !sample.paused || sample.ended) {
+            "Local playback could not be resumed"
+        }
         onApplied(sample)
     }
 
     fun setPaused(paused: Boolean) {
         if (syncPlay.route(ListeningCommand.SetPaused(paused))) return
+        setLocalPaused(paused)
+    }
+
+    fun setLocalPaused(paused: Boolean) {
         if (startupPaused != null) {
             startupPaused = paused
             runtime.publish(runtime.playback.value.copy(paused = paused))
@@ -624,7 +655,7 @@ class PlaybackSessionController(
                 completedRevision == revision &&
                 current.currentIndex in current.items.indices
         ) {
-            play(current.items, current.currentIndex)
+            playOwnedQueue(current.items, current.currentIndex)
             return
         }
         pauseJob?.cancel()
@@ -640,8 +671,13 @@ class PlaybackSessionController(
             }
             requestedPause = null
             if (expectedRevision != revision || seekJob?.isActive == true) return@launch
+            if (paused && transitionJob?.isActive == true) {
+                transitionJob?.cancel()
+                plannedKey = null
+            }
             runtime.publish(sample)
             onAudioChanged(sample)
+            persistPlayback()
             report("/Progress")
         }
     }
@@ -707,15 +743,90 @@ class PlaybackSessionController(
             if (expectedRevision != revision) return@launch
             runtime.publish(sample)
             onAudioChanged(sample)
+            persistPlayback()
             report("/Progress")
         }
     }
 
+    /** Capture the target before the mix request, not when its network reply arrives. */
+    fun prepareStation(seed: Item): (List<Item>) -> Unit {
+        val account = session()
+        val group = syncPlay.state.value.group?.id
+        val remoteClaimed = hasRemoteContentTarget()
+        val remoteStart = if (group == null) captureRemoteStation(seed) else null
+        val initial = queue.state.value
+        val occurrence = initial.keys.getOrNull(initial.currentIndex)
+            ?.takeIf { initial.items.getOrNull(initial.currentIndex)?.id == seed.id && seed.type == "Audio" }
+        return start@{ items ->
+            if (session() != account || syncPlay.state.value.group?.id != group ||
+                hasRemoteContentTarget() != remoteClaimed ||
+                (remoteStart == null && occurrence != null &&
+                    queue.state.value.let { it.keys.getOrNull(it.currentIndex) } != occurrence)
+            ) return@start
+            if (remoteStart != null) remoteStart(items) else playStation(items, seed)
+        }
+    }
+
     fun playStation(items: List<Item>, seed: Item) {
-        if (items.isEmpty() || syncPlay.route(ListeningCommand.Play(items, 0, 0))) return
+        if (items.isEmpty()) return
+        stationQueueEdit?.cancel()
+        val current = queue.state.value
+        val seedIsCurrent = seed.type == "Audio" && current.items.getOrNull(current.currentIndex)?.id == seed.id
+        val upcoming = items.filterNot { it.id == seed.id }.distinctBy { it.id }
+        if (syncPlay.state.value.active) {
+            if (seedIsCurrent) {
+                // Stock SyncPlay cannot atomically replace only the future while guarding
+                // the current server playlist occurrence. Enqueue without a transport reset.
+                if (upcoming.isNotEmpty()) syncPlay.route(ListeningCommand.Enqueue(upcoming, next = true))
+            } else {
+                syncPlay.route(ListeningCommand.Play(items, 0, 0))
+            }
+            return
+        }
+        captureRemoteStation(seed)?.let { it(items); return }
         if (routeRemotePlay(items, 0, 0)) return
-        setPlaybackModes(shuffle = false, repeat = false, repeatOne = false)
-        startLocal(items, 0, 0, recovering = false, stationSeed = seed)
+        if (!seedIsCurrent) {
+            setPlaybackModes(shuffle = false, repeat = false, repeatOne = false)
+            startLocal(items, 0, 0, recovering = false, stationSeed = seed)
+            return
+        }
+        if (upcoming.isEmpty()) return
+        val key = current.keys.getOrNull(current.currentIndex) ?: return
+        val account = session() ?: return
+        fun stillCurrent(): Boolean = session() == account && !syncPlay.state.value.active &&
+            !hasRemoteContentTarget() &&
+            queue.state.value.let { it.keys.getOrNull(it.currentIndex) } == key
+
+        stationQueueEdit = scope.launch {
+            plannedKey = null
+            transitionJob?.cancel()
+            transitionJob?.join()
+            if (!stillCurrent()) return@launch
+            if (!restoredPending && startupPaused == null) {
+                if (!runtime.withdrawTransitionForQueueEdit()) return@launch
+                val snapshot = withContext(Dispatchers.IO) { runtime.snapshot() }
+                // If a successor was already presented, let the normal monitor
+                // adopt its intact occurrence instead of removing it and replaying.
+                if (snapshot.transitionCount > nativeTransitions) return@launch
+            }
+            if (!stillCurrent()) return@launch
+            val latest = queue.state.value
+            val prefixEnd = latest.currentIndex + 1
+            cancelContinuation()
+            setPlaybackModes(shuffle = false, repeat = false, repeatOne = false)
+            onQueueChanged(false)
+            publishQueue(
+                latest.copy(
+                    items = latest.items.take(prefixEnd) + upcoming,
+                    keys = latest.keys.take(prefixEnd) + queue.keys(upcoming.size),
+                    manualCount = 0,
+                    stationSeed = seed,
+                )
+            )
+            stateHolder.update { it.copy(queueContext = seed.name) }
+            extendQueue()
+            persistPlayback()
+        }
     }
 
     fun play(
@@ -728,6 +839,17 @@ class PlaybackSessionController(
         if (index !in items.indices) return
         if (!recovering && routeRemotePlay(items, index, positionMs)) return
         startLocal(items, index, positionMs, recovering)
+    }
+
+    /** Engine housekeeping and incoming remote commands are already addressed locally. */
+    fun playOwnedQueue(
+        items: List<Item>,
+        index: Int,
+        positionMs: Long = 0,
+        recovering: Boolean = false,
+    ) {
+        if (syncPlay.route(ListeningCommand.Play(items, index, positionMs))) return
+        if (index in items.indices) startLocal(items, index, positionMs, recovering)
     }
 
     private fun startLocal(
@@ -864,6 +986,8 @@ class PlaybackSessionController(
     }
 
     fun cancelPendingPlay() {
+        stationQueueEdit?.cancel()
+        stationQueueEdit = null
         pauseJob?.cancel()
         pauseJob = null
         requestedPause = null

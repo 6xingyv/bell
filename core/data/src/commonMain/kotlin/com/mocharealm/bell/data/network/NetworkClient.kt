@@ -14,6 +14,8 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.Json
 
 val wireJson = Json {
@@ -45,11 +47,16 @@ fun createServerApi(
     supportsVolumeControl: Boolean = false,
     preferencesStorage: ClientPreferencesStorage? = null,
     playlistArtwork: PlaylistArtworkStorage? = null,
+    deviceIconUrls: Flow<String> = emptyFlow(),
+    platformName: String = "Android",
+    supportsBellHandoff: () -> Boolean = { true },
+    handoffState: Flow<Boolean>? = null,
 ): ServerApi =
     ProtocolServerApi(
         probe = ServerProtocolProbe(client),
-        mediaBrowser = MediaBrowserApi(client, deviceName, supportsVolumeControl),
-        plex = PlexApi(client, deviceName = deviceName, preferencesStorage = preferencesStorage),
+        mediaBrowser = MediaBrowserApi(client, deviceName, supportsVolumeControl, deviceIconUrls = deviceIconUrls,
+            supportsBellHandoff = supportsBellHandoff, handoffState = handoffState),
+        plex = PlexApi(client, platformName = platformName, deviceName = deviceName, preferencesStorage = preferencesStorage),
         subsonic = SubsonicApi(client, preferencesStorage, playlistArtwork),
     )
 

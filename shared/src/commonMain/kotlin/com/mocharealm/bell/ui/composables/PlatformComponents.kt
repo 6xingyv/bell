@@ -3,18 +3,20 @@ package com.mocharealm.bell.ui.composables
 
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.playback.PlaybackVolume
-import com.mocharealm.bell.resources.Res
-import com.mocharealm.bell.resources.more
-import org.jetbrains.compose.resources.stringResource
+import com.mocharealm.bell.ui.glass.LocalBellGlassColors
+import com.mocharealm.bell.ui.glass.bellGlassColors
+
+@Composable internal expect fun bellUiFontFamily(): androidx.compose.ui.text.font.FontFamily
 
 @Composable expect fun BellTheme(dark: Boolean, content: @Composable () -> Unit)
 
@@ -68,7 +70,6 @@ expect fun BellRow(
 
 expect fun artworkShape(): Shape
 
-val LocalBellFullscreen = staticCompositionLocalOf { false }
 val MusicAccent = Color(0xFFFF2D55)
 val LocalMusicDark = staticCompositionLocalOf { false }
 val LocalMusicPlusEffect = staticCompositionLocalOf { "plus" }
@@ -97,20 +98,30 @@ enum class MusicMenuStyle {
 
 interface DeviceVolume : PlaybackVolume {
     val current: Float
+    val muteAction: (() -> Unit)? get() = null
+    val available: Boolean get() = true
+    val retryUnavailable: (() -> Unit)? get() = null
 
     override fun read(): Float = current
 
     fun outputSettings()
 }
 
-@Composable expect fun rememberMusicSharer(): (String) -> Unit
+internal expect val musicHasDesktopShare: Boolean
+internal expect val bellUsesMeasuredDesktopViewport: Boolean
+
+@Composable
+internal expect fun rememberMusicSharer(isLink: Boolean, onUnavailable: (String) -> Unit): (String) -> Unit
+
+@Composable
+internal expect fun rememberMusicShareCopy(): suspend (String) -> Boolean
 
 @Composable
 expect fun rememberDeviceVolume(
     interceptVolumeKeys: Boolean,
     onVolumeKey: () -> Unit,
     observe: Boolean = true,
-): DeviceVolume
+): DeviceVolume?
 
 @Composable expect fun MusicSystemBars(lightContent: Boolean)
 
@@ -129,18 +140,6 @@ expect fun MusicGlass(
     onVisualBoundsChanged: ((androidx.compose.ui.geometry.Rect) -> Unit)? = null,
     drawGlass: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
-)
-
-@Composable
-expect fun MusicMenu(
-    actions: List<MusicMenuAction> = emptyList(),
-    modifier: Modifier = Modifier,
-    style: MusicMenuStyle = MusicMenuStyle.Glass,
-    anchorIcon: String = "ellipsis",
-    anchorLabel: String = stringResource(Res.string.more),
-    anchorActive: Boolean = false,
-    anchorIconSize: Dp = 22.dp,
-    expandedActions: (@Composable () -> List<MusicMenuAction>)? = null,
 )
 
 @Composable expect fun MusicMenuSource(content: @Composable () -> Unit)
@@ -184,22 +183,28 @@ val LocalMusicSearchQuery = staticCompositionLocalOf { "" }
 val LocalMusicSearchFocusChange = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 
 @Composable
-expect fun MusicListSheet(
-    title: String,
-    visible: Boolean,
-    dismiss: () -> Unit,
-    content: LazyListScope.() -> Unit,
-)
-
-@Composable expect fun BellFormSurface(content: @Composable () -> Unit)
+fun BellFormSurface(defaultWindowBackground: Boolean = false, content: @Composable () -> Unit) {
+    val dark = LocalMusicDark.current
+    val colors = bellGlassColors(dark, MusicAccent)
+    CompositionLocalProvider(
+        LocalBellGlassColors provides colors,
+        LocalMusicDark provides dark,
+        androidx.compose.material3.LocalContentColor provides colors.content,
+    ) {
+        androidx.compose.material3.Surface(
+            color = if (defaultWindowBackground &&
+                com.mocharealm.bell.ui.nav.LocalBellDefaultWindowBackdrop.current
+            ) Color.Transparent else colors.groupedBackground,
+            contentColor = colors.content,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            content()
+        }
+    }
+}
 
 @Composable expect fun MusicSearchFieldGroup(content: @Composable () -> Unit)
 
-@Composable
-expect fun MusicTextMenu(
-    actions: List<MusicMenuAction>,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-)
-
 val LocalMusicGroupedPage = staticCompositionLocalOf { false }
+
+internal expect fun bellFormBottomPadding(): Dp

@@ -5,11 +5,14 @@ import androidx.compose.material3.Typography
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -66,6 +69,40 @@ internal expect fun Modifier.musicPlus(alpha: Float = 1f): Modifier
 internal expect fun Modifier.musicPlus(alpha: () -> Float): Modifier
 
 internal expect fun Modifier.musicKnockout(): Modifier
+
+internal expect val useDirectExpandedPlayerForeground: Boolean
+
+/** A fade for the player chrome, not a standing blend or opacity pass over it. */
+internal fun Modifier.expandedPlayerForegroundFade(
+    margins: LayerOutsets = LayerOutsets.Zero,
+    opacity: () -> Float,
+): Modifier {
+    if (!useDirectExpandedPlayerForeground) return graphicsLayer {
+        alpha = opacity()
+        outsets = margins
+    }
+    return drawWithCache {
+        val paint = Paint()
+        val bounds = Rect(
+            -margins.left.toPx(), -margins.top.toPx(),
+            size.width + margins.right.toPx(), size.height + margins.bottom.toPx(),
+        )
+        onDrawWithContent {
+            val fade = opacity()
+            if (fade >= 1f) drawContent()
+            else if (fade > 0f) {
+                paint.alpha = fade
+                val canvas = drawContext.canvas
+                canvas.saveLayer(bounds, paint)
+                try {
+                    drawContent()
+                } finally {
+                    canvas.restore()
+                }
+            }
+        }
+    }
+}
 
 internal fun DrawScope.drawWithMusicPlus(paint: Paint, draw: DrawScope.() -> Unit) {
     val canvas = drawContext.canvas

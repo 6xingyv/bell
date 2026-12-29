@@ -10,8 +10,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -46,6 +48,9 @@ import com.mocharealm.bell.ui.utils.musicColorGlyphPath
 import com.mocharealm.bell.ui.utils.musicColorGlyphRanges
 import com.mocharealm.bell.ui.utils.musicPlatformTextStyle
 import com.mocharealm.bell.ui.utils.rememberMusicPlusPaint
+import com.mocharealm.bell.ui.utils.useDirectExpandedPlayerForeground
+import kotlin.math.ceil
+import kotlinx.coroutines.delay
 
 // Adapted from accompanist lyrics-ui sample: PlayerMarquee.kt / PlayerMetadata.
 
@@ -63,13 +68,20 @@ internal fun musicMarqueeCycleDistance(
 ): Float = textWidth + viewportWidth + leftFadeWidth + rightFadeWidth + MUSIC_MARQUEE_GAP_PX
 
 internal fun musicMarqueeOffset(currentTimeMillis: Int, cycleDistance: Float): Float {
-    val scrollMillis = (cycleDistance / MUSIC_MARQUEE_SCROLL_PX_PER_SEC * 1000f).coerceAtLeast(1f)
-    val period = scrollMillis + MUSIC_MARQUEE_HOLD_MS
-    val remainder = currentTimeMillis.toFloat() % period
-    val time = if (remainder < 0f) remainder + period else remainder
+    val scrollMillis = musicMarqueeScrollMillis(cycleDistance)
+    val time = musicMarqueePhase(currentTimeMillis, scrollMillis)
     if (time < MUSIC_MARQUEE_HOLD_MS) return 0f
     val progress = ((time - MUSIC_MARQUEE_HOLD_MS) / scrollMillis).coerceIn(0f, 1f)
     return progress * progress * (3f - 2f * progress) * cycleDistance
+}
+
+private fun musicMarqueeScrollMillis(distance: Float) =
+    (distance / MUSIC_MARQUEE_SCROLL_PX_PER_SEC * 1000f).coerceAtLeast(1f)
+
+private fun musicMarqueePhase(elapsed: Int, scrollMillis: Float): Float {
+    val period = scrollMillis + MUSIC_MARQUEE_HOLD_MS
+    val remainder = elapsed.toFloat() % period
+    return if (remainder < 0f) remainder + period else remainder
 }
 
 @Composable
@@ -84,6 +96,7 @@ internal fun MusicPlayerMarqueeText(
     blendMode: BlendMode = BlendMode.Plus,
     offsetX: () -> Float = { 0f },
     animate: Boolean = true,
+    drawDirectWhenUnclipped: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
     val layout =
@@ -108,16 +121,34 @@ internal fun MusicPlayerMarqueeText(
         else remember(blendMode) { Paint().apply { this.blendMode = blendMode } }
     val textWidth = layout.getLineRight(0) - layout.getLineLeft(0)
     var viewportWidth by remember { mutableIntStateOf(0) }
-    var animationTime by remember(value) { mutableIntStateOf(0) }
+    var marqueeOffset by remember(value) { mutableFloatStateOf(0f) }
     val marqueeActive = animate && alpha > 0f && viewportWidth > 0 && textWidth - viewportWidth > .5f
-    LaunchedEffect(marqueeActive, value) {
-        if (!marqueeActive) {
-            animationTime = 0
-            return@LaunchedEffect
+    val distanceForClock by rememberUpdatedState(
+        with(density) {
+            musicMarqueeCycleDistance(
+                textWidth,
+                viewportWidth.toFloat(),
+                leftFade.toPx().coerceAtLeast(0f),
+                rightFade.toPx().coerceAtLeast(0f),
+            )
         }
+    )
+    LaunchedEffect(marqueeActive, value) {
+        marqueeOffset = 0f
+        if (!marqueeActive) return@LaunchedEffect
         val origin = withFrameNanos { it }
-        while (true) withFrameNanos { now ->
-            animationTime = ((now - origin) / 1_000_000L % Int.MAX_VALUE).toInt()
+        var now = origin
+        while (true) {
+            val elapsed = ((now - origin) / 1_000_000L % Int.MAX_VALUE).toInt()
+            val distance = distanceForClock
+            val phase = musicMarqueePhase(elapsed, musicMarqueeScrollMillis(distance))
+            marqueeOffset = musicMarqueeOffset(elapsed, distance)
+            if (phase < MUSIC_MARQUEE_HOLD_MS) {
+                // There is no visual change during the dwell: wait until its end
+                // instead of continuously invalidating the title's draw layer.
+                delay(ceil(MUSIC_MARQUEE_HOLD_MS - phase).toLong())
+            }
+            now = withFrameNanos { it }
         }
     }
     Canvas(
@@ -129,13 +160,17 @@ internal fun MusicPlayerMarqueeText(
         val overflowing = textWidth - size.width > .5f
         val translation = offsetX()
         val fading = overflowing || translation != 0f
+        if (drawDirectWhenUnclipped && !fading) {
+            drawText(layout, color = color, alpha = alpha)
+            return@Canvas
+        }
         val left = if (fading) leftFade.toPx().coerceAtLeast(0f) else 0f
         val right = if (fading) rightFade.toPx().coerceAtLeast(0f) else 0f
         val top = -layout.size.height * .5f
         val bottom = layout.size.height * 1.5f
         val distance = musicMarqueeCycleDistance(textWidth, size.width, left, right)
         val offset =
-            (if (overflowing && animate) musicMarqueeOffset(animationTime, distance) else 0f) -
+            (if (overflowing && animate) marqueeOffset else 0f) -
                 translation
         val movingGlyphs = colorGlyphs?.let { glyphs ->
             Path().apply {
@@ -201,6 +236,8 @@ internal fun MusicPlayerMetadata(
         )
     val titleSize = 17f + 3f * expanded.coerceIn(0f, 1f)
     val artistSize = 15f + 5f * expanded.coerceIn(0f, 1f)
+    // These are foreground text roles, not additive transport or glass effects.
+    val blendMode = if (useDirectExpandedPlayerForeground) BlendMode.SrcOver else BlendMode.Plus
     Column(modifier) {
         MusicPlayerMarqueeText(
             title,
@@ -210,6 +247,8 @@ internal fun MusicPlayerMetadata(
                 fontWeight = FontWeight.SemiBold,
             ),
             1f,
+            blendMode = blendMode,
+            drawDirectWhenUnclipped = useDirectExpandedPlayerForeground,
         )
         MusicTextMenu(artistActions, Modifier.fillMaxWidth()) {
             MusicPlayerMarqueeText(
@@ -220,6 +259,8 @@ internal fun MusicPlayerMetadata(
                     fontWeight = FontWeight.Normal,
                 ),
                 .4f,
+                blendMode = blendMode,
+                drawDirectWhenUnclipped = useDirectExpandedPlayerForeground,
             )
         }
     }

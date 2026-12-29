@@ -8,6 +8,7 @@ import com.mocharealm.bell.domain.model.MusicErrorMapper
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
 import com.mocharealm.bell.domain.playback.PlaybackSessionController
+import com.mocharealm.bell.domain.playback.RemotePlaybackController
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.domain.repository.BellRepositories
 import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
@@ -59,6 +60,7 @@ internal fun rememberBellAppAccountFeatures(
     playback: PlaybackSessionController,
     runtime: PlaybackRuntimeController,
     playbackState: StateFlow<PlaybackUiState>,
+    remotePlayback: RemotePlaybackController,
     accountSession: AccountSessionCoordinator,
     connections: ManageServerConnections,
     loadArtwork: (Item, Int, Boolean) -> String?,
@@ -78,11 +80,14 @@ internal fun rememberBellAppAccountFeatures(
                 onAvatarChanged,
             ),
             errorMapper,
+            sessions.current,
+            remotePlayback.state,
         )
     }
     val settingsActions = remember {
         SettingsScreenActions(
             setPreference = preferenceViewModel::set,
+            output = runtime.output,
             logout = { accountSession.logout() },
             loadStorageUsage = {
                 sessions.current.value?.let { media.storageUsage(it) }

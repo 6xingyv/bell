@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="window_minimize">Свернуть</string>
+    <string name="window_maximize">Развернуть</string>
+    <string name="window_restore">Восстановить</string>
+</resources>

@@ -175,30 +175,33 @@ class MediaLibraryLifecycle(
                 }
         }
         jobs += scope.launch {
-            media.revision.collect { revision ->
-                val session = sessions.current.value ?: return@collect
-                val offline = media.offlineLibrary(session)
-                val ids = media.downloaded(session)
-                val currentQueue = queue.state.value
-                val currentItem = currentQueue.items.getOrNull(currentQueue.currentIndex)
-                val cached = currentItem?.let { media.item(session, it.id) }
-                val lyrics = currentItem?.let { media.lyrics(session, it.id) }
-                if (sessions.current.value == session)
-                    publishDownloads(
-                        offline,
-                        ids,
-                        media.downloadedCollections(session),
-                        revision,
-                    )
-                if (currentItem != null && lyrics != null && sessions.current.value == session)
-                    playback.setLyrics(lyrics)
-                if (cached != null) {
+            sessions.current.collectLatest { session ->
+                if (session == null) return@collectLatest
+                var published: Int? = null
+                media.revision.collect {
+                    delay(250)
+                    if (sessions.current.value != session) return@collect
+                    val revision = media.revision.value
+                    if (published == revision) return@collect
+                    val offline = media.offlineLibrary(session)
+                    val ids = media.downloaded(session)
+                    val currentQueue = queue.state.value
+                    val currentItem = currentQueue.items.getOrNull(currentQueue.currentIndex)
+                    val cached = currentItem?.let { media.item(session, it.id) }
+                    val lyrics = currentItem?.let { media.lyrics(session, it.id) }
+                    if (sessions.current.value != session) return@collect
+                    publishDownloads(offline, ids, media.downloadedCollections(session), revision)
+                    published = revision
                     val latest = queue.state.value
-                    queue.replace(
-                        latest.copy(
-                            items = latest.items.map { if (it.id == cached.id) cached else it }
+                    if (lyrics != null && latest.items.getOrNull(latest.currentIndex)?.id == currentItem?.id)
+                        playback.setLyrics(lyrics)
+                    if (cached != null && latest.items.any { it.id == cached.id && it != cached }) {
+                        queue.replace(
+                            latest.copy(
+                                items = latest.items.map { if (it.id == cached.id) cached else it }
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -206,7 +209,10 @@ class MediaLibraryLifecycle(
             while (isActive) {
                 sessions.current.value?.let { session ->
                     try {
-                        media.refresh(session)
+                        if (media.schedulesMetadataInBackground)
+                            media.resumeDownloads(session)
+                        else
+                            media.refresh(session)
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Exception) {

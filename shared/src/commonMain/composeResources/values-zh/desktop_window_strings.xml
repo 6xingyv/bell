@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="window_minimize">最小化</string>
+    <string name="window_maximize">最大化</string>
+    <string name="window_restore">还原</string>
+</resources>

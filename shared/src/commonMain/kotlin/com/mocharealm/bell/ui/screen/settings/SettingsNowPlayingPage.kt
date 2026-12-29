@@ -26,6 +26,7 @@ import com.mocharealm.bell.resources.settings_plus
 import com.mocharealm.bell.resources.settings_plus_effect
 import com.mocharealm.bell.resources.settings_translation_language
 import com.mocharealm.bell.resources.settings_vibrant
+import com.mocharealm.bell.ui.composables.LocalMusicPlusEffect
 import com.mocharealm.bell.ui.composables.isVibrantPlusSupported
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.nav.Routes
@@ -64,9 +65,7 @@ internal fun NowPlayingSettings(
                 SettingsGroup(groupColor) {
                     SettingsChoiceRow(
                         title = plus,
-                        value =
-                            if (preferences["player.plusEffect"] == "vibrant") "vibrant"
-                            else "plus",
+                        value = LocalMusicPlusEffect.current,
                         options = listOf(plusLabel to "plus", vibrant to "vibrant"),
                         foreground = foreground,
                         secondary = secondary,

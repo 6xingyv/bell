@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_works_featuring_artist">%1$s参与的作品</string>
+    <string name="home_artist_similar">%1$s与类似艺人</string>
+    <string name="home_more_like_this">更多相似作品</string>
+</resources>

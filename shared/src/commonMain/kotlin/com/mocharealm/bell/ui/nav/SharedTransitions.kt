@@ -48,10 +48,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import coil3.Image
+import com.kyant.shapes.UnevenRoundedRectangle
 import com.mocharealm.bell.domain.model.Session
+import com.mocharealm.bell.ui.composables.MeshArtworkScope
+import com.mocharealm.bell.ui.composables.PlayerMesh
 import com.mocharealm.bell.ui.composables.decodedArtworkPixels
-import kotlin.math.roundToInt
 import com.mocharealm.bell.ui.composables.dominantMusicColor
+import kotlin.math.roundToInt
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -147,7 +150,7 @@ internal fun rememberArtworkLink(
 ): ArtworkLink {
     val token =
         rememberSaveable(itemId, container) {
-            "${if(container)"container"else"artwork"}:${Random.nextLong()}"
+            "${if (container) "container" else "artwork"}:${Random.nextLong()}"
         }
     val navigation = LocalArtworkNavigation.current
     val latestOpen = rememberUpdatedState(open)
@@ -287,7 +290,27 @@ internal fun musicSharedContainer(
     }
 }
 
-@Composable expect fun musicSharedArtwork(key: String?): Modifier
+@OptIn(androidx.compose.animation.core.ExperimentalDeferredTransitionApi::class)
+@Composable
+fun musicSharedArtwork(key: String?): Modifier {
+    if (key == null) return Modifier
+    val shared = LocalMusicSharedScope.current ?: return Modifier
+    val animated = LocalMusicAnimatedScope.current ?: return Modifier
+    val config = remember {
+        object : SharedTransitionScope.SharedContentConfig {
+            override val permitTransformDuringDeferredTransition = true
+        }
+    }
+    return with(shared) {
+        Modifier.sharedElement(
+            rememberSharedContentState(key, config),
+            animated,
+            boundsTransform = AlbumBoundsTransform,
+            clipInOverlayDuringTransition = MusicArtworkOverlayClip,
+            zIndexInOverlay = 2f,
+        )
+    }
+}
 
 // Artwork retains its own rounded clip, but may cross its container's moving edge.
 internal object MusicArtworkOverlayClip : SharedTransitionScope.OverlayClip {
@@ -308,11 +331,20 @@ internal data class PlayerWindowCorners(
 
 @Composable internal expect fun playerWindowCorners(): PlayerWindowCorners
 
-internal expect fun playerPanelShape(
+internal fun playerPanelShape(
     progress: Float,
     corners: PlayerWindowCorners,
     layoutDirection: LayoutDirection,
-): Shape
+): Shape {
+    fun corner(end: Dp) = 24.dp + (end - 24.dp) * progress
+    val ltr = layoutDirection == LayoutDirection.Ltr
+    return UnevenRoundedRectangle(
+        topStart = corner(if (ltr) corners.topLeft else corners.topRight),
+        topEnd = corner(if (ltr) corners.topRight else corners.topLeft),
+        bottomEnd = corner(if (ltr) corners.bottomRight else corners.bottomLeft),
+        bottomStart = corner(if (ltr) corners.bottomLeft else corners.bottomRight),
+    )
+}
 
 internal expect val usePlayerCanvasClip: Boolean
 
@@ -346,6 +378,16 @@ internal expect fun MusicPlayerGlassLayer(modifier: Modifier, shape: Shape, half
 
 /** The reference's normalized spring drives geometry, composition and the independent cover. */
 internal class PlayerMotion(private val scope: CoroutineScope) {
+    private var mesh: PlayerMesh? = null
+    private var meshScope: MeshArtworkScope? = null
+
+    fun meshFor(scope: MeshArtworkScope): PlayerMesh {
+        if (meshScope != scope) {
+            meshScope = scope
+            mesh = null
+        }
+        return mesh ?: PlayerMesh().also { mesh = it }
+    }
     val animation = Animatable(0f).apply { updateBounds(0f, 1f) }
 
     private sealed interface Input {

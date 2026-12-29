@@ -23,6 +23,18 @@ data class MixWindow(
     }
 }
 
+/** Actual two-source PCM accepted by the output graph, not a predicted MixWindow. */
+data class PresentedOverlap(
+    val targetKey: Long,
+    val epoch: Long,
+    val mode: SongTransition,
+    val outgoingMs: Long,
+    val incomingMs: Long,
+    val progress: Float,
+    /** Extrapolated from a backend presentation estimate into Bell's monotonic domain. */
+    val estimatedPresentationAtMs: Long,
+)
+
 data class AudioSnapshot(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
@@ -35,7 +47,13 @@ data class AudioSnapshot(
     val buffering: Boolean = false,
     val failed: Boolean = false,
     val mix: MixWindow? = null,
+    /** Time to prime the audio graph after a seek. positionMs is already presentation time. */
+    val processingLatencyMs: Long = 0,
+    val presentedOverlap: PresentedOverlap? = null,
 )
+
+/** Independently applied vocal and pitch mutations for engines that support them. */
+data class SingingApplyResult(val vocalAccepted: Boolean, val pitchAccepted: Boolean)
 
 /** Playback engine port shared by the UI, system controls and platform adapters. */
 interface AudioPlayer {
@@ -56,6 +74,9 @@ interface AudioPlayer {
     /** Null restores the original mix. Gain applies to the vocal stem on both playback lanes. */
     suspend fun setSinging(gain: Float?, semitones: Int): Boolean = false
 
+    /** Null means use the original all-or-nothing API. */
+    suspend fun applyIndependentSinging(gain: Float?, semitones: Int): SingingApplyResult? = null
+
     fun setAutoMix(enabled: Boolean) {}
 
     fun setSongTransition(style: SongTransition, crossfadeSeconds: Int) {
@@ -63,6 +84,18 @@ interface AudioPlayer {
     }
 
     fun setSoundCheck(enabled: Boolean) {}
+
+    suspend fun outputInfo(): AudioOutputInfo? = null
+
+    suspend fun setOutputLayout(layout: OutputLayout): Boolean = false
+
+    /** Requests software headphone spatialization and, when supported, headset pose input. */
+    suspend fun setSpatialAudio(enabled: Boolean, headTracking: Boolean) {}
+
+    suspend fun headphoneSpatialStatus(): HeadphoneSpatialStatus = HeadphoneSpatialStatus.Unsupported
+
+    /** Wet level in 0..1, applied only when the software headphone renderer is active. */
+    suspend fun setRoomTailStrength(strength: Float) {}
 
     fun setEqualizer(settings: Equalizer?) {}
 
@@ -74,6 +107,12 @@ interface AudioPlayer {
         prepareTransition(source, key, durationMs)
 
     fun cancelTransition() {}
+
+    /** Acknowledge that an old successor can no longer be promoted before replacing its queue key. */
+    suspend fun withdrawTransitionForQueueEdit(): Boolean {
+        cancelTransition()
+        return true
+    }
 
     fun pause(paused: Boolean)
 

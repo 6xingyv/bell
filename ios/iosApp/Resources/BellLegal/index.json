@@ -1,0 +1,114 @@
+[
+  {
+    "id": "kotlin",
+    "name": "Kotlin / Native",
+    "license": "Apache-2.0",
+    "files": [
+      "Kotlin-Notice",
+      "Kotlin-License"
+    ]
+  },
+  {
+    "id": "ktor",
+    "name": "Ktor (Darwin)",
+    "license": "Apache-2.0",
+    "files": [
+      "Ktor-License"
+    ]
+  },
+  {
+    "id": "coroutines",
+    "name": "kotlinx.coroutines",
+    "license": "Apache-2.0",
+    "files": [
+      "Coroutines-License"
+    ]
+  },
+  {
+    "id": "serialization",
+    "name": "kotlinx.serialization",
+    "license": "Apache-2.0",
+    "files": [
+      "Serialization-License"
+    ]
+  },
+  {
+    "id": "io",
+    "name": "kotlinx-io",
+    "license": "Apache-2.0",
+    "files": [
+      "Kotlinx-IO-License"
+    ]
+  },
+  {
+    "id": "atomicfu",
+    "name": "kotlinx.atomicfu",
+    "license": "Apache-2.0",
+    "files": [
+      "AtomicFU-Notice",
+      "Kotlin-License"
+    ]
+  },
+  {
+    "id": "settings",
+    "name": "Multiplatform Settings",
+    "license": "Apache-2.0",
+    "files": [
+      "Settings-License"
+    ]
+  },
+  {
+    "id": "ffmpeg",
+    "name": "FFmpeg",
+    "license": "LGPL-2.1-or-later",
+    "files": [
+      "FFmpeg-Notice",
+      "FFmpeg-LGPL",
+      "FFmpeg-Licensing"
+    ]
+  },
+  {
+    "id": "miniaudio",
+    "name": "miniaudio",
+    "license": "Public domain / MIT No Attribution",
+    "files": [
+      "Miniaudio-License"
+    ]
+  },
+  {
+    "id": "truehd",
+    "name": "truehdd / OAMD / LibTrueHD",
+    "license": "Apache-2.0 / MIT",
+    "files": [
+      "TrueHD-Notice",
+      "TrueHD-Apache",
+      "LibTrueHD-License"
+    ]
+  },
+  {
+    "id": "openjoc",
+    "name": "OpenJOC source adaptations",
+    "license": "Apache-2.0",
+    "files": [
+      "OpenJOC-Notice",
+      "OpenJOC-License"
+    ]
+  },
+  {
+    "id": "sadie",
+    "name": "SADIE II KU100 data and derived bank",
+    "license": "Apache-2.0",
+    "files": [
+      "SADIE-Notice",
+      "SADIE-License"
+    ]
+  },
+  {
+    "id": "sfcompose-symbol-resources",
+    "name": "SFCompose · Apple symbol metrics",
+    "license": "Apple-origin symbol metrics",
+    "files": [
+      "SFCompose-Symbols-Notice"
+    ]
+  }
+]

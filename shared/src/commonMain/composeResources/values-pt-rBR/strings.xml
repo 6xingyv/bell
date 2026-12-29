@@ -22,6 +22,10 @@
     <string name="artists">Artistas</string>
     <string name="artists_empty_description">Os artistas da sua biblioteca de música aparecerão aqui.</string>
     <string name="volume">Volume</string>
+    <string name="mute">Silenciar</string>
+    <string name="unmute">Reativar som</string>
+    <string name="app_volume_unavailable">O volume do Bell está indisponível. Atualize o mecanismo de áudio e abra o Bell novamente.</string>
+    <string name="retry_app_volume">Tentar novamente o volume do Bell</string>
     <string name="view_lyrics">Ver letras</string>
     <string name="username">Nome de usuário</string>
     <string name="user_avatar">Ícone de usuário</string>
@@ -38,6 +42,10 @@
     <string name="show_translation">Mostrar tradução</string>
     <string name="show_pronunciation">Mostrar pronúncia</string>
     <string name="show_credits">Ver créditos</string>
+    <string name="copy_link">Copiar link</string>
+    <string name="copy_lyrics">Copiar letra</string>
+    <string name="clipboard_copy_succeeded">Copiado para a área de transferência</string>
+    <string name="clipboard_copy_failed">Não foi possível copiar para a área de transferência</string>
     <string name="share_lyrics">Compartilhar letras</string>
     <string name="share_artist">Compartilhar artista</string>
     <string name="share_album">Compartilhar álbum</string>
@@ -258,7 +266,30 @@
     <string name="settings_decoder">Decodificador</string>
     <string name="settings_ffmpeg">FFmpeg</string>
     <string name="settings_spatial_audio">Áudio espacial</string>
+    <string name="settings_spatial_audio_description">Reproduz áudio espacial em fones estéreo compatíveis.</string>
+    <string name="settings_spatial_audio_android_only">O áudio espacial e o rastreamento da cabeça estão disponíveis apenas no Android por enquanto.</string>
+    <string name="settings_spatial_room_strength">Reverberação da sala</string>
+    <string name="settings_spatial_room_strength_description">Adiciona uma reverberação de sala simulada. Em 0%, só o som espacial direto é ouvido.</string>
+    <string name="settings_spatial_room_strength_percent">%1$d%</string>
+    <string name="settings_spatial_head_tracking">Rastreamento da cabeça</string>
+    <string name="settings_spatial_head_tracking_description">Acompanha seus movimentos se o Android disponibilizar um sensor de rastreamento nos fones de ouvido em uso. Caso contrário, o Bell usa uma orientação fixa.</string>
     <string name="settings_output">Saída</string>
+    <string name="settings_output_backend">Motor de áudio</string>
+    <string name="settings_output_device">Dispositivo</string>
+    <string name="settings_output_callback">Formato de renderização do Bell</string>
+    <string name="settings_output_stream">Fluxo do sistema</string>
+    <string name="settings_output_mix">Mixagem do sistema</string>
+    <string name="settings_output_endpoint">Disposição dos canais informada pela saída</string>
+    <string name="settings_output_latency">Latência de saída</string>
+    <string name="settings_output_layout">Layout dos canais do Bell</string>
+    <string name="settings_output_layout_hint">Define os canais que o Bell envia ao sistema. O sistema pode convertê-los. Talvez seja preciso reiniciar a faixa para ouvir em vários canais.</string>
+    <string name="settings_output_mono">Mono</string>
+    <string name="settings_output_stereo">Estéreo</string>
+    <string name="settings_output_format">%1$d Hz · %2$d can.</string>
+    <string name="settings_output_unavailable">Indisponível</string>
+    <string name="settings_output_applying">Alterando a saída…</string>
+    <string name="settings_output_rejected">Não foi possível mudar para %1$s. A configuração anterior foi mantida.</string>
+    <string name="settings_output_save_failed">Não foi possível salvar. Toque na opção para tentar novamente.</string>
     <string name="settings_oboe">Oboe</string>
     <string name="settings_equalizer">Equalizador</string>
     <string name="settings_off">Desativado</string>
@@ -387,4 +418,7 @@
         <item quantity="one">%1$d linha selecionada</item>
         <item quantity="other">%1$d linhas selecionadas</item>
     </plurals>
+    <string name="system_share_unavailable">O compartilhamento do sistema não está disponível.</string>
+    <string name="home_rail_scroll_previous">Rolar para os itens anteriores</string>
+    <string name="home_rail_scroll_next">Rolar para os próximos itens</string>
 </resources>

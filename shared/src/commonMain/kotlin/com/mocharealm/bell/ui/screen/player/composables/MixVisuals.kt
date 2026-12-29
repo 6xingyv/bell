@@ -2,6 +2,7 @@
 package com.mocharealm.bell.ui.screen.player.composables
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.playback.normalizedPlaybackItemId
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.screen.player.PlayerState
 import com.mocharealm.bell.ui.screen.player.PlayerViewModel
@@ -59,8 +61,20 @@ internal val LocalMixVisual = compositionLocalOf<MixVisual?> { null }
 
 @Composable
 internal fun rememberMixVisual(state: PlayerState, current: Item, position: IntState): MixVisual? {
+    state.remote?.let { remote ->
+        val frame = remote.overlap ?: return null
+        val incoming = frame.sample.incoming
+        val clip = remote.queueItems[incoming.id.normalizedPlaybackItemId()]
+            ?: state.queue.firstOrNull { it.id.normalizedPlaybackItemId() == incoming.id.normalizedPlaybackItemId() }
+            ?: return null
+        if (clip.id == current.id) return null
+        val progress = animateFloatAsState(frame.sample.progress, tween(115, easing = LinearEasing), label = "Remote overlap")
+        return remember(frame.deviceId, frame.sample.epoch, current.id, incoming.entryId) {
+            MixVisual(current, clip) { progress.value }
+        }
+    }
     val window = state.audio.mix ?: return null
-    if (!state.autoMix || state.remote != null) return null
+    if (!state.autoMix) return null
     val clock = rememberUpdatedState(position)
     val timing = rememberUpdatedState(window)
     return remember(window.targetKey) {

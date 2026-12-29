@@ -127,7 +127,7 @@ fun CreditsScreen(
                                         ?.takeIf { person.imageTag != null }
                                         ?.let {
                                             viewModel.loadArtwork(
-                                                Item(it, name, "Person"),
+                                                Item(it, name, "Person", imageTags = mapOf("Primary" to person.imageTag.orEmpty())),
                                                 96,
                                                 offline,
                                             )

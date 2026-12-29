@@ -6,6 +6,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.ui.composables.MusicListInsetContent
+import com.mocharealm.bell.ui.composables.MusicListInset
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.albums
@@ -76,9 +78,11 @@ private fun AlbumCollectionScreen(
     val offline = LocalMusicOffline.current
     val loadArtwork = actions.loadArtwork
 
-    MusicPage(title) {
+    MusicPage(title, horizontalInset = if (grid) MusicListInset else 0.dp) {
         if (albums.isEmpty() && empty != null) {
-            item(contentType = "collection-empty") { empty() }
+            item(contentType = "collection-empty") {
+                if (grid) empty() else MusicListInsetContent { empty() }
+            }
         }
         if (grid) {
             libraryCollectionGrid(albums, columns) { item, modifier ->
@@ -110,6 +114,7 @@ private fun AlbumCollectionScreen(
                         )
                     },
                     link.open,
+                    contentInset = MusicListInset,
                 )
             }
         }

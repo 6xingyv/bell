@@ -17,6 +17,9 @@ data class HomeState(
     val loading: Boolean,
     val refreshing: Boolean,
     val artwork: MusicArtworkState = MusicArtworkState(sessionAvailable = false),
+    val artists: List<Item> = emptyList(),
+    val songs: List<Item> = emptyList(),
+    val discoverySnapshot: HomeDiscoverySnapshot? = null,
 )
 
 sealed interface HomeIntent {
@@ -32,6 +35,7 @@ sealed interface HomeIntent {
 internal data class HomeActions(
     val openItem: (Item, Boolean) -> Unit,
     val openMix: (MusicMix) -> Unit,
+    val startArtistStation: (Item, () -> List<Item>) -> Unit,
     val refresh: () -> Unit,
     val loadArtwork: (Item, Int, Boolean) -> String?,
     val setVisible: (Boolean) -> Unit = {},
@@ -52,6 +56,14 @@ internal constructor(
         }
     }
 
+    internal fun startArtistStation(cluster: HomeArtistDiscovery) {
+        val catalog = state.value
+        actions.startArtistStation(cluster.artist) {
+            artistDiscoveryStation(cluster, catalog.artists, catalog.songs + catalog.recentlyPlayed)
+        }
+    }
+
     fun loadArtwork(item: Item, width: Int, offlineOnly: Boolean) =
         actions.loadArtwork(item, width, offlineOnly)
+
 }

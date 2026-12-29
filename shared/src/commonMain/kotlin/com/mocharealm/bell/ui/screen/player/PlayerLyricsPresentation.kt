@@ -3,10 +3,14 @@ package com.mocharealm.bell.ui.screen.player
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.mocharealm.accompanist.lyrics.core.utils.withPhonetics
@@ -28,6 +32,7 @@ import com.mocharealm.bell.ui.utils.needsMusicPhonetics
 import com.mocharealm.bell.ui.utils.rememberMusicPhoneticProvider
 import com.mocharealm.bell.ui.utils.shouldShowAutomaticMusicPhonetics
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
@@ -80,71 +85,83 @@ internal fun rememberPlayerLyricsPresentation(
     val mainLyricsTrack =
         state.lyrics.tracks.firstOrNull { it.type.equals("Main", ignoreCase = true) }
     val lyricsLanguageTag = mainLyricsTrack?.language
-    val lyricsSourceText =
-        mainLyricsTrack?.lines?.joinToString(" ") { it.text }
-            ?: state.lyrics.legacy.joinToString(" ") { it.text }
-    val generatePhonetics =
-        when (phoneticsPreference) {
-            "off" -> false
-            "always" -> lyricsSourceText.needsMusicPhonetics()
-            else ->
-                shouldShowAutomaticMusicPhonetics(
-                    appLanguageTag,
-                    lyricsLanguageTag,
-                    lyricsSourceText,
-                )
-        }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val phoneticProvider = rememberMusicPhoneticProvider(appLanguageTag)
-    val lyric by
-        produceState<DisplayLyrics?>(
-            null,
-            state.lyrics,
-            item.id,
-            translationLanguage,
-            appLanguageTag,
-            lyricsLanguageTag,
-            phoneticProvider,
-            generatePhonetics,
-            karaokeEnabled,
-        ) {
-            value = null
-            value =
-                withContext(Dispatchers.Default) {
-                    val display = state.lyrics.display(item.durationMs, translationLanguage)
-                    val enriched =
-                        display.copy(
-                            timed = display.timed.musicPhoneticsForDisplay(),
-                            phonetics =
-                                display.lines.mapIndexed { index, row ->
-                                    display.phonetics.getOrNull(index)?.takeIf {
-                                        row.first.needsMusicPhonetics() &&
-                                            it.isMusicPhoneticCaption()
-                                    }
-                                },
-                        )
-                    val supplied = if (karaokeEnabled) enriched else enriched.withoutKaraoke()
-                    if (!generatePhonetics || supplied.hasPhonetics()) supplied
-                    else
-                        supplied
-                            .copy(
-                                timed =
-                                    display.timed
-                                        .withPhonetics(phoneticProvider)
-                                        .musicPhoneticsForDisplay(),
+    // Keep foreground preparation even if the full player or its lyrics tab
+    // is closed. Keep a completed result across STOP/START for the same
+    // source; never display the previous song/account while preparing a new one.
+    val lyric by key(
+        state.artwork.sessionRevision,
+        state.remote?.id,
+        state.remote?.playingEntryId,
+        state.lyrics,
+        item.id,
+        item.durationMs,
+        translationLanguage,
+        appLanguageTag,
+        phoneticsPreference,
+        karaokeEnabled,
+    ) {
+        produceState<DisplayLyrics?>(null, lifecycle, phoneticProvider) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                if (value != null) return@repeatOnLifecycle
+                value =
+                    withContext(Dispatchers.Default) {
+                        val lyricsSourceText =
+                            if (phoneticsPreference == "off") ""
+                            else mainLyricsTrack?.lines?.joinToString(" ") { it.text }
+                                ?: state.lyrics.legacy.joinToString(" ") { it.text }
+                        val generatePhonetics =
+                            when (phoneticsPreference) {
+                                "off" -> false
+                                "always" -> lyricsSourceText.needsMusicPhonetics()
+                                else ->
+                                    shouldShowAutomaticMusicPhonetics(
+                                        appLanguageTag,
+                                        lyricsLanguageTag,
+                                        lyricsSourceText,
+                                    )
+                            }
+                        val display = state.lyrics.display(item.durationMs, translationLanguage)
+                        coroutineContext.ensureActive()
+                        val enriched =
+                            display.copy(
+                                timed = display.timed.musicPhoneticsForDisplay(),
                                 phonetics =
-                                    if (display.kind == LyricKind.Unsynced) {
-                                        display.lines.map { row ->
-                                            if (row.first.needsMusicPhonetics())
-                                                phoneticProvider
-                                                    .getPhonetic(row.first, lyricsLanguageTag)
-                                                    .takeIf { it.isMusicPhoneticCaption() }
-                                            else null
+                                    display.lines.mapIndexed { index, row ->
+                                        coroutineContext.ensureActive()
+                                        display.phonetics.getOrNull(index)?.takeIf {
+                                            row.first.needsMusicPhonetics() &&
+                                                it.isMusicPhoneticCaption()
                                         }
-                                    } else supplied.phonetics,
+                                    },
                             )
-                            .let { if (karaokeEnabled) it else it.withoutKaraoke() }
-                }
+                        val supplied = if (karaokeEnabled) enriched else enriched.withoutKaraoke()
+                        if (!generatePhonetics || supplied.hasPhonetics()) supplied
+                        else
+                            supplied
+                                .copy(
+                                    timed =
+                                        display.timed
+                                            .withPhonetics(phoneticProvider)
+                                            .musicPhoneticsForDisplay(),
+                                    phonetics =
+                                        if (display.kind == LyricKind.Unsynced) {
+                                            display.lines.map { row ->
+                                                coroutineContext.ensureActive()
+                                                if (row.first.needsMusicPhonetics())
+                                                    phoneticProvider
+                                                        .getPhonetic(row.first, lyricsLanguageTag)
+                                                        .takeIf { it.isMusicPhoneticCaption() }
+                                                else null
+                                            }
+                                        } else supplied.phonetics,
+                                )
+                                .let { if (karaokeEnabled) it else it.withoutKaraoke() }
+                    }
+            }
         }
+    }
     val translationTracks =
         remember(state.lyrics) {
             state.lyrics.translationTracks().filter { track ->

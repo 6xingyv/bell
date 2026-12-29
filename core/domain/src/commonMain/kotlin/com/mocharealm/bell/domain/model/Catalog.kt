@@ -33,7 +33,14 @@ data class Item(
     @SerialName("DateLastMediaAdded") val lastMediaAdded: String? = null,
     @SerialName("MediaType") val mediaType: String? = null,
     @SerialName("BackdropImageTags") val backdropImageTags: List<String> = emptyList(),
+    @SerialName("AlbumPrimaryImageTag") val albumPrimaryImageTag: String? = null,
 ) {
+    val artworkVersion: String?
+        get() = imageTags["Primary"]?.takeIf(String::isNotBlank)
+            ?: albumPrimaryImageTag?.takeIf { type == "Audio" && albumId != null && it.isNotBlank() }
+            ?: imageTags["PlexThumb"]
+            ?: imageTags["SubsonicCoverArtId"]
+
     val durationMs
         get() = ticks / 10_000
 

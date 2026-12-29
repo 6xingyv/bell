@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,15 +59,13 @@ import com.mocharealm.bell.ui.composables.MusicArtworkPlaceholderIcon
 import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicText
-import com.mocharealm.bell.ui.composables.decodedArtworkPixels
-import com.mocharealm.bell.ui.composables.dominantMusicColor
+import com.mocharealm.bell.ui.composables.artistArtworkKey
+import com.mocharealm.bell.ui.composables.rememberArtistArtworkPalette
 import com.mocharealm.bell.ui.composables.rememberArtworkSource
 import kotlin.math.pow
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 
-private val DefaultArtistBackground = Color(0xFF303035)
+internal val DefaultArtistBackground = Color(0xFF303035)
 
 @Composable
 internal fun rememberArtistHeroImage(
@@ -78,18 +75,20 @@ internal fun rememberArtistHeroImage(
     offline: Boolean,
     viewModel: ArtistViewModel,
 ): ArtistHeroImage {
+    val backdropKey = artistArtworkKey(artwork, artist, offline, backdrop = true)
     val backdrop =
-        remember(artist.id, artist.backdropImageTags, artwork.sessionRevision, width, offline) {
+        remember(backdropKey, width) {
             viewModel.loadArtistImage(artist, ArtworkImageType.Backdrop, width, offline)
         }
-    var backdropFailed by remember(backdrop) { mutableStateOf(false) }
+    var backdropFailed by remember(backdropKey, backdrop) { mutableStateOf(false) }
     val useBackdrop = backdrop != null && !backdropFailed
     val source =
         if (useBackdrop) backdrop
         else rememberArtworkSource(artwork, artist, width, offline, viewModel::loadArtwork).value
+    val paletteKey = if (useBackdrop) backdropKey else artistArtworkKey(artwork, artist, offline)
     val context = LocalPlatformContext.current
     val request =
-        remember(context, source, width) {
+        remember(context, source, width, paletteKey) {
             source?.let {
                 ImageRequest.Builder(context)
                     .data(it)
@@ -98,29 +97,18 @@ internal fun rememberArtistHeroImage(
                     .build()
             }
         }
-    var decoded by remember(request) { mutableStateOf<Image?>(null) }
-    val background by
-        produceState(DefaultArtistBackground, artist.id, artwork.sessionRevision, decoded) {
-            val image = decoded
-            value =
-                if (image == null) DefaultArtistBackground
-                else
-                    withContext(Dispatchers.Default) {
-                        runCatching {
-                                val tint =
-                                    lerp(
-                                        dominantMusicColor(decodedArtworkPixels(image)),
-                                        Color.Black,
-                                        .24f,
-                                    )
-                                val luminance = tint.luminance()
-                                if (luminance > .14f)
-                                    lerp(tint, Color.Black, 1f - (.14f / luminance).pow(1f / 3f))
-                                else tint
-                            }
-                            .getOrDefault(DefaultArtistBackground)
-                    }
+    var decoded by remember(request, paletteKey) { mutableStateOf<Image?>(null) }
+    val raw = rememberArtistArtworkPalette(paletteKey, decoded)
+    val background = remember(raw) {
+        if (raw == null) DefaultArtistBackground
+        else {
+            val tint = lerp(raw, Color.Black, .24f)
+            val luminance = tint.luminance()
+            if (luminance > .14f)
+                lerp(tint, Color.Black, 1f - (.14f / luminance).pow(1f / 3f))
+            else tint
         }
+    }
     return ArtistHeroImage(
         request = request,
         loaded = decoded != null,

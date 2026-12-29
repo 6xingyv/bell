@@ -25,7 +25,6 @@ internal fun DownloadedScreen(
             { navigate(Routes.downloaded(it)) },
             title = stringResource(Res.string.downloaded),
             showDownloadedEntry = false,
-            preserveLatestGridCellSize = true,
         )
     }
 }

@@ -8,6 +8,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.mocharealm.bell.domain.model.Item
+import com.mocharealm.bell.domain.playback.AudioOutputController
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.domain.repository.LocalStorageUsage
 import com.mocharealm.bell.resources.Res
@@ -38,6 +39,7 @@ internal data class SettingsScreenState(
 )
 
 internal data class SettingsScreenActions(
+    val output: AudioOutputController,
     val setPreference: (String, String) -> Unit,
     val logout: () -> Unit,
     val loadStorageUsage: suspend () -> LocalStorageUsage,
@@ -142,6 +144,9 @@ internal fun SettingsScreen(
                         onComplete = onComplete,
                     )
 
+                route == Routes.settingsInfo(Routes.SettingsAudio, "output") ->
+                    OutputSettings(actions.output, secondary, groupColor)
+
                 Routes.settingsInfoId(route) == "equalizer" ->
                     EqualizerSettings(preferences, actions.setPreference, groupColor)
 
@@ -220,6 +225,7 @@ internal fun SettingsScreen(
                         Routes.SettingsAudio ->
                             AudioSettings(
                                 state.autoMix,
+                                actions.output,
                                 preferences,
                                 foreground,
                                 secondary,
@@ -282,6 +288,16 @@ internal fun SettingsScreen(
                                 secondary,
                                 groupColor,
                                 dark,
+                            )
+
+                        Routes.SettingsSpatialAudio ->
+                            SpatialAudioSettings(
+                                actions.output,
+                                preferences,
+                                actions.setPreference,
+                                foreground,
+                                secondary,
+                                groupColor,
                             )
 
                         Routes.SettingsFeedback -> FeedbackSettings(actions.diagnostics, groupColor)

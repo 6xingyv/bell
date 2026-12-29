@@ -25,6 +25,7 @@ internal fun rememberBellAppHomeFeature(
     artworkSessionRevision: StateFlow<Long>,
     openItem: (Item, Boolean) -> Unit,
     openMix: (com.mocharealm.bell.domain.model.MusicMix) -> Unit,
+    startArtistStation: (Item, () -> List<Item>) -> Unit,
     loadArtwork: (Item, Int, Boolean) -> String?,
 ): HomeViewModel {
     val state = remember {
@@ -36,6 +37,9 @@ internal fun rememberBellAppHomeFeature(
                     latest = home.latest,
                     genres = home.genres,
                     albums = home.albums,
+                    artists = home.artists,
+                    songs = home.songs,
+                    discoverySnapshot = home.homeDiscovery,
                     loading = home.loading,
                     refreshing = library.state.value.refreshingHome,
                     artwork =
@@ -56,6 +60,9 @@ internal fun rememberBellAppHomeFeature(
                     latest = library.state.value.latest,
                     genres = library.state.value.genres,
                     albums = library.state.value.albums,
+                    artists = library.state.value.artists,
+                    songs = library.state.value.songs,
+                    discoverySnapshot = library.state.value.homeDiscovery,
                     loading = library.state.value.loading,
                     refreshing = library.state.value.refreshingHome,
                     artwork =
@@ -70,9 +77,9 @@ internal fun rememberBellAppHomeFeature(
         HomeActions(
             openItem = { item, rememberSearch -> openItem(item, rememberSearch) },
             openMix = openMix,
+            startArtistStation = startArtistStation,
             refresh = library::refreshHomeNow,
             loadArtwork = loadArtwork,
-            setVisible = library::setHomeVisible,
         )
     }
     return rememberFeatureViewModel(sessions) { HomeViewModel(state, actions) }

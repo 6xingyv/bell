@@ -20,6 +20,7 @@ object Routes {
     const val SettingsNowPlaying = "route:settings/now-playing"
     const val SettingsSoundCheck = "route:settings/sound-check"
     const val SettingsSongTransitions = "$SettingsAudio/song-transitions"
+    const val SettingsSpatialAudio = "$SettingsAudio/spatial-audio"
     const val SettingsAbout = "route:settings/about"
     const val SettingsLicenses = "route:settings/about/licenses"
     const val SettingsFullLicenses = "$SettingsLicenses/full"

@@ -13,16 +13,18 @@ internal fun rememberMusicSpectrum(
     readVisualSpectrum: (FloatArray) -> Boolean,
     active: Boolean,
     resetKey: Any,
-): androidx.compose.runtime.State<MusicSpectrum> =
-    androidx.compose.runtime.produceState(MusicSpectrum.Zero, readVisualSpectrum, active, resetKey) {
+): androidx.compose.runtime.State<MusicSpectrum> {
+    val latestReader = androidx.compose.runtime.rememberUpdatedState(readVisualSpectrum)
+    return androidx.compose.runtime.produceState(MusicSpectrum.Zero, active, resetKey) {
         value = MusicSpectrum.Zero
         if (active) {
             val envelope = MusicSpectrumEnvelope()
             val levels = FloatArray(4)
             var previous = monotonicMillis()
             while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                val read = latestReader.value
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    if (!readVisualSpectrum(levels)) levels.fill(0f)
+                    if (!read(levels)) levels.fill(0f)
                 }
                 val now = monotonicMillis()
                 value = envelope.update(levels, ((now - previous) / 1000f).coerceIn(.001f, .25f))
@@ -33,3 +35,4 @@ internal fun rememberMusicSpectrum(
             }
         }
     }
+}

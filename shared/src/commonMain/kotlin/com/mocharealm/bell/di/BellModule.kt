@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.di
 
+import com.mocharealm.bell.domain.model.DeviceAppearance
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.MusicError
 import com.mocharealm.bell.domain.model.MusicErrorKind
@@ -27,6 +28,7 @@ import com.mocharealm.bell.domain.playback.PlaybackRecoveryCoordinator
 import com.mocharealm.bell.domain.playback.PlaybackReportController
 import com.mocharealm.bell.domain.playback.PlaybackRuntimeController
 import com.mocharealm.bell.domain.playback.PlaybackServiceController
+import com.mocharealm.bell.domain.playback.SystemMediaPlaybackController
 import com.mocharealm.bell.domain.playback.PlaybackSessionController
 import com.mocharealm.bell.domain.playback.PlaybackSessionState
 import com.mocharealm.bell.domain.playback.PlaybackSessionStateHolder
@@ -35,6 +37,7 @@ import com.mocharealm.bell.domain.playback.SONG_TRANSITION
 import com.mocharealm.bell.domain.playback.SongTransition
 import com.mocharealm.bell.domain.playback.SyncPlayPlaybackCoordinator
 import com.mocharealm.bell.domain.playback.songTransition
+import com.mocharealm.bell.domain.repository.RemoteQueueMode
 import com.mocharealm.bell.domain.repository.AccountRepository
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.domain.repository.ArtworkRepository
@@ -62,7 +65,6 @@ import com.mocharealm.bell.domain.usecase.ManageServerConnections
 import com.mocharealm.bell.domain.usecase.ResolveListeningItems
 import com.mocharealm.bell.ui.composables.DeviceVolume
 import com.mocharealm.bell.ui.screen.downloaded.DownloadViewModel
-import com.mocharealm.bell.ui.screen.library.LibraryDialogStateHolder
 import com.mocharealm.bell.ui.screen.library.LibraryViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -72,6 +74,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
@@ -79,6 +87,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import org.koin.core.context.startKoin
 import org.koin.dsl.module
+
+class BellAppVisibility(val started: StateFlow<Boolean>)
 
 fun startBell(
     repositories: BellRepositories,
@@ -93,6 +103,8 @@ fun startBell(
     deviceVolume: DeviceVolume? = null,
     errorMapper: MusicErrorMapper = MusicErrorMapper(::defaultMusicError),
     deviceName: () -> String = { "Bell" },
+    deviceAppearance: Flow<DeviceAppearance> = emptyFlow(),
+    foreground: StateFlow<Boolean> = MutableStateFlow(true),
 ) = startKoin {
     modules(
         bellModule(
@@ -108,6 +120,8 @@ fun startBell(
             deviceVolume,
             errorMapper,
             deviceName,
+            deviceAppearance,
+            foreground,
         )
     )
 }
@@ -125,7 +139,12 @@ fun bellModule(
     deviceVolume: DeviceVolume? = null,
     errorMapper: MusicErrorMapper = MusicErrorMapper(::defaultMusicError),
     deviceName: () -> String = { "Bell" },
+    deviceAppearance: Flow<DeviceAppearance> = emptyFlow(),
+    foreground: StateFlow<Boolean> = MutableStateFlow(true),
 ) = module {
+    val connectivity = networkChanges.shareIn(scope, SharingStarted.WhileSubscribed(1_000L))
+    val playbackDeviceEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    single { BellAppVisibility(foreground) }
     single<BellRepositories> { repositories }
     single<AccountRepository> { repositories.account }
     single<CatalogRepository> { repositories.catalog }
@@ -146,7 +165,7 @@ fun bellModule(
     single<PlaybackCheckpointStore> {
         media as? PlaybackCheckpointStore ?: NoopPlaybackCheckpointStore
     }
-    single { DeviceIdentity(deviceId, deviceName) }
+    single { DeviceIdentity(deviceId, deviceName, deviceAppearance) }
     single<ActiveSessionRepository> { sessions }
     single<ClientPreferencesRepository> { clientPreferences }
     single<MusicErrorMapper> { errorMapper }
@@ -167,12 +186,16 @@ fun bellModule(
         val runtime = lazy { get<PlaybackRuntimeController>() }
         val syncPlay = lazy { get<SyncPlayPlaybackCoordinator>() }
         val checkpoints = lazy { get<PlaybackCheckpointCoordinator>() }
+        val remote = lazy { get<RemotePlaybackController>() }
         object : PlaybackQueueCommandPort {
             override fun routeListeningCommand(command: ListeningCommand) =
                 syncPlay.value.route(command)
 
+            override fun routeRemoteEnqueue(items: List<Item>, next: Boolean) =
+                remote.value.play(items, mode = if (next) RemoteQueueMode.PlayNext else RemoteQueueMode.PlayLast)
+
             override fun play(items: List<Item>, index: Int) {
-                session.value.play(items, index)
+                session.value.playOwnedQueue(items, index)
             }
 
             override fun history() = session.value.state.value.history
@@ -207,6 +230,7 @@ fun bellModule(
         val artwork = LoadArtwork(get(), get(), get())
         PlaybackRuntimeController(
             scope = scope,
+            preferences = get(),
             analysis = get<TrackAnalysisRepository>(),
             engine = get(),
             queue = get<PlaybackQueueController>().state,
@@ -221,6 +245,7 @@ fun bellModule(
                         stateHolder.state.value.buffering,
                     ),
             setPausedAction = { sessionController.value.setPaused(it) },
+            parkLocalAction = { sessionController.value.setLocalPaused(true) },
             toggleAction = { sessionController.value.toggle() },
             nextAction = { navigationController.value.next() },
             previousAction = { navigationController.value.previous() },
@@ -296,7 +321,7 @@ fun bellModule(
                 )
             },
             routeListeningCommand = { syncPlay.value.route(it) },
-            play = { items, index -> session.value.play(items, index) },
+            play = { items, index -> session.value.playOwnedQueue(items, index) },
             seek = { session.value.seek(it) },
             pauseEngine = { runtime.value.pauseEngine(it) },
             report = { reports.value.report(it) },
@@ -315,6 +340,7 @@ fun bellModule(
             queue = get(),
             revision = { session.value.revision },
             apply = { session.value.setLyrics(it) },
+            foreground = foreground,
         )
     }
     single<PlaybackSessionController> {
@@ -387,7 +413,6 @@ fun bellModule(
                 )
             },
             isBuffering = { state.value.buffering },
-            prefetch = { session, item -> media.prefetch(session, item) },
             prepareTransition = { session, item, key ->
                 val playing = queue.state.value.let { it.items.getOrNull(it.currentIndex) }
                 val singleRepeat = state.value.repeatOne && playing?.id == item.id
@@ -431,6 +456,8 @@ fun bellModule(
             routeRemotePlay = { items, index, position ->
                 get<RemotePlaybackController>().play(items, index, position)
             },
+            captureRemoteStation = { get<RemotePlaybackController>().prepareStation(it) },
+            hasRemoteContentTarget = { get<RemotePlaybackController>().hasContentTarget() },
             persistTransitionStyle = {
                 clientPreferences.set(LAST_SONG_TRANSITION_STYLE, SongTransition.AutoMix.preference)
                 clientPreferences.set(SONG_TRANSITION, it.preference)
@@ -463,28 +490,29 @@ fun bellModule(
     }
     single {
         val checkpoints = get<PlaybackCheckpointCoordinator>()
-        ManageServerConnections(repositories.account, get(), checkpoints::persist, networkChanges)
+        val activity = get<PlaybackRuntimeController>().playback.map {
+            !it.paused && !it.ended && !it.failed
+        }.distinctUntilChanged()
+        ManageServerConnections(repositories.account, get(), checkpoints::persist, connectivity, foreground, activity)
     }
     single<AccountSessionCoordinator> {
         val playback = get<PlaybackSessionController>()
-        val queue = get<PlaybackQueueController>()
         val syncPlay = get<SyncPlayPlaybackCoordinator>()
         val lyrics = get<PlaybackLyricsController>()
         val library = get<LibraryViewModel>()
         val downloads = get<DownloadViewModel>()
-        val dialogs = get<LibraryDialogStateHolder>()
         val reports = get<PlaybackReportController>()
         val checkpoints = get<PlaybackCheckpointCoordinator>()
         AccountSessionCoordinator(
             scope = get(),
             sessions = get(),
             connections = get(),
-            onIdentityChanged = {
+            onIdentityChanged = { session ->
+                checkpoints.beginRestore(session)
                 playback.resetForAccountChange()
                 lyrics.cancel()
                 library.clearForAccountChange()
                 downloads.clearForAccountChange()
-                dialogs.show(null)
             },
             connectListening = syncPlay::connect,
             onSessionReady = { session ->
@@ -502,7 +530,6 @@ fun bellModule(
                     }
                 }
                 playback.cancelContinuation()
-                queue.clearShuffleOrder()
                 reports.report("/Stopped")
                 checkpoints.persist()
             },
@@ -518,6 +545,7 @@ fun bellModule(
                 syncPlay = get(),
                 checkpoints = get(),
                 reportError = get<LibraryViewModel>()::reportError,
+                foreground = foreground,
             )
             .start()
     }
@@ -602,6 +630,8 @@ fun bellModule(
             },
             onError = { library.setError(errorMapper.map(it)) },
             onLibraryChanged = library::onLibraryChanged,
+            networkChanges = connectivity,
+            onPlaybackDevicesChanged = { playbackDeviceEvents.tryEmit(Unit) },
             onRemotePlayback = { session, command ->
                 get<RemotePlaybackController>().receive(session, command)
             },
@@ -623,6 +653,8 @@ fun bellModule(
             serverTime = get<SyncPlayRepository>()::serverTime,
             deviceVolume = deviceVolume,
             reportVolume = { get<PlaybackReportController>().report("/Progress") },
+            foreground = foreground,
+            discoveryEvents = merge(connectivity, playbackDeviceEvents),
         )
     }
     single {
@@ -635,6 +667,7 @@ fun bellModule(
             get<ActiveSessionRepository>().current,
             get(),
             errorMapper::map,
+            catalogStarted = get<BellAppVisibility>().started,
         )
     }
     single {
@@ -646,8 +679,11 @@ fun bellModule(
             get<LibraryViewModel>().setError(error)
         }
     }
-    single { LibraryDialogStateHolder() }
-    single<PlaybackServiceController> { get<PlaybackRuntimeController>() }
+    single<PlaybackServiceController> { SystemMediaPlaybackController(get(), get(), get()) }
 }
 
-internal data class DeviceIdentity(val id: String, val name: () -> String)
+internal data class DeviceIdentity(
+    val id: String,
+    val name: () -> String,
+    val appearance: Flow<DeviceAppearance>,
+)

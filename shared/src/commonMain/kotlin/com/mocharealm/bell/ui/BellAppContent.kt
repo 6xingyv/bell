@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.visible
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -38,11 +41,15 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.copy_link
 import com.mocharealm.bell.resources.account
 import com.mocharealm.bell.resources.create_playlist
 import com.mocharealm.bell.resources.done_editing
@@ -62,6 +69,8 @@ import com.mocharealm.bell.ui.composables.AmbientArtwork
 import com.mocharealm.bell.ui.composables.BellBackHandler
 import com.mocharealm.bell.ui.composables.ListeningGroupsSheet
 import com.mocharealm.bell.ui.composables.LoadPlayerArtwork
+import com.mocharealm.bell.ui.composables.ArtistArtworkPaletteCache
+import com.mocharealm.bell.ui.composables.LocalArtistArtworkPalettes
 import com.mocharealm.bell.ui.composables.LocalMusicArtworkColors
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.LocalMusicDownloadProgress
@@ -75,9 +84,13 @@ import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.artistDetailMenu
 import com.mocharealm.bell.ui.composables.collectionMenu
 import com.mocharealm.bell.ui.composables.musicShape
+import com.mocharealm.bell.ui.composables.rememberMusicClipboardFeedback
 import com.mocharealm.bell.ui.composables.rememberMusicSharer
 import com.mocharealm.bell.ui.composables.songMenu
 import com.mocharealm.bell.ui.nav.ArtworkNavigation
+import com.mocharealm.bell.ui.nav.LocalBellDesktopCaptionInsets
+import com.mocharealm.bell.ui.nav.LocalBellDefaultWindowBackdrop
+import com.mocharealm.bell.ui.nav.groupedMusicPageBackground
 import com.mocharealm.bell.ui.nav.BellSidebar
 import com.mocharealm.bell.ui.nav.LocalArtworkNavigation
 import com.mocharealm.bell.ui.nav.LocalMusicPlayerBackdropHost
@@ -86,7 +99,7 @@ import com.mocharealm.bell.ui.nav.LocalPlayerMotion
 import com.mocharealm.bell.ui.nav.MusicNavigationHost
 import com.mocharealm.bell.ui.nav.MusicPlayerBackdropHost
 import com.mocharealm.bell.ui.nav.NavigationIntent
-import com.mocharealm.bell.ui.nav.NavigationViewModel
+import com.mocharealm.bell.ui.nav.rememberBellTaskNavigation
 import com.mocharealm.bell.ui.nav.PlayerArtworkRole
 import com.mocharealm.bell.ui.nav.PlayerMotion
 import com.mocharealm.bell.ui.nav.RouteKey
@@ -98,11 +111,11 @@ import com.mocharealm.bell.ui.nav.playerWindowCorners
 import com.mocharealm.bell.ui.nav.routeTitle
 import com.mocharealm.bell.ui.nav.usePlayerCanvasClip
 import com.mocharealm.bell.ui.screen.album.AlbumDetailContentState
+import com.mocharealm.bell.ui.screen.artist.DefaultArtistBackground
 import com.mocharealm.bell.ui.screen.album.AlbumDetailStateHolder
 import com.mocharealm.bell.ui.screen.album.AlbumIntent
 import com.mocharealm.bell.ui.screen.credits.CreditsIntent
 import com.mocharealm.bell.ui.screen.credits.CreditsState
-import com.mocharealm.bell.ui.screen.home.HomeIntent
 import com.mocharealm.bell.ui.screen.library.LibraryEditing
 import com.mocharealm.bell.ui.screen.library.LibraryPreferencesUiState
 import com.mocharealm.bell.ui.screen.library.composables.LibraryCollection
@@ -121,6 +134,8 @@ import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import com.mocharealm.bell.ui.utils.displayText
 import com.mocharealm.bell.ui.utils.rememberMenuStrings
 import org.jetbrains.compose.resources.stringResource
+import org.koin.core.context.GlobalContext
+import com.mocharealm.bell.ui.screen.library.LibraryViewModel
 
 @Composable
 internal fun BellAppContent(
@@ -131,6 +146,7 @@ internal fun BellAppContent(
     preferences: Map<String, String>,
     darkTheme: Boolean,
     initialRoute: String,
+    onPlayerCaptionDark: ((Boolean) -> Unit)?,
 ) {
     val displayLocaleTag = preferences["general.language"] ?: "system"
 
@@ -154,6 +170,7 @@ internal fun BellAppContent(
                 Routes.SettingsNowPlaying,
                 Routes.SettingsSoundCheck,
                 Routes.SettingsSongTransitions,
+                Routes.SettingsSpatialAudio,
                 Routes.SettingsAbout,
                 Routes.SettingsLicenses,
                 Routes.SettingsFullLicenses,
@@ -190,7 +207,6 @@ internal fun BellAppContent(
                     Routes.settingsInfo(Routes.SettingsPersonalInformation, "change-password"),
                     Routes.settingsInfo(Routes.SettingsAudio, "equalizer"),
                     Routes.settingsInfo(Routes.SettingsAudio, "decoder"),
-                    Routes.settingsInfo(Routes.SettingsAudio, "spatial-audio"),
                     Routes.settingsInfo(Routes.SettingsAudio, "output"),
                 ))
             .associateWith { routeTitle(it, displayLocaleTag) }
@@ -247,7 +263,7 @@ internal fun BellAppContent(
     val collectionMenus =
         collections.mapValues { (_, collection) -> collection.menu() } +
             (Routes.Recent to recentlyAddedMenu)
-    val navigator = remember { NavigationViewModel(initialRoute) }
+    val navigator = rememberBellTaskNavigation(initialRoute, session)
     val scope = rememberCoroutineScope()
     val navigation by navigator.state.collectAsState()
     val tab = navigation.tab.value
@@ -281,6 +297,13 @@ internal fun BellAppContent(
     val creditsFeatureState by appFeatures.creditsState.collectAsState()
     val searchViewModel = appFeatures.search
     val playerMotion = remember(scope) { PlayerMotion(scope) }
+    if (onPlayerCaptionDark != null) {
+        // Match the existing status-bar contrast handoff during the player morph.
+        val playerControlsOnDark = session != null && playerMotion.pastMidpoint
+        LaunchedEffect(onPlayerCaptionDark, playerControlsOnDark) {
+            onPlayerCaptionDark(playerControlsOnDark)
+        }
+    }
     val miniContentLayer = rememberGraphicsLayer()
     val playerLayer = rememberGraphicsLayer()
     val windowCorners = playerWindowCorners()
@@ -291,14 +314,22 @@ internal fun BellAppContent(
     LaunchedEffect(session) { playerMotion.settle(false) }
     val artworkNavigation = remember { ArtworkNavigation() }
     val artworkColors = remember { mutableStateMapOf<String, Color>() }
+    val artistArtworkPalettes = remember(session) { ArtistArtworkPaletteCache() }
     val playerBackdrop = remember { MusicPlayerBackdropHost() }
     val detailOwners = remember(session) { mutableStateMapOf<RouteKey, AlbumDetailStateHolder>() }
+    val artistBackdropColors = remember(session) { mutableStateMapOf<String, Color>() }
+    val onArtistBackgroundChanged = remember(artistBackdropColors) {
+        { key: String, color: Color ->
+            if (artistBackdropColors[key] != color) artistBackdropColors[key] = color
+        }
+    }
     val composedDetailPages = remember(detailOwners) { mutableStateMapOf<String, Int>() }
     DisposableEffect(detailOwners) {
         onDispose { detailOwners.values.forEach(AlbumDetailStateHolder::close) }
     }
     val creditsSnapshots = remember(session) { mutableMapOf<RouteKey, CreditsState>() }
     val creditsDark = darkTheme
+    val defaultPageColor = if (darkTheme) Color.Black else Color.White
     val pageKey = route
     val initialDetailKey =
         navigation.backStack.lastOrNull { it.value == pageKey } ?: RouteKey(pageKey)
@@ -315,6 +346,7 @@ internal fun BellAppContent(
             .filter { it !in retained && it.value !in composedDetailRoutes }
             .forEach { key ->
                 detailOwners.remove(key)?.close()
+                artistBackdropColors.remove(key.value)
             }
     }
     if (activeDetailOwner != null) {
@@ -368,8 +400,12 @@ internal fun BellAppContent(
     LaunchedEffect(pageKey, libraryEditing) {
         if (pageKey != Routes.Library) libraryEditing.close()
     }
-    LaunchedEffect(pageKey, playerMotion.visible, session) {
-        homeViewModel.accept(HomeIntent.SetVisible(pageKey == Routes.Home && !playerMotion.visible))
+    val visibleCatalog = remember { GlobalContext.get().get<LibraryViewModel>() }
+    DisposableEffect(visibleCatalog, pageKey, playerMotion.visible, session) {
+        visibleCatalog.setCatalogVisible(
+            (pageKey == Routes.Home || pageKey == Routes.Library) && !playerMotion.visible
+        )
+        onDispose { visibleCatalog.setCatalogVisible(false) }
     }
     val albums =
         remember(catalogState.albums, catalogState.songs) {
@@ -393,7 +429,8 @@ internal fun BellAppContent(
         navigator.accept(NavigationIntent.Navigate(next))
         albumViewModel.accept(AlbumIntent.Close)
     }
-    val share = rememberMusicSharer()
+    val clipboardFeedback = rememberMusicClipboardFeedback(scopeKey = session)
+    val share = rememberMusicSharer(isLink = true, clipboardFeedback::shareUnavailable)
     val searchMenuState =
         remember(session, libraryPreferences, catalogState, downloadState) {
             catalogState.libraryMenuState(session, libraryPreferences, catalogState, downloadState)
@@ -410,7 +447,7 @@ internal fun BellAppContent(
         }
     val miniOfflineOnly = LocalMusicOffline.current && playerFeatureState.remote == null
     MusicSystemBars(
-        playerMotion.pastMidpoint ||
+        darkTheme || playerMotion.pastMidpoint ||
             creditsDark ||
             Routes.isFavoriteSongs(pageKey) ||
             (albumDetailState.album != null)
@@ -421,6 +458,7 @@ internal fun BellAppContent(
             Box {
                 CompositionLocalProvider(
                     LocalMusicArtworkColors provides artworkColors,
+                    LocalArtistArtworkPalettes provides artistArtworkPalettes,
                     LocalMusicDownloadProgress provides downloadProgress,
                     LocalMusicPlayerBackdropHost provides playerBackdrop,
                     LocalArtworkNavigation provides artworkNavigation,
@@ -492,6 +530,7 @@ internal fun BellAppContent(
                             )
                             Box(
                                 Modifier.fillMaxSize()
+                                    .padding(top = LocalBellDesktopCaptionInsets.current.navigationTop)
                                     .drawWithContent {
                                         // The full player is opaque. Keep navigation state and
                                         // layout,
@@ -521,6 +560,7 @@ internal fun BellAppContent(
                                         pageKey = pageKey,
                                         route = route,
                                         detailOwners = detailOwners,
+                                        onArtistBackgroundChanged = onArtistBackgroundChanged,
                                         creditsSnapshots = creditsSnapshots,
                                         creditsState = creditsFeatureState,
                                         appFeatures = appFeatures,
@@ -594,11 +634,17 @@ internal fun BellAppContent(
                                         albumViewModel.accept(AlbumIntent.Close)
                                     },
                                     onSearch = { navigate(Routes.Search) },
+                                    defaultBackgroundColor = defaultPageColor,
                                     background = { key ->
                                         val detail = detailOwners[RouteKey(key)]?.state?.value
                                         val detailAlbum = detail?.album
+                                        val detailType = detailAlbum?.type
+                                            ?: navigation.backStack.lastOrNull { it.value == key }?.itemSeed?.type
+                                        val artist = detailType == "MusicArtist"
+                                        val windowBackdrop = LocalBellDefaultWindowBackdrop.current
+                                        val settings = key == Routes.Settings || key.startsWith(Routes.Settings + "/")
                                         val albumColor =
-                                            if (key.startsWith("album:")) {
+                                            if (!artist && key.startsWith("album:")) {
                                                 artworkNavigation.origins[
                                                         key.removePrefix("album:")
                                                             .removeSuffix(":offline")]
@@ -614,6 +660,14 @@ internal fun BellAppContent(
                                                             if (creditsDark) Color.Black
                                                             else Color(0xFFF2F2F7)
                                                         )
+                                                )
+                                            else if (artist)
+                                                // Use the same resolved hero color as ArtistScreen,
+                                                // not the thumbnail palette of the shared album route.
+                                                Box(
+                                                    Modifier.fillMaxSize().background(
+                                                        artistBackdropColors[key] ?: DefaultArtistBackground
+                                                    )
                                                 )
                                             else if (Routes.isFavoriteSongs(key))
                                                 MusicArtworkBackdrop()
@@ -638,14 +692,11 @@ internal fun BellAppContent(
                                                 )
                                             else if (key.startsWith("album:"))
                                                 MusicArtworkBackdrop(animateColorChanges = false)
-                                            else
-                                                Box(
-                                                    Modifier.fillMaxSize()
-                                                        .background(
-                                                            if (creditsDark) Color.Black
-                                                            else Color.White
-                                                        )
-                                                )
+                                            else if (windowBackdrop && settings)
+                                                Box(Modifier.fillMaxSize().background(groupedMusicPageBackground(creditsDark)))
+
+                                            else if (!windowBackdrop)
+                                                Box(Modifier.fillMaxSize().background(defaultPageColor))
                                         }
                                     },
                                     miniPlayer = {
@@ -819,6 +870,21 @@ internal fun BellAppContent(
                                     .navigationBarsPadding()
                                     .padding(bottom = 190.dp),
                             )
+                            clipboardFeedback.message()?.let { message ->
+                                Snackbar(
+                                    Modifier.align(Alignment.BottomCenter)
+                                        .navigationBarsPadding()
+                                        .padding(start = 20.dp, end = 20.dp, bottom = 92.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite },
+                                    action = if (clipboardFeedback.copyAvailable) {
+                                        {
+                                            TextButton(onClick = clipboardFeedback::copyPending) {
+                                                Text(stringResource(Res.string.copy_link))
+                                            }
+                                        }
+                                    } else null,
+                                ) { Text(message) }
+                            }
                             if (
                                 catalogState.error != null &&
                                     !Routes.isDownloaded(route) &&

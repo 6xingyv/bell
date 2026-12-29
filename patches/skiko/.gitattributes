@@ -1,0 +1,2 @@
+# Preserve patch context verbatim, including the one-space empty context lines.
+*.patch -text -whitespace

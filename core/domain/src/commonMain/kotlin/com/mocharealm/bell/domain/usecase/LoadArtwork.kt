@@ -24,8 +24,9 @@ class LoadArtwork(
         offlineOnly: Boolean,
     ): String? =
         if (offlineOnly) null
-        else sessions.current.value?.let { catalog.image(it, item, type, width) }
+        else sessions.current.value?.let { catalog.image(it, item, type, width)?.takeIf(String::isNotBlank) }
 
     operator fun invoke(session: Session, item: Item, width: Int, offlineOnly: Boolean): String? =
-        media.image(session, item) ?: if (offlineOnly) null else catalog.image(session, item, width)
+        media.image(session, item)
+            ?: if (offlineOnly) null else catalog.image(session, item, width).takeIf(String::isNotBlank)
 }

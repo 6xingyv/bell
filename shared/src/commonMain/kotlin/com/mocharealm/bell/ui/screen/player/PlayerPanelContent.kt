@@ -25,16 +25,11 @@ internal fun PlayerPanelContent(
     panel: PlayerPanel,
     state: PlayerState,
     viewModel: PlayerViewModel,
-    width: Dp,
     coverTop: Dp,
     lyricsTop: Dp,
     lyricsX: Dp,
     lyricsWidth: Dp,
     lyricsViewportBottom: Dp,
-    lyricsBottom: Dp,
-    splitPlayerPanel: Boolean,
-    panelPaneStart: Dp,
-    panelPaneWidth: Dp,
     collapsedHeight: Dp,
     queueList: androidx.compose.foundation.lazy.LazyListState,
     queueDrag: com.mocharealm.bell.ui.screen.player.composables.QueueDragState,
@@ -57,7 +52,10 @@ internal fun PlayerPanelContent(
     Crossfade(
         panel,
         animationSpec = tween(220),
-        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = chromeAlpha() },
+        modifier = Modifier.fillMaxSize().graphicsLayer {
+            alpha = chromeAlpha()
+            clip = tabletLandscape
+        },
     ) { mode ->
         when (mode) {
             PlayerPanel.Cover -> Unit
@@ -87,19 +85,12 @@ internal fun PlayerPanelContent(
                     state,
                     viewModel,
                     queueList,
-                    Modifier.offset(
-                            x = if (splitPlayerPanel) panelPaneStart else 0.dp,
-                            y = coverTop,
-                        )
-                        .width(if (splitPlayerPanel) panelPaneWidth else width)
-                        .height(
-                            ((if (splitPlayerPanel) lyricsViewportBottom else lyricsBottom) -
-                                    coverTop)
-                                .coerceAtLeast(1.dp)
-                        ),
+                    Modifier.offset(x = lyricsX, y = coverTop)
+                        .width(lyricsWidth)
+                        .height((lyricsViewportBottom - coverTop).coerceAtLeast(1.dp)),
                     collapsedHeight = collapsedHeight,
                     drag = queueDrag,
-                    tabletLayout = splitPlayerPanel,
+                    tabletLayout = tabletLandscape,
                     onAddSongs = onAddSongs,
                 )
         }

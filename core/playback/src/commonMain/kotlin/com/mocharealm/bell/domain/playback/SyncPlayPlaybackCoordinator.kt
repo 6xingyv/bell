@@ -12,7 +12,9 @@ import com.mocharealm.bell.domain.repository.RemotePlaybackCommand
 import com.mocharealm.bell.domain.repository.SyncPlayRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -30,6 +32,8 @@ class SyncPlayPlaybackCoordinator(
     private val onError: (Exception) -> Unit,
     onLibraryChanged: (Boolean) -> Unit = {},
     diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
+    networkChanges: Flow<Unit> = emptyFlow(),
+    onPlaybackDevicesChanged: () -> Unit = {},
     onRemotePlayback: suspend (Session, RemotePlaybackCommand) -> Unit = { _, _ -> },
 ) {
     private val scope = scope
@@ -44,6 +48,8 @@ class SyncPlayPlaybackCoordinator(
             error = onError,
             libraryChanged = onLibraryChanged,
             diagnostics = diagnostics,
+            networkChanges = networkChanges,
+            devicesChanged = onPlaybackDevicesChanged,
             remotePlayback = onRemotePlayback,
         )
 

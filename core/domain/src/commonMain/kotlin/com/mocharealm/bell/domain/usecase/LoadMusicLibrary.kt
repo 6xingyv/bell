@@ -95,13 +95,11 @@ class LoadMusicLibrary(
             picks?.await()?.filter { it.userData.likes != false }?.asAlbums()
                 ?: previousRecommendations
         val prefs = preferences.await()
-        suspend fun savedItems(ids: List<String>): List<Item> {
-            val found =
-                optional(emptyList<Item>()) { catalog.byIds(session, ids) }.associateBy { it.id }
-            return ids.mapNotNull { found[it] }
-        }
-        val pins = savedItems(prefs.pinIds)
-        val history = savedItems(prefs.searchHistoryIds)
+        val savedIds = (prefs.pinIds + prefs.searchHistoryIds).distinct()
+        val saved = if (savedIds.isEmpty()) emptyMap() else
+            optional(emptyList<Item>()) { catalog.byIds(session, savedIds) }.associateBy { it.id }
+        val pins = prefs.pinIds.mapNotNull { saved[it] }
+        val history = prefs.searchHistoryIds.mapNotNull { saved[it] }
         val userProfile = profile.await()
         val ar = artists.await()
 

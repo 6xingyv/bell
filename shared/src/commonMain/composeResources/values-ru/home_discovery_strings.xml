@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_works_featuring_artist">Произведения с участием %1$s</string>
+    <string name="home_artist_similar">%1$s и похожие исполнители</string>
+    <string name="home_more_like_this">Больше похожего</string>
+</resources>

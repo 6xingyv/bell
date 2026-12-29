@@ -40,12 +40,14 @@ import com.mocharealm.bell.resources.play_album
 import com.mocharealm.bell.ui.composables.AlbumArtistLink
 import com.mocharealm.bell.ui.composables.AlbumDownloadButton
 import com.mocharealm.bell.ui.composables.DefaultMusicArtworkColor
-import com.mocharealm.bell.ui.composables.LocalMusicTabletMode
+import com.mocharealm.bell.ui.composables.MusicResponsiveDetailHeader
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicMenuAction
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.MusicTrackRow
+import com.mocharealm.bell.ui.composables.MusicListInset
+import com.mocharealm.bell.ui.composables.MusicListInsetContent
 import com.mocharealm.bell.ui.composables.artworkRequestWidth
 import com.mocharealm.bell.ui.composables.fittedMusicArtwork
 import com.mocharealm.bell.ui.composables.musicSwipeDivider
@@ -81,7 +83,6 @@ fun AlbumScreen(
     val playlist = album.type == "Playlist"
     val artist = album.albumArtistDisplay
     val classification = listOfNotNull(album.genre, album.year?.toString()).joinToString(" · ")
-    val tabletMode = LocalMusicTabletMode.current
     val albumTitle =
         if (album.type == "Mix") stringResource(Res.string.mix_title, album.name) else album.name
     val songs =
@@ -147,219 +148,221 @@ fun AlbumScreen(
             )
     }
     CompositionLocalProvider(LocalMusicPlayerPlus provides true) {
-        MusicPage(albumTitle, largeTitle = false) {
+        MusicPage(albumTitle, largeTitle = false, horizontalInset = 0.dp) {
             item {
-                Spacer(Modifier.height(16.dp))
-                if (tabletMode) {
-                    Row(
-                        Modifier.fillMaxWidth().height(coverHeight),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        cover()
-                        Spacer(Modifier.width(28.dp))
-                        Column(
-                            Modifier.weight(1f).fillMaxHeight(),
-                            horizontalAlignment = Alignment.Start,
+                MusicResponsiveDetailHeader { tabletMode ->
+                    Spacer(Modifier.height(16.dp))
+                    if (tabletMode) {
+                        Row(
+                            Modifier.fillMaxWidth().height(coverHeight),
+                            verticalAlignment = Alignment.Top,
                         ) {
-                            Box(
-                                Modifier.weight(1f).fillMaxWidth(),
-                                contentAlignment = Alignment.CenterStart,
+                            cover()
+                            Spacer(Modifier.width(28.dp))
+                            Column(
+                                Modifier.weight(1f).fillMaxHeight(),
+                                horizontalAlignment = Alignment.Start,
                             ) {
-                                Column {
-                                    MusicText(
-                                        albumTitle,
-                                        28,
-                                        Color.White,
-                                        FontWeight.Bold,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        lines = 2,
-                                    )
-                                    if (artist.isNotBlank()) {
-                                        Spacer(Modifier.height(6.dp))
-                                        AlbumArtistLink(
-                                            state.artistChoices,
-                                            LocalMusicOffline.current,
-                                            viewModel::loadArtwork,
-                                            { choice, offline ->
-                                                viewModel.accept(
-                                                    AlbumIntent.OpenArtist(choice, offline)
+                                Box(
+                                    Modifier.weight(1f).fillMaxWidth(),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    Column {
+                                        MusicText(
+                                            albumTitle,
+                                            28,
+                                            Color.White,
+                                            FontWeight.Bold,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            lines = 2,
+                                        )
+                                        if (artist.isNotBlank()) {
+                                            Spacer(Modifier.height(6.dp))
+                                            AlbumArtistLink(
+                                                state.artistChoices,
+                                                LocalMusicOffline.current,
+                                                viewModel::loadArtwork,
+                                                { choice, offline ->
+                                                    viewModel.accept(
+                                                        AlbumIntent.OpenArtist(choice, offline)
+                                                    )
+                                                },
+                                            ) {
+                                                MusicText(
+                                                    artist,
+                                                    20,
+                                                    Color.White,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    lines = 2,
                                                 )
-                                            },
-                                        ) {
+                                            }
+                                        }
+                                        if (classification.isNotBlank()) {
+                                            Spacer(Modifier.height(7.dp))
                                             MusicText(
-                                                artist,
-                                                20,
-                                                Color.White,
-                                                modifier = Modifier.fillMaxWidth(),
-                                                lines = 2,
+                                                classification,
+                                                14,
+                                                Color.White.copy(alpha = .65f),
+                                                FontWeight.Medium,
                                             )
                                         }
                                     }
-                                    if (classification.isNotBlank()) {
-                                        Spacer(Modifier.height(7.dp))
-                                        MusicText(
-                                            classification,
-                                            14,
-                                            Color.White.copy(alpha = .65f),
-                                            FontWeight.Medium,
-                                        )
-                                    }
                                 }
-                            }
-                            Column {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
-                                    Box(
-                                        Modifier.size(48.dp)
-                                            .clip(CircleShape)
-                                            .musicBackground(Color.White.copy(alpha = .12f))
-                                            .clickable {
-                                                viewModel.accept(AlbumIntent.Play(songs.shuffled()))
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        MusicIcon("shuffle", Color.White, 25.dp)
-                                    }
+                                Column {
                                     Row(
-                                        Modifier.width(160.dp)
-                                            .height(48.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White)
-                                            .clickable { viewModel.accept(AlbumIntent.Play(songs)) }
-                                            .semantics { contentDescription = text_play_album },
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     ) {
-                                        MusicIcon("play", albumAccent, 20.dp)
-                                        Spacer(Modifier.width(7.dp))
-                                        MusicText(text_play, 18, albumAccent, FontWeight.Bold)
+                                        Box(
+                                            Modifier.size(48.dp)
+                                                .clip(CircleShape)
+                                                .musicBackground(Color.White.copy(alpha = .12f))
+                                                .clickable {
+                                                    viewModel.accept(AlbumIntent.Play(songs.shuffled()))
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            MusicIcon("shuffle", Color.White, 25.dp)
+                                        }
+                                        Row(
+                                            Modifier.width(160.dp)
+                                                .height(48.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White)
+                                                .clickable { viewModel.accept(AlbumIntent.Play(songs)) }
+                                                .semantics { contentDescription = text_play_album },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center,
+                                        ) {
+                                            MusicIcon("play", albumAccent, 20.dp)
+                                            Spacer(Modifier.width(7.dp))
+                                            MusicText(text_play, 18, albumAccent, FontWeight.Bold)
+                                        }
+                                        if (!favoriteSongs)
+                                            AlbumDownloadButton(
+                                                album,
+                                                album.id in state.downloading,
+                                                album.id in state.downloadedCollections,
+                                                onDownload = {
+                                                    viewModel.accept(AlbumIntent.Download(album, songs))
+                                                },
+                                                onCancel = {
+                                                    viewModel.accept(AlbumIntent.CancelDownload(album))
+                                                },
+                                                onRemove = {
+                                                    viewModel.accept(AlbumIntent.RemoveDownload(album))
+                                                },
+                                            )
                                     }
-                                    if (!favoriteSongs)
-                                        AlbumDownloadButton(
-                                            album,
-                                            album.id in state.downloading,
-                                            album.id in state.downloadedCollections,
-                                            onDownload = {
-                                                viewModel.accept(AlbumIntent.Download(album, songs))
-                                            },
-                                            onCancel = {
-                                                viewModel.accept(AlbumIntent.CancelDownload(album))
-                                            },
-                                            onRemove = {
-                                                viewModel.accept(AlbumIntent.RemoveDownload(album))
-                                            },
-                                        )
-                                }
-                                val overview = album.overview
-                                if (!overview.isNullOrBlank()) {
-                                    Spacer(Modifier.height(12.dp))
-                                    MusicAlbumOverview(album.id, albumTitle, overview)
+                                    val overview = album.overview
+                                    if (!overview.isNullOrBlank()) {
+                                        Spacer(Modifier.height(12.dp))
+                                        MusicAlbumOverview(album.id, albumTitle, overview)
+                                    }
                                 }
                             }
                         }
-                    }
-                } else {
-                    Column(
-                        Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        cover()
-                        Spacer(Modifier.height(24.dp))
-                        MusicText(
-                            albumTitle,
-                            22,
-                            Color.White,
-                            FontWeight.Bold,
-                            lines = 2,
-                            align = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
-                        if (artist.isNotBlank()) {
-                            Spacer(Modifier.height(5.dp))
-                            AlbumArtistLink(
-                                state.artistChoices,
-                                LocalMusicOffline.current,
-                                viewModel::loadArtwork,
-                                { choice, offline ->
-                                    viewModel.accept(AlbumIntent.OpenArtist(choice, offline))
-                                },
-                            ) {
-                                MusicText(
-                                    artist,
-                                    20,
-                                    Color.White,
-                                    lines = 2,
-                                    align = androidx.compose.ui.text.style.TextAlign.Center,
-                                )
-                            }
-                        }
-                        if (classification.isNotBlank()) {
-                            Spacer(Modifier.height(7.dp))
-                            MusicText(
-                                classification,
-                                12,
-                                Color.White.copy(alpha = .65f),
-                                FontWeight.Medium,
-                            )
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    } else {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Box(
-                                Modifier.size(48.dp)
-                                    .clip(CircleShape)
-                                    .musicBackground(Color.White.copy(alpha = .12f))
-                                    .clickable {
-                                        viewModel.accept(AlbumIntent.Play(songs.shuffled()))
+                            cover()
+                            Spacer(Modifier.height(24.dp))
+                            MusicText(
+                                albumTitle,
+                                22,
+                                Color.White,
+                                FontWeight.Bold,
+                                lines = 2,
+                                align = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                            if (artist.isNotBlank()) {
+                                Spacer(Modifier.height(5.dp))
+                                AlbumArtistLink(
+                                    state.artistChoices,
+                                    LocalMusicOffline.current,
+                                    viewModel::loadArtwork,
+                                    { choice, offline ->
+                                        viewModel.accept(AlbumIntent.OpenArtist(choice, offline))
                                     },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                MusicIcon("shuffle", Color.White, 25.dp)
+                                ) {
+                                    MusicText(
+                                        artist,
+                                        20,
+                                        Color.White,
+                                        lines = 2,
+                                        align = androidx.compose.ui.text.style.TextAlign.Center,
+                                    )
+                                }
                             }
-                            Row(
-                                Modifier.width(160.dp)
-                                    .height(48.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White)
-                                    .clickable { viewModel.accept(AlbumIntent.Play(songs)) }
-                                    .semantics { contentDescription = text_play_album },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                MusicIcon("play", albumAccent, 20.dp)
-                                Spacer(Modifier.width(7.dp))
-                                MusicText(text_play, 18, albumAccent, FontWeight.Bold)
-                            }
-                            if (!favoriteSongs)
-                                AlbumDownloadButton(
-                                    album,
-                                    album.id in state.downloading,
-                                    album.id in state.downloadedCollections,
-                                    onDownload = {
-                                        viewModel.accept(AlbumIntent.Download(album, songs))
-                                    },
-                                    onCancel = {
-                                        viewModel.accept(AlbumIntent.CancelDownload(album))
-                                    },
-                                    onRemove = {
-                                        viewModel.accept(AlbumIntent.RemoveDownload(album))
-                                    },
+                            if (classification.isNotBlank()) {
+                                Spacer(Modifier.height(7.dp))
+                                MusicText(
+                                    classification,
+                                    12,
+                                    Color.White.copy(alpha = .65f),
+                                    FontWeight.Medium,
                                 )
+                            }
+                            Spacer(Modifier.height(16.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Box(
+                                    Modifier.size(48.dp)
+                                        .clip(CircleShape)
+                                        .musicBackground(Color.White.copy(alpha = .12f))
+                                        .clickable {
+                                            viewModel.accept(AlbumIntent.Play(songs.shuffled()))
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    MusicIcon("shuffle", Color.White, 25.dp)
+                                }
+                                Row(
+                                    Modifier.width(160.dp)
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                        .clickable { viewModel.accept(AlbumIntent.Play(songs)) }
+                                        .semantics { contentDescription = text_play_album },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    MusicIcon("play", albumAccent, 20.dp)
+                                    Spacer(Modifier.width(7.dp))
+                                    MusicText(text_play, 18, albumAccent, FontWeight.Bold)
+                                }
+                                if (!favoriteSongs)
+                                    AlbumDownloadButton(
+                                        album,
+                                        album.id in state.downloading,
+                                        album.id in state.downloadedCollections,
+                                        onDownload = {
+                                            viewModel.accept(AlbumIntent.Download(album, songs))
+                                        },
+                                        onCancel = {
+                                            viewModel.accept(AlbumIntent.CancelDownload(album))
+                                        },
+                                        onRemove = {
+                                            viewModel.accept(AlbumIntent.RemoveDownload(album))
+                                        },
+                                    )
+                            }
                         }
+                        val overview = album.overview
+                        if (!overview.isNullOrBlank()) {
+                            Spacer(Modifier.height(20.dp))
+                            MusicAlbumOverview(album.id, albumTitle, overview)
+                            Spacer(Modifier.height(20.dp))
+                        } else Spacer(Modifier.height(24.dp))
                     }
-                    val overview = album.overview
-                    if (!overview.isNullOrBlank()) {
-                        Spacer(Modifier.height(20.dp))
-                        MusicAlbumOverview(album.id, albumTitle, overview)
-                        Spacer(Modifier.height(20.dp))
-                    } else Spacer(Modifier.height(24.dp))
+                    if (tabletMode) Spacer(Modifier.height(20.dp))
                 }
-                if (tabletMode) Spacer(Modifier.height(20.dp))
                 Box(
-                    Modifier.fillMaxWidth()
+                    Modifier.fillMaxWidth().padding(horizontal = MusicListInset)
                         .height(.5.dp)
                         .musicSwipeDivider(afterId = songs.firstOrNull()?.id)
                         .musicBackground(Color.White.copy(alpha = .15f))
@@ -375,7 +378,7 @@ fun AlbumScreen(
                             17,
                             Color.White,
                             FontWeight.SemiBold,
-                            Modifier.padding(top = 20.dp, bottom = 12.dp),
+                            Modifier.padding(start = MusicListInset, end = MusicListInset, top = 20.dp, bottom = 12.dp),
                         )
                     }
                 itemsIndexed(
@@ -396,6 +399,7 @@ fun AlbumScreen(
                         },
                         menuActions = trackMenu(item),
                         swipeEnabled = true,
+                        contentInset = MusicListInset,
                         hasManualQueue = state.manualQueueCount > 0,
                         canDelete = item.canDelete ?: state.mayDelete,
                         onPlayNext = { viewModel.accept(AlbumIntent.PlayNext(it)) },
@@ -403,6 +407,7 @@ fun AlbumScreen(
                         onDownload = { viewModel.accept(AlbumIntent.Download(it)) },
                         onDelete = { viewModel.accept(AlbumIntent.Delete(it)) },
                         numbered = !playlist,
+                        centerTabularTrackNumber = album.type == "MusicAlbum",
                         subtitle =
                             when {
                                 playlist -> item.artist
@@ -416,27 +421,29 @@ fun AlbumScreen(
                 offset += tracks.size
             }
             item {
-                Spacer(Modifier.height(18.dp))
-                val minutes = (songs.sumOf { it.durationMs } / 60_000).toInt()
-                MusicText(
-                    stringResource(
-                        Res.string.album_track_summary,
-                        pluralStringResource(Res.plurals.album_track_count, songs.size, songs.size),
-                        pluralStringResource(
-                            Res.plurals.album_duration_minutes,
-                            minutes,
-                            minutes,
+                MusicListInsetContent {
+                    Spacer(Modifier.height(18.dp))
+                    val minutes = (songs.sumOf { it.durationMs } / 60_000).toInt()
+                    MusicText(
+                        stringResource(
+                            Res.string.album_track_summary,
+                            pluralStringResource(Res.plurals.album_track_count, songs.size, songs.size),
+                            pluralStringResource(
+                                Res.plurals.album_duration_minutes,
+                                minutes,
+                                minutes,
+                            ),
                         ),
-                    ),
-                    15,
-                    Color.White.copy(alpha = .5f),
-                )
-                val date = album.released?.take(10)?.split('-')
-                val release =
-                    if (date?.size == 3 && date.all { it.toIntOrNull() != null })
-                        formatLocalizedDate(date[0].toInt(), date[1].toInt(), date[2].toInt())
-                    else album.year?.toString()
-                release?.let { MusicText(it, 15, Color.White.copy(alpha = .5f)) }
+                        15,
+                        Color.White.copy(alpha = .5f),
+                    )
+                    val date = album.released?.take(10)?.split('-')
+                    val release =
+                        if (date?.size == 3 && date.all { it.toIntOrNull() != null })
+                            formatLocalizedDate(date[0].toInt(), date[1].toInt(), date[2].toInt())
+                        else album.year?.toString()
+                    release?.let { MusicText(it, 15, Color.White.copy(alpha = .5f)) }
+                }
             }
         }
     }

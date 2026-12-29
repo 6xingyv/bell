@@ -14,12 +14,14 @@ import com.mocharealm.bell.domain.time.monotonicMillis
 import com.mocharealm.bell.domain.usecase.LoadMusicLibrary
 import com.mocharealm.bell.domain.usecase.MusicLibrarySnapshot
 import com.mocharealm.bell.ui.mvi.FeatureViewModel
+import com.mocharealm.bell.ui.screen.home.HomeDiscoverySnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -41,6 +43,7 @@ data class LibraryFeatureState(
     val loading: Boolean = false,
     val error: MusicError? = null,
     val refreshingHome: Boolean = false,
+    val homeDiscovery: HomeDiscoverySnapshot? = null,
 )
 
 /** Owns catalog and home-feed output produced by LoadMusicLibrary. */
@@ -51,6 +54,7 @@ internal constructor(
     private val activeSession: StateFlow<Session?>,
     private val preferencesRepository: LibraryPreferencesRepository,
     private val mapError: (Exception) -> MusicError,
+    private val catalogStarted: StateFlow<Boolean> = MutableStateFlow(true),
 ) : FeatureViewModel<Nothing>(), FavoriteLibraryPort {
     private val mutableState = MutableStateFlow(LibraryFeatureState())
     val state = mutableState.asStateFlow()
@@ -63,8 +67,15 @@ internal constructor(
     private var hasLoadedRecommendations = false
     private var reloadJob: Job? = null
     private var reloadDirty = false
-    private var homeVisible = false
+    private var serverDirty = false
+    private var catalogVisible = false
     private var refreshJob: Job? = null
+
+    init {
+        scope.launch {
+            catalogStarted.collect { if (it && catalogVisible && serverDirty) scheduleReload() }
+        }
+    }
 
     override fun accept(intent: Nothing) = when (intent) {}
 
@@ -96,6 +107,17 @@ internal constructor(
                     recommendations =
                         if (refreshHomeFeed) library.recommendations else it.recommendations,
                     genres = library.genres,
+                    // Playback updates the recent shelf independently. Keep the recommendation
+                    // inputs from the same load as the ordered recommendation row.
+                    homeDiscovery = if (refreshHomeFeed) {
+                        HomeDiscoverySnapshot(
+                            albums = library.albums,
+                            artists = library.artists,
+                            songs = library.songs,
+                            genres = library.genres,
+                            recentlyPlayed = library.recentlyPlayed,
+                        )
+                    } else it.homeDiscovery,
                 )
             }
             preferencesMutable.update {
@@ -108,8 +130,10 @@ internal constructor(
                     )
                 else it
             }
-            val mixes = loadMusicLibrary.mixes(session, library.mixSeeds)
-            if (activeSession.value == session) mutableState.update { it.copy(mixes = mixes) }
+            if (refreshHomeFeed) {
+                val mixes = loadMusicLibrary.mixes(session, library.mixSeeds)
+                if (activeSession.value == session) mutableState.update { it.copy(mixes = mixes) }
+            }
             lastLibraryLoad = monotonicMillis()
             library
         } catch (error: Exception) {
@@ -122,10 +146,15 @@ internal constructor(
         }
     }
 
-    fun setHomeVisible(visible: Boolean) {
-        if (homeVisible == visible) return
-        homeVisible = visible
-        if (visible) requestReload(force = false)
+    fun setHomeVisible(visible: Boolean) = setCatalogVisible(visible)
+
+    fun setCatalogVisible(visible: Boolean) {
+        if (catalogVisible == visible) return
+        catalogVisible = visible
+        if (visible) {
+            if (serverDirty) scheduleReload()
+            else requestReload(force = false)
+        }
     }
 
     fun requestReload(force: Boolean = false) {
@@ -135,28 +164,36 @@ internal constructor(
         )
             return
         reloadDirty = true
+        scheduleReload()
+    }
+
+    private fun scheduleReload() {
         if (reloadJob?.isActive == true) return
         reloadJob = scope.launch {
-            while (reloadDirty) {
-                reloadDirty = false
-                val wait =
-                    if (lastLibraryLoad == 0L) 750L
-                    else (lastLibraryLoad + 15_000 - monotonicMillis()).coerceAtLeast(750)
+            while (reloadDirty || (catalogStarted.value && catalogVisible && serverDirty)) {
+                val window = if (reloadDirty) 15_000L else 60_000L
+                val wait = if (lastLibraryLoad == 0L) 750L
+                    else (lastLibraryLoad + window - monotonicMillis()).coerceAtLeast(750)
                 delay(wait)
+                if (!reloadDirty && (!catalogStarted.value || !catalogVisible)) break
                 val session = activeSession.value ?: break
+                reloadDirty = false
+                serverDirty = false
                 try {
                     load(session)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
-                    // load() has already published the mapped error to this feature state.
+                    // The next event or an explicit refresh can retry without a network loop.
                 }
             }
         }
     }
 
     fun onLibraryChanged(libraryWide: Boolean) {
-        if (libraryWide || homeVisible) requestReload(force = true)
+        // Keep broad invalidation until a catalog surface comes into view.
+        if (libraryWide || catalogVisible) serverDirty = true
+        if (serverDirty && catalogStarted.value && catalogVisible) scheduleReload()
     }
 
     fun refreshHomeNow() {
@@ -190,7 +227,10 @@ internal constructor(
             }
             if (activeSession.value == session) {
                 try {
-                    media.refresh(session, forceMetadata)
+                    if (!forceMetadata && media.schedulesMetadataInBackground)
+                        media.resumeDownloads(session)
+                    else
+                        media.refresh(session, forceMetadata)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
@@ -214,7 +254,7 @@ internal constructor(
         refreshJob?.cancel()
         refreshJob = null
         reloadDirty = false
-        homeVisible = false
+        serverDirty = false
         lastLibraryLoad = 0L
         hasLoadedRecommendations = false
         mutableState.value = LibraryFeatureState()

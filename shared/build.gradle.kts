@@ -7,82 +7,7 @@ plugins {
     kotlin("plugin.compose")
     id("org.jetbrains.compose")
     id("com.android.kotlin.multiplatform.library")
-    id("com.mocharealm.licenser")
 }
-
-thirdParty {
-    projects {
-        register("androidx") {
-            include("androidx.*:*")
-            name = "AndroidX"
-            repository = "https://android.googlesource.com/platform/frameworks/support"
-        }
-        register("compose-multiplatform") {
-            include("org.jetbrains.compose:*")
-            include("org.jetbrains.compose.*:*")
-            include("org.jetbrains.androidx.*:*")
-            name = "Compose Multiplatform"
-            repository = "https://github.com/JetBrains/compose-multiplatform"
-        }
-        register("patched-compose-ui") {
-            val source = rootProject.file("vendor/androidx")
-            name = "AndroidX Compose UI (Bell patch)"
-            version =
-                source.resolve("libraryversions.toml").useLines { lines ->
-                    lines
-                        .first { it.startsWith("COMPOSE = ") }
-                        .substringAfter('"')
-                        .substringBefore('"')
-                }
-            repository = "https://github.com/6xingyv/androidx"
-            license("Apache-2.0")
-            licenseFile = source.resolve("LICENSE.txt")
-        }
-        register("glasmio") {
-            name = "Glasmio"
-            version =
-                rootProject.file("vendor/Glasmio/gradle.properties").useLines { lines ->
-                    lines.first { it.startsWith("VERSION_NAME=") }.substringAfter('=')
-                }
-            repository = "https://github.com/NEORUAA/Glasmio"
-            license("Apache-2.0")
-            licenseFile = rootProject.file("vendor/Glasmio/LICENSE")
-            noticeFile(rootProject.file("vendor/Glasmio/THIRD_PARTY_NOTICES.md"))
-        }
-        register("miniaudio") {
-            name = "miniaudio"
-            version =
-                rootProject.file("vendor/foundation-audio/zig/vendor/miniaudio.h").useLines { lines
-                    ->
-                    lines
-                        .filter { it.startsWith("#define MA_VERSION_") }
-                        .take(3)
-                        .joinToString(".") { it.trim().substringAfterLast(' ').trim() }
-                }
-            repository = "https://github.com/mackron/miniaudio"
-            license("MIT-0 OR Unlicense")
-            licenseFile = rootProject.file("vendor/foundation-audio/zig/vendor/MINIAUDIO-LICENSE")
-        }
-        register("ffmpeg") {
-            val source = rootProject.file("vendor/foundation-audio/third_party/ffmpeg")
-            name = "FFmpeg"
-            version = source.resolve("RELEASE").readText().trim()
-            repository = "https://github.com/FFmpeg/FFmpeg"
-            license("LGPL-2.1-or-later")
-            licenseFile = source.resolve("COPYING.LGPLv2.1")
-            noticeFile(source.resolve("LICENSE.md"))
-        }
-    }
-}
-
-val generateThirdPartyLicenses =
-    tasks.named<com.mocharealm.licenser.GenerateTask>("generateThirdPartyLicenses")
-val prepareLicenseResources =
-    tasks.register<Sync>("prepareLicenseResources") {
-        from(layout.projectDirectory.dir("src/commonMain/composeResources"))
-        from(generateThirdPartyLicenses.flatMap { it.noticesDirectory }) { into("files") }
-        into(layout.buildDirectory.dir("generated/thirdParty/composeResources"))
-    }
 
 tasks.withType<Test>().configureEach {
     val nativeDir =
@@ -104,16 +29,23 @@ kotlin {
     jvmToolchain(21)
     android {
         namespace = "com.mocharealm.bell.shared"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
         minSdk = 33
         androidResources.enable = true
     }
     jvm()
     sourceSets {
         commonMain.dependencies {
+            implementation(libs.serialization.json)
             api(project(":core:domain"))
             api(project(":core:playback"))
             implementation(compose.runtime)
+            implementation(libs.shapes)
+            implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
             implementation(compose.foundation)
             implementation(compose.animation)
             implementation(compose.material3)
@@ -130,19 +62,15 @@ kotlin {
             implementation(libs.lyrics.phonetics.data.cantonese)
             implementation(libs.lyrics.phonetics.data.japanese)
         }
-        androidMain {
-            kotlin.srcDir("src/jvmSharedMain/kotlin")
-            dependencies {
-                implementation(libs.ktor.client.okhttp)
-                implementation(libs.shapes)
-                implementation(project(":glasmio-scaffold"))
-                implementation(libs.androidx.activity.compose)
-            }
-        }
-        jvmMain {
-            kotlin.srcDir("src/jvmSharedMain/kotlin")
+        androidMain.dependencies {
+            implementation(libs.ktor.client.okhttp)
+            implementation(project(":glasmio-scaffold"))
+            implementation(libs.androidx.activity.compose)
         }
         jvmMain.dependencies {
+            implementation("io.github.neoruaa.glasmio.desktop:glasmio-scaffold:0.1.0")
+            implementation("io.github.neoruaa.glasmio.desktop:glasmio-window:0.1.0")
+            implementation("org.jetbrains.compose.ui:ui-backhandler:1.12.2")
             implementation(libs.icu4j)
             implementation(libs.ktor.client.cio)
             implementation(libs.jna)
@@ -162,7 +90,6 @@ kotlin {
 }
 
 compose.resources {
-    customDirectory("commonMain", layout.dir(prepareLicenseResources.map { it.destinationDir }))
     publicResClass = true
     packageOfResClass = "com.mocharealm.bell.resources"
 }

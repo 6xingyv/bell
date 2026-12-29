@@ -3,7 +3,14 @@ plugins {
     kotlin("multiplatform")
     kotlin("plugin.serialization")
     id("com.android.kotlin.multiplatform.library")
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
 }
+
+room {
+    schemaDirectory(layout.projectDirectory.dir("schemas").asFile.absolutePath)
+}
+
 
 val foundationAudioDir =
     rootProject.file(
@@ -29,6 +36,8 @@ kotlin {
             implementation(libs.ktor.serialization.json)
             implementation(libs.coroutines.core)
             implementation(libs.serialization.json)
+            api(libs.room.runtime)
+            implementation(libs.sqlite.bundled)
         }
         androidMain {
             kotlin.srcDir("src/jvmSharedMain/kotlin")
@@ -59,4 +68,9 @@ kotlin {
             implementation(libs.coroutines.test)
         }
     }
+}
+
+dependencies {
+    add("kspAndroid", libs.room.compiler)
+    add("kspJvm", libs.room.compiler)
 }

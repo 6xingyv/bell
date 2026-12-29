@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_works_featuring_artist">Œuvres avec %1$s</string>
+    <string name="home_artist_similar">%1$s et des artistes similaires</string>
+    <string name="home_more_like_this">Plus d’œuvres similaires</string>
+</resources>

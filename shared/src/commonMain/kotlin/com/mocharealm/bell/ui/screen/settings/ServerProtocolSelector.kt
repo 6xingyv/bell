@@ -71,7 +71,7 @@ internal fun ServerProtocolSelector(selection: ServerProtocolSelection, enabled:
         trailing =
             if (enabled) {
                 {
-                    SettingsPopupSelector(selected?.name ?: placeholder, options) {
+                    SettingsPopupSelector(selected?.name ?: placeholder, options, compactOwnedWindow = true) {
                         selection.manual = ServerProtocol.valueOf(it)
                     }
                 }

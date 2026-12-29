@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -32,14 +31,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.translate
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.copy
@@ -49,23 +45,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.coerceAtLeast
-import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.offset
-import androidx.compose.ui.unit.plus
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.delete_from_library
@@ -87,15 +76,13 @@ private class MusicSwipeOwner {
     var visibility by mutableFloatStateOf(0f)
 }
 
-private class MusicSwipeCoordinates {
-    var row: LayoutCoordinates? = null
-}
-
 private val LocalOpenMusicSwipe = staticCompositionLocalOf { MusicSwipeOwner() }
 private val AppleRed = Color(0xFFFF3B30)
 private val ApplePurple = Color(0xFFAF52DE)
 private val AppleYellow = Color(0xFFFFCC00)
 private val DownloadBlue = Color(0xFF0092FF)
+private fun swipeSurfaceCorner(distance: Float, cornerTravel: Float): Dp =
+    26.dp * (abs(distance) / cornerTravel).coerceIn(0f, 1f)
 
 internal data class MusicSwipeRowState(
     val downloaded: Boolean,
@@ -134,18 +121,23 @@ internal fun MusicSwipeRow(
     deleteActionLabel: String? = null,
     allowLeadingActions: Boolean = true,
     insideGroup: Boolean = false,
+    contentInset: Dp = 0.dp,
 ) {
     val owner = LocalOpenMusicSwipe.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val actionInset = if (insideGroup) 6.dp else 0.dp
+    val direction = LocalLayoutDirection.current
+    val axis = if (direction == LayoutDirection.Ltr) 1f else -1f
+    val actionInset = if (insideGroup) 6.dp else contentInset
     val gap = with(density) { (if (insideGroup) actionInset * 2 else 10.dp).toPx() }
+    val gutter = if (insideGroup) 0f else with(density) { contentInset.toPx() }
     val revealDistance = with(density) { 16.dp.toPx() }
-    var offset by remember(item.id) { mutableFloatStateOf(0f) }
-    var settling by remember { mutableStateOf<Job?>(null) }
-    var dragging by remember { mutableStateOf(false) }
-    var armed by remember { mutableStateOf(false) }
+    val cornerTravel = with(density) { 62.dp.toPx() }
+    var offset by remember(item.id, direction) { mutableFloatStateOf(0f) }
+    var settling by remember(item.id, direction) { mutableStateOf<Job?>(null) }
+    var dragging by remember(item.id, direction) { mutableStateOf(false) }
+    var armed by remember(item.id, direction) { mutableStateOf(false) }
     var dimensions by remember { mutableStateOf(IntSize(1, 1)) }
     val downloaded = state.downloaded
     val hasManualQueue = state.hasManualQueue
@@ -154,10 +146,7 @@ internal fun MusicSwipeRow(
     val downloadLabel = stringResource(Res.string.download)
     val deleteLabel = deleteActionLabel ?: stringResource(Res.string.delete_from_library)
     val plus = LocalMusicPlayerPlus.current
-    val coordinates = remember { MusicSwipeCoordinates() }
-    val swipeVisible by remember(item.id) { derivedStateOf { abs(offset) > .01f } }
-    var windowX by remember { mutableFloatStateOf(0f) }
-    val windowWidth = LocalWindowInfo.current.containerSize.width.toFloat()
+    val swipeVisible by remember(item.id, direction) { derivedStateOf { abs(offset) > .01f } }
     fun update(value: Float) {
         offset = value
         if (owner.id == item.id) owner.visibility = (abs(value) / revealDistance).coerceIn(0f, 1f)
@@ -198,14 +187,14 @@ internal fun MusicSwipeRow(
         close()
     }
     if (swipeVisible || dragging) {
-        LaunchedEffect(owner, item.id) {
+        LaunchedEffect(owner, item.id, direction) {
             snapshotFlow { owner.id to dragging }
                 .collect { (openId, isDragging) ->
                     if (openId != item.id && !isDragging && offset != 0f) settle(0f)
                 }
         }
     }
-    DisposableEffect(item.id) {
+    DisposableEffect(item.id, direction) {
         onDispose {
             settling?.cancel()
             if (owner.id == item.id) {
@@ -215,25 +204,23 @@ internal fun MusicSwipeRow(
         }
     }
     val width = dimensions.width.toFloat()
-    val leadingGutter = if (insideGroup) 0f else windowX.coerceAtLeast(0f)
-    val trailingGutter = if (insideGroup) 0f else (windowWidth - windowX - width).coerceAtLeast(0f)
     val diameter =
         minOf(with(density) { 52.dp.toPx() }, (dimensions.height - gap).coerceAtLeast(1f))
     val step = diameter + gap
     Box(
-        Modifier.fillMaxWidth()
-            .then(if (insideGroup) Modifier.clipToBounds() else Modifier)
+        // The list measures this row at its real viewport width, including its
+        // content inset. The translated surface and hit targets stay inside it.
+        Modifier.fillMaxWidth().clipToBounds()
             .onSizeChanged { dimensions = it }
-            .onGloballyPositioned { coordinates.row = it }
     ) {
         if (swipeVisible && !insideGroup) {
             val plusPaint = if (plus) rememberMusicPlusPaint() else null
             Canvas(Modifier.matchParentSize()) {
                 if (abs(offset) < .01f) return@Canvas
-                val left = -windowX + offset
-                val right = windowWidth - windowX + offset
+                val left = offset * axis
+                val right = size.width + left
                 if (right <= left) return@Canvas
-                val corner = 26.dp * (abs(offset) / 62.dp.toPx()).coerceIn(0f, 1f)
+                val corner = swipeSurfaceCorner(offset, cornerTravel)
                 val outline =
                     musicShape(corner)
                         .createOutline(
@@ -263,7 +250,6 @@ internal fun MusicSwipeRow(
                 val leading = offset > 0
                 val two = if (leading) hasManualQueue else !downloaded
                 val extent = abs(offset)
-                val gutter = if (leading) leadingGutter else trailingGutter
                 val available = (extent - gutter - gap).coerceAtLeast(0f)
                 val reveal = gutter + step * (if (two) 2 else 1)
                 val stretch =
@@ -331,7 +317,13 @@ internal fun MusicSwipeRow(
             }
         }
         Box(
-            Modifier.graphicsLayer { translationX = offset }
+            Modifier.graphicsLayer {
+                translationX = offset * axis
+                // Moving text and its press/hover indications share the fill's
+                // outline. The unswiped row remains edge-to-edge and unclipped.
+                clip = !insideGroup && abs(offset) > .01f
+                if (clip) shape = musicShape(swipeSurfaceCorner(offset, cornerTravel))
+            }
                 .pointerInput(
                     item.id,
                     downloaded,
@@ -340,23 +332,12 @@ internal fun MusicSwipeRow(
                     insideGroup,
                     width,
                     diameter,
-                    windowWidth,
+                    gutter,
+                    axis,
                 ) {
-                    var startGutter = 0f
-                    var endGutter = 0f
                     detectHorizontalDragGestures(
                         onDragStart = {
                             settling?.cancel()
-                            windowX =
-                                coordinates.row
-                                    ?.takeIf { it.isAttached }
-                                    ?.positionInWindow()
-                                    ?.x
-                                    ?.takeIf { it.isFinite() } ?: 0f
-                            startGutter = if (insideGroup) 0f else windowX.coerceAtLeast(0f)
-                            endGutter =
-                                if (insideGroup) 0f
-                                else (windowWidth - windowX - width).coerceAtLeast(0f)
                             dragging = true
                             owner.id = item.id
                             update(offset)
@@ -375,13 +356,13 @@ internal fun MusicSwipeRow(
                                     if (state.canDelete) delete() else close()
                                 } else download()
                             } else {
-                                val gutter = if (offset > 0) startGutter else endGutter
-                                if (abs(offset) > gutter + gap + diameter * .5f)
-                                    settle(
-                                        if (offset > 0)
-                                            startGutter + step * (if (hasManualQueue) 2 else 1)
-                                        else -(endGutter + step * (if (downloaded) 1 else 2))
-                                    )
+                                if (abs(offset) > gutter + gap + diameter * .5f) {
+                                    val count = if (offset > 0) {
+                                        if (hasManualQueue) 2 else 1
+                                    } else if (downloaded) 1 else 2
+                                    val reveal = (gutter + step * count).coerceAtMost(width * .95f)
+                                    settle(if (offset > 0) reveal else -reveal)
+                                }
                                 else close()
                             }
                             armed = false
@@ -389,7 +370,7 @@ internal fun MusicSwipeRow(
                     ) { change, delta ->
                         change.consume()
                         update(
-                            (offset + delta)
+                            (offset + delta * axis)
                                 .coerceIn(
                                     -width * .95f,
                                     if (allowLeadingActions) width * .95f else 0f,
@@ -419,6 +400,7 @@ private fun SwipeAction(
     modifier: Modifier,
     action: () -> Unit,
 ) {
+    val startsAtLeft = leading == (LocalLayoutDirection.current == LayoutDirection.Ltr)
     Box(
         modifier
             .width(width)
@@ -427,7 +409,7 @@ private fun SwipeAction(
                 scaleX = visibility
                 scaleY = visibility
                 alpha = visibility
-                transformOrigin = TransformOrigin(if (leading) 0f else 1f, .5f)
+                transformOrigin = TransformOrigin(if (startsAtLeft) 0f else 1f, .5f)
             }
             .clip(CircleShape)
             .background(color)

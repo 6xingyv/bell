@@ -39,14 +39,22 @@ class PlaybackCheckpointCoordinator(
 ) {
     private val recoveryLoader = PlaybackRecoveryLoader(media, checkpointStore)
     private var restoringFor: Session? = null
+    private var owner: PlaybackCheckpointOwner? = null
     private val persistence =
         PlaybackPersistenceCoordinator(scope, checkpointStore, diagnostics, ::capture)
 
     fun isRestoring(session: Session): Boolean = restoringFor == session
 
-    suspend fun loadRecovery(session: Session): PlaybackRecoverySnapshot {
+    fun beginRestore(session: Session?) {
+        owner = session?.checkpointOwner()
         restoringFor = session
-        return recoveryLoader.load(session)
+    }
+
+    suspend fun loadRecovery(session: Session): PlaybackRecoverySnapshot {
+        beginRestore(session)
+        return recoveryLoader.load(session).also { recovery ->
+            persistence.seed(session, recovery.checkpoint)
+        }
     }
 
     fun finishRestore(session: Session) {
@@ -61,7 +69,9 @@ class PlaybackCheckpointCoordinator(
 
     private fun capture(): PlaybackPersistenceSnapshot? {
         val session = sessions.current.value ?: return null
-        if (restoringFor == session) return null
+        if (owner != session.checkpointOwner() ||
+            restoringFor?.checkpointOwner() == owner
+        ) return null
         val value = checkpointState() ?: return null
         val now = Clock.System.now()
         return PlaybackPersistenceSnapshot(

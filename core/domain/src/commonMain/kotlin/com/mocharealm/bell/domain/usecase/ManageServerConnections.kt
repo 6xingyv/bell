@@ -11,11 +11,18 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withTimeoutOrNull
@@ -25,6 +32,8 @@ class ManageServerConnections(
     private val sessions: ActiveSessionRepository,
     private val beforeAddressChange: suspend () -> Unit = {},
     private val networkChanges: Flow<Unit> = emptyFlow(),
+    private val foreground: StateFlow<Boolean> = MutableStateFlow(true),
+    private val localPlaybackActive: Flow<Boolean> = flow { emit(false) },
 ) {
     val current = sessions.current
     val inactive = sessions.inactive
@@ -76,6 +85,7 @@ class ManageServerConnections(
         if (session.addressAssist != enabled) update(session, session.copy(addressAssist = enabled))
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     suspend fun watch() {
         current
             .distinctUntilChangedBy { session ->
@@ -86,15 +96,24 @@ class ManageServerConnections(
             .collectLatest { initial ->
                 if (initial == null || !initial.addressAssist || initial.addresses.size < 2)
                     return@collectLatest
-                val checks = flow {
-                    emit(true)
+                val checks = combine(foreground, localPlaybackActive) { visible, active ->
+                    when {
+                        active -> 30_000L
+                        visible -> 60_000L
+                        else -> 300_000L
+                    }
+                }.distinctUntilChanged().transformLatest { interval ->
                     while (true) {
-                        delay(30_000)
+                        delay(interval)
                         emit(false)
                     }
                 }
                 var retry = false
-                merge(checks, networkChanges.map { true }).conflate().collect { retryPreferred ->
+                // Route changes still probe immediately; the fallback detects a server going
+                // away without Android delivering a new network.
+                merge(flow { emit(true) }, checks, networkChanges.map { true },
+                    foreground.drop(1).filter { it }.map { false })
+                    .conflate().collect { retryPreferred ->
                     val session = current.value ?: return@collect
                     if (
                         retryPreferred ||

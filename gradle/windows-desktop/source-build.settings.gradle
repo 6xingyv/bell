@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: Apache-2.0
+// Prepare the source publications before this Gradle build resolves any desktop configurations.
+// The child Gradle wrappers are independent: they never load the application settings.
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
+def marker = 'gradle/windows-desktop/source-build.settings.gradle'
+def appRoot = [settingsDir, new File(settingsDir, '../../..').canonicalFile].find { new File(it, marker).isFile() }
+if (appRoot == null) throw new GradleException('Windows desktop source settings: cannot locate the application root.')
+def isOuter = appRoot.canonicalFile == settingsDir.canonicalFile
+def windows = System.getProperty('os.name').startsWith('Windows')
+if (!windows) return
+
+def mainGradle = gradle
+while (mainGradle.parent != null) mainGradle = mainGradle.parent
+def requests = mainGradle.startParameter.taskNames
+def desktopRequested = requests.any { String task ->
+    def simple = task.tokenize(':').last()?.toLowerCase(Locale.ROOT) ?: ''
+    task.contains(':desktop-app:') ||
+        (task.contains(':shared:') && simple.contains('jvm')) ||
+        simple in ['run', 'runrelease', 'desktopruntimeprovenance'] ||
+        simple.startsWith('package') && (simple.contains('msi') || simple.contains('exe') || simple.contains('distribution')) ||
+        simple.startsWith('createrelease') && simple.contains('distributable') ||
+        simple.startsWith('createdistributable') || simple.startsWith('proguardrelease')
+}
+if (!desktopRequested) return
+if (mainGradle.startParameter.configurationCacheRequested) {
+    throw new GradleException('Use --no-configuration-cache for Windows desktop source builds so source and publication receipts are revalidated.')
+}
+if (!(System.getProperty('os.arch') in ['amd64', 'x86_64'])) {
+    throw new GradleException('The pinned Windows desktop source build currently requires x64; no published fallback is used.')
+}
+if (providers.gradleProperty('bell.windowsNative').getOrElse('true') == 'false') {
+    throw new GradleException('Remove -Pbell.windowsNative=false: Windows desktop now requires the pinned native builds.')
+}
+if (isOuter && providers.gradleProperty('bell.glasmioDir').isPresent() &&
+    new File(appRoot, 'vendor/Glasmio').canonicalFile != new File(providers.gradleProperty('bell.glasmioDir').get()).canonicalFile) {
+    throw new GradleException('Use the vendored Glasmio desktop settings for Windows source-build runs.')
+}
+if (ext.has('windowsSourceDependenciesApplied')) return
+ext.windowsSourceDependenciesApplied = true
+
+def baseVersion = '0.150.2'
+def skikoVersion = '0.150.2-bell.mica.resize.5'
+def composeVersion = '1.12.2'
+def skiko = new File(appRoot, 'vendor/skiko')
+def androidx = new File(appRoot, 'vendor/androidx')
+def compose = new File(androidx, 'desktop/compose-multiplatform-core')
+def cache = new File(appRoot, '.gradle/windows-desktop-source')
+def sha = { File f ->
+    def digest = MessageDigest.getInstance('SHA-256')
+    f.withInputStream { input ->
+        byte[] chunk = new byte[128 * 1024]
+        for (int n; (n = input.read(chunk)) != -1;) digest.update(chunk, 0, n)
+    }
+    digest.digest().encodeHex().toString()
+}
+def runGit = { File root, List<String> args ->
+    def invocation = providers.exec {
+        workingDir(root)
+        commandLine(['git'] + args)
+    }
+    invocation.standardOutput.asText.get().trim()
+}
+def gitlink = { String entries, String expected ->
+    def parts = entries.tokenize()
+    def oid = parts.size() == 4 ? (parts[1] == 'commit' ? parts[2] : parts[1]) : ''
+    if (parts.size() != 4 || parts[0] != '160000' || parts[3] != expected || !(oid ==~ '[a-f0-9]{40}')) {
+        throw new GradleException("Expected a single pinned gitlink for $expected, got: $entries")
+    }
+    oid
+}
+def pinned = [:]
+try {
+    pinned.skiko = gitlink(runGit(appRoot, ['ls-files', '--stage', '--', 'vendor/skiko']), 'vendor/skiko')
+    pinned.androidx = gitlink(runGit(appRoot, ['ls-files', '--stage', '--', 'vendor/androidx']), 'vendor/androidx')
+    pinned.compose = gitlink(runGit(androidx, ['ls-tree', pinned.androidx, 'desktop/compose-multiplatform-core']), 'desktop/compose-multiplatform-core')
+    [[skiko, pinned.skiko], [androidx, pinned.androidx], [compose, pinned.compose]].each { dir, expected ->
+        if (runGit(dir, ['rev-parse', '--show-toplevel']) != dir.canonicalPath.replace('\\', '/') ||
+            runGit(dir, ['rev-parse', 'HEAD']) != expected) {
+            throw new GradleException("Checkout $dir is not at its pinned commit $expected")
+        }
+    }
+    // Do not accidentally package orphan local experiments or altered vendor source.
+    [skiko, compose].each { File dir ->
+        if (runGit(dir, ['status', '--porcelain', '--untracked-files=normal'])) {
+            throw new GradleException("Tracked or unignored source changes in $dir; source-build runs require the pinned tree.")
+        }
+    }
+} catch (Exception reason) {
+    throw new GradleException('Pinned Windows sources are unavailable: ' + reason.message + '\nInitialize with git submodule update --init --recursive -- vendor/skiko vendor/androidx.', reason)
+}
+
+def jdkCandidates = [
+    providers.gradleProperty('desktopJavaHome').orNull,
+    providers.environmentVariable('ANDROIDX_JDK21').orNull,
+    providers.environmentVariable('JAVA_HOME').orNull,
+    System.getProperty('java.home')
+].findAll { it }.collect { new File(it) }
+jdkCandidates.addAll((new File(gradle.gradleUserHomeDir, 'jdks').listFiles() ?: []).findAll { it.directory })
+def jdk = jdkCandidates.find {
+    def release = new File(it, 'release')
+    release.isFile() && new File(it, 'jmods/java.base.jmod').isFile() &&
+        release.getText('UTF-8').readLines().any { line -> line ==~ /JAVA_VERSION="21(?:[.\-].*)?"/ }
+}
+if (jdk == null) throw new GradleException('Windows source builds require a complete JDK 21; set ANDROIDX_JDK21 or -PdesktopJavaHome.')
+def local = new Properties()
+def localFile = new File(appRoot, 'local.properties')
+if (localFile.isFile()) localFile.withInputStream { local.load(it) }
+def androidSdk = providers.environmentVariable('ANDROID_HOME').orNull ?:
+    providers.environmentVariable('ANDROID_SDK_ROOT').orNull ?: local.getProperty('sdk.dir')
+if (!androidSdk || !new File(androidSdk).directory) throw new GradleException('Locate the Android SDK for the nested Compose Gradle build with ANDROID_HOME or sdk.dir.')
+
+def expected = []
+def required = { String group, String name, String version, List<String> types ->
+    types.each { type -> expected.add(group.replace('.', '/') + "/$name/$version/$name-$version.$type") }
+}
+required('org.jetbrains.compose.ui', 'ui-desktop', composeVersion, ['jar','pom','module'])
+def skikoModules = ['skiko', 'skiko-awt', 'skiko-awt-runtime-windows-x64']
+skikoModules.each { name -> required('org.jetbrains.skiko', name, skikoVersion, name.endsWith('windows-x64') ? ['jar','pom'] : ['jar','pom','module']) }
+def inputText = "windows-x64\n${pinned.skiko}\n${pinned.androidx}\n${pinned.compose}\n${sha(new File(appRoot, marker))}\n${sha(new File(jdk, 'release'))}\n"
+def key = MessageDigest.getInstance('SHA-256').digest(inputText.getBytes('UTF-8')).encodeHex().toString()
+def generation = new File(cache, key)
+def repoDir = new File(generation, 'maven')
+def receipt = new File(generation, 'source-build.properties')
+def validReceipt = {
+    if (!receipt.isFile()) return false
+    def data = new Properties()
+    receipt.withInputStream { data.load(it) }
+    data.key == key && expected.every { rel ->
+        def f = new File(repoDir, rel)
+        f.isFile() && data.getProperty(rel) == sha(f)
+    }
+}
+def execBuild = { File child, String label, List<String> more ->
+    def wrapper = new File(child, 'gradle/wrapper/gradle-wrapper.jar')
+    if (!wrapper.isFile()) throw new GradleException("Missing upstream Gradle wrapper: $wrapper")
+    def wrapperArgs = [new File(jdk, 'bin/java.exe').absolutePath, '-classpath', wrapper.absolutePath,
+        'org.gradle.wrapper.GradleWrapperMain', '-p', child.absolutePath, '--console=plain']
+    if (gradle.startParameter.offline) wrapperArgs.add('--offline')
+    logger.lifecycle("Preparing Windows desktop $label from its pinned sources.")
+    // Retain a bounded diagnostic at one well-defined Gradle build location, not a launch directory.
+    def log = new File(generation, label + '.log')
+    def result = new ProcessBuilder((wrapperArgs + more).collect { it.toString() }).directory(child).redirectErrorStream(true).redirectOutput(log)
+    result.environment().put('JAVA_HOME', jdk.absolutePath)
+    result.environment().put('ANDROIDX_JDK21', jdk.absolutePath)
+    result.environment().put('ANDROID_HOME', androidSdk)
+    result.environment().put('ANDROID_SDK_ROOT', androidSdk)
+    def childProcess = result.start()
+    int exit = childProcess.waitFor()
+    if (exit != 0) {
+        throw new GradleException("$label source build failed (exit $exit); see $log. No published fallback is used.\n" +
+            log.readLines('UTF-8').takeRight(28).join('\n'))
+    }
+}
+if (isOuter) {
+    generation.mkdirs()
+    FileChannel.open(new File(generation, 'lock').toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE).withCloseable { ch ->
+        ch.lock().withCloseable {
+            if (!validReceipt()) {
+                repoDir.mkdirs()
+                execBuild(new File(skiko, 'skiko'), 'skiko', [
+                    "-Pdeploy.version=$skikoVersion", '-Pdeploy.release=true', '-Pskiko.arch=x64',
+                    '-Pskiko.awt.enabled=true', '-Pskiko.android.enabled=false', '-Pskiko.native.enabled=false',
+                    '-Pskiko.wasm.enabled=false', 'publishKotlinMultiplatformPublicationToBuildRepoRepository',
+                    'publishAwtPublicationToBuildRepoRepository', 'publishSkikoJvmRuntimeWindowsX64PublicationToBuildRepoRepository'])
+                skikoModules.each { module ->
+                    // Preserve the complete Gradle-generated publication including component metadata.
+                    def rel = "org/jetbrains/skiko/$module/$skikoVersion"
+                    def src = new File(skiko, "skiko/build/repo/$rel")
+                    if (!src.isDirectory()) throw new GradleException("Missing Skiko publication $src")
+                    def to = new File(repoDir, rel)
+                    to.mkdirs()
+                    src.listFiles().findAll { it.isFile() }.each { f ->
+                        Files.copy(f.toPath(), new File(to, f.name).toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    }
+                }
+                execBuild(compose, 'compose', ['-Pcompose.platforms=jvm',
+                    "-Pjetbrains.publication.version.COMPOSE=$composeVersion", "-Dmaven.repo.local=${repoDir.absolutePath}",
+                    ':compose:ui:ui:publishDesktopPublicationToMavenLocal'])
+                expected.each { rel -> if (!new File(repoDir, rel).isFile()) throw new GradleException("Source build did not publish $rel") }
+                def composeJar = new File(repoDir, "org/jetbrains/compose/ui/ui-desktop/$composeVersion/ui-desktop-$composeVersion" + '.jar')
+                def runtimeJar = new File(repoDir,
+                    "org/jetbrains/skiko/skiko-awt-runtime-windows-x64/$skikoVersion/skiko-awt-runtime-windows-x64-$skikoVersion" + '.jar')
+                new ZipFile(composeJar).withCloseable { zip ->
+                    def entry = zip.getEntry('androidx/compose/ui/scene/ComposeSceneMediator.class')
+                    if (entry == null || !zip.getInputStream(entry).withCloseable {
+                        new String(it.bytes, 'ISO-8859-1').contains('org.jetbrains.skiko.direct3d.liveResizeAppWindowReady.v1')
+                    }) throw new GradleException('Compose publication is missing the pinned Desktop resize bridge.')
+                }
+                new ZipFile(runtimeJar).withCloseable { zip ->
+                    if (!zip.entries().toList().any { it.name.endsWith('.dll') }) throw new GradleException('The source-built Skiko native JAR does not contain a Windows DLL.')
+                }
+                def data = new Properties()
+                data.setProperty('key', key)
+                pinned.each { name, rev -> data.setProperty(name, rev) }
+                expected.each { rel -> data.setProperty(rel, sha(new File(repoDir, rel))) }
+                def pending = new File(generation, 'receipt.tmp')
+                pending.withOutputStream { data.store(it, 'Source-built Windows desktop dependencies') }
+                Files.move(pending.toPath(), receipt.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+    }
+}
+if (!validReceipt()) throw new GradleException('The matching Windows source publications were not prepared by the application build.')
+logger.lifecycle("Windows desktop dependencies: Skiko ${pinned.skiko.take(8)}, Compose ${pinned.compose.take(8)} (windows-x64).")
+
+dependencyResolutionManagement.repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "LocalComposeWindowsSource"
+                url = repoDir.toURI()
+                metadataSources { mavenPom(); ignoreGradleMetadataRedirection() }
+            }
+        }
+        filter { includeVersion('org.jetbrains.compose.ui', 'ui-desktop', composeVersion) }
+    }
+    exclusiveContent {
+        forRepository {
+            maven { name = "LocalSkikoWindowsSource"; url = repoDir.toURI() }
+        }
+        filter { skikoModules.each { includeVersion('org.jetbrains.skiko', it, skikoVersion) } }
+    }
+}
+gradle.beforeProject { p ->
+    p.configurations.configureEach { c ->
+        def n = c.name.toLowerCase(Locale.ROOT)
+        def desktop = !isOuter || p.path == ':desktop-app' || n.startsWith('jvm')
+        if (desktop && !n.contains('android') && !n.contains('test')) {
+            c.resolutionStrategy.dependencySubstitution {
+                skikoModules.each { name ->
+                    substitute(module("org.jetbrains.skiko:$name:$baseVersion")).using(module("org.jetbrains.skiko:$name:$skikoVersion"))
+                }
+                // Resolve the patched desktop module directly, not the upstream metadata relative redirect.
+                substitute(module("org.jetbrains.compose.ui:ui:$composeVersion"))
+                    .using(module("org.jetbrains.compose.ui:ui-desktop:$composeVersion"))
+            }
+        }
+    }
+}

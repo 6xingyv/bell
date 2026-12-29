@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isFinite
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -36,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.mocharealm.accompanist.lyrics.ui.composable.list.LyricsScrollChain
 import com.mocharealm.accompanist.lyrics.ui.composable.list.rememberLyricsLazyListState
-import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
+import com.mocharealm.bell.ui.screen.player.composables.BellTimedLyrics
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsAnchor
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsFade
 import com.mocharealm.bell.domain.model.LyricKind
@@ -162,7 +161,7 @@ internal fun PlayerLyricsPanel(
                     }
                 }
             else ->
-                KaraokeLyricsView(
+                BellTimedLyrics(
                     lyricsList,
                     lyric.timed,
                     currentPosition = { currentPosition() },
@@ -224,15 +223,10 @@ internal fun PlayerLyricsPanel(
                         else LyricsAnchor.Fixed(64.dp),
                     bottomFade =
                         if (tabletLandscape) LyricsFade.Fraction(.2f) else LyricsFade.Fraction(.5f),
-                    textColor = Color.White,
-                    blendMode = BlendMode.SrcOver,
                     useBlurEffect = useLyricsBlur,
                     showTranslation = showTranslation,
                     showPhonetic = showPronunciation,
-                    normalLineTextStyle = typography.normal,
-                    translationTextStyle = typography.translation,
-                    phoneticTextStyle = typography.phonetic,
-                    accompanimentLineTextStyle = typography.accompaniment,
+                    typography = typography,
                     scrollChain =
                         LyricsScrollChain(
                             stiffness = 220f,

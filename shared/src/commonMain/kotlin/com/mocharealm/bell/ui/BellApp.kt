@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
@@ -20,14 +21,18 @@ import com.mocharealm.bell.ui.screen.library.LibraryViewModel
 import org.koin.core.context.GlobalContext
 
 @Composable
-fun BellApp() {
+fun BellApp() = BellApp(onPlayerCaptionDark = null)
+
+@Composable
+fun BellApp(onPlayerCaptionDark: ((Boolean) -> Unit)?) {
     val koin = androidx.compose.runtime.remember { GlobalContext.get() }
     val preferences by koin.get<ClientPreferencesRepository>().values.collectAsState()
     val session by koin.get<ActiveSessionRepository>().current.collectAsState()
     val libraryPreferences by koin.get<LibraryViewModel>().preferencesState.collectAsState()
-    val downloadProgress = koin.get<LocalMediaLibrary>().downloadProgress.collectAsState()
+    val downloadProgressFlow = koin.get<LocalMediaLibrary>().downloadProgressFor(session)
+    val downloadProgress = key(downloadProgressFlow) { downloadProgressFlow.collectAsState() }
     val scope = rememberCoroutineScope()
-    val appFeatures = rememberBellAppFeatures(scope)
+    val appFeatures = rememberBellAppFeatures(scope, session)
 
     val appLanguage = preferences["general.language"] ?: "system"
 
@@ -58,6 +63,7 @@ fun BellApp() {
                     preferences,
                     darkTheme,
                     initialRoute,
+                    onPlayerCaptionDark,
                 )
             }
         }

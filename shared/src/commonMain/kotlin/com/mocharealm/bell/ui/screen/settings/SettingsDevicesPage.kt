@@ -2,12 +2,15 @@
 package com.mocharealm.bell.ui.screen.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.ui.composables.DeviceAppearanceIcon
 import com.mocharealm.bell.domain.model.AccountDevice
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.cancel
@@ -21,9 +24,18 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun DevicesSettings(account: AccountSettingsActions, groupColor: Color) {
     val operation = rememberSettingsAccountOperation(account.errorMapper)
-    var devices by remember { mutableStateOf<List<AccountDevice>?>(null) }
-    var pendingRemoval by remember { mutableStateOf<AccountDevice?>(null) }
-    LaunchedEffect(account) { operation.run { devices = account.operations.devices() } }
+    val currentSession by account.sessions.collectAsState()
+    val outputs by account.remoteDevices.collectAsState()
+    val liveAppearances = remember(currentSession, outputs) {
+        if (!outputs.belongsTo(currentSession)) emptyMap()
+        else outputs.devices.filter { it.deviceId.isNotBlank() }.groupBy { it.deviceId }
+            .mapValues { (_, entries) -> entries.singleOrNull()?.appearance }
+    }
+    var devices by remember(currentSession) { mutableStateOf<List<AccountDevice>?>(null) }
+    var pendingRemoval by remember(currentSession) { mutableStateOf<AccountDevice?>(null) }
+    LaunchedEffect(account, currentSession) {
+        if (currentSession != null) operation.run { devices = account.operations.devices() }
+    }
     SettingsAccountForm(stringResource(Res.string.settings_devices), groupColor, operation) {
         devices?.forEachIndexed { index, device ->
             val current = device.id == account.operations.deviceId
@@ -33,6 +45,9 @@ internal fun DevicesSettings(account: AccountSettingsActions, groupColor: Color)
                     if (current) stringResource(Res.string.settings_current_device)
                     else device.appName.takeIf { it.isNotBlank() },
                 showTopSeparator = index > 0,
+                leading = liveAppearances[device.id]?.let { appearance ->
+                    { DeviceAppearanceIcon(appearance, "airplay", groupColor, 24.dp) }
+                },
                 onClick = if (current || operation.running) null else ({ pendingRemoval = device }),
             )
         }

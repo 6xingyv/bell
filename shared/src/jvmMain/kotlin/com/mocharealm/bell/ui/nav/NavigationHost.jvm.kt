@@ -1,248 +1,257 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.nav
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.coerceAtLeast
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.scene.Scene
+import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import com.mocharealm.bell.resources.Res
-import com.mocharealm.bell.resources.app_name
-import com.mocharealm.bell.resources.back
-import com.mocharealm.bell.resources.search
-import com.mocharealm.bell.resources.user_avatar
-import com.mocharealm.bell.ui.composables.LocalMusicDark
-import com.mocharealm.bell.ui.composables.LocalMusicGroupedPage
-import com.mocharealm.bell.ui.composables.MusicAccent
-import com.mocharealm.bell.ui.composables.MusicArtwork
+import com.mocharealm.bell.resources.home
+import com.mocharealm.bell.resources.library
 import com.mocharealm.bell.ui.composables.MusicHeader
-import com.mocharealm.bell.ui.composables.MusicIcon
-import com.mocharealm.bell.ui.composables.MusicText
-import com.mocharealm.bell.ui.screen.library.librarySectionOptions
-import com.mocharealm.bell.ui.screen.search.SearchViewModel
-import com.mocharealm.bell.ui.screen.settings.SettingsAvatar
+import com.mocharealm.bell.ui.glass.BellBackdrop
+import com.mocharealm.bell.ui.glass.BellNavigationTab
+import com.mocharealm.bell.ui.glass.BellSearchTransition
+import com.mocharealm.bell.ui.glass.rememberBellWindowOpticsBehind
+import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
+import io.github.neoruaa.glasmio.glass.rememberSharedGlassBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.icons.SfSymbol
+import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationScaffold
+import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationState
+import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationLayout
+import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationOperation
+import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationPhase
+import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationScaffold
+import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationScrollState
+import io.github.neoruaa.glasmio.scaffold.GlasmioPageTitle
+import io.github.neoruaa.glasmio.scaffold.GlasmioSidebarTransition
+import io.github.neoruaa.glasmio.scaffold.glasmioNavigationLayout
+import io.github.neoruaa.glasmio.scaffold.glasmioNavigationScrollHint
+import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavDisplay
+import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavHeaderMotion
+import io.github.neoruaa.glasmio.scaffold.navigation.iosPopTransitionSpec
+import io.github.neoruaa.glasmio.scaffold.navigation.iosPredictivePopTransitionSpec
+import io.github.neoruaa.glasmio.scaffold.navigation.iosTransitionSpec
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAdaptiveNavigationState
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioNavigationScrollState
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioSearchTransition
+import io.github.neoruaa.glasmio.ui.GlasmioTabBar
+import io.github.neoruaa.glasmio.ui.GlasmioTabBarDefaults
+import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import org.jetbrains.compose.resources.stringResource
 
+internal actual class NavigationChrome(
+    val motion: GlasmioNavHeaderMotion,
+    val adaptive: GlasmioAdaptiveNavigationState,
+    val layout: GlasmioNavigationLayout,
+    val scroll: GlasmioNavigationScrollState,
+    val layer: LayerBackdrop,
+    actual val sharedBackdrop: BellBackdrop,
+    actual val playerBackdrop: BellBackdrop,
+) {
+    actual val topTabs: Boolean get() = layout == GlasmioNavigationLayout.TopTabs
+    actual val sidebarVisible: Boolean get() = topTabs && adaptive.sidebarExpanded
+    actual val transitionId: Long get() = motion.frame.value.transitionId
+    actual val idle: Boolean get() = motion.frame.value.phase == GlasmioNavigationPhase.Idle
+    actual val compactProgress: State<Float> get() = scroll.compactProgress
+    actual val scrollHintProgress: State<Float> get() = scroll.scrollHintProgress
+    actual val nestedScrollConnection: NestedScrollConnection get() = scroll.nestedScrollConnection
+    actual val navigationBackdrop: BellBackdrop get() = layer
+    actual fun toggleSidebar() = adaptive.toggleSidebar()
+    actual fun expand() = scroll.expand()
+}
+
 @Composable
-internal actual fun MusicNavigationHost(
-    route: String,
-    backStack: List<String>,
-    selectedTab: String,
-    @Suppress("UNUSED_PARAMETER") searchModel: SearchViewModel,
+internal actual fun rememberNavigationChrome(
+    initial: String,
+    tabletMode: Boolean,
+    list: LazyListState,
+    scrollEnabled: Boolean,
+): NavigationChrome {
+    val motion = remember {
+        GlasmioNavHeaderMotion(initial) { from, to, pop ->
+            if (bellChangesRootTab(from, to, pop))
+                GlasmioNavigationOperation.Tab
+            else if (pop) GlasmioNavigationOperation.Pop else GlasmioNavigationOperation.Push
+        }
+    }
+    val adaptive = rememberGlasmioAdaptiveNavigationState(initiallyExpanded = bellStartsWithExpandedSidebar())
+    val layout = if (tabletMode) GlasmioNavigationLayout.TopTabs else glasmioNavigationLayout()
+    val scroll = rememberGlasmioNavigationScrollState(list, enabled = !tabletMode && scrollEnabled)
+    val navigationBackdrop = rememberLayerBackdrop()
+    val sharedBackdrop = rememberBellWindowOpticsBehind(rememberSharedGlassBackdrop(navigationBackdrop, navigationBackdrop))
+    // The diagnostic bypasses the shared half-rate raster only for the player; the
+    // other navigation glass consumers still reuse the existing shared recording.
+    val transitionBackdrop =
+        if (useFullResolutionPlayerGlass) rememberBellWindowOpticsBehind(navigationBackdrop) else sharedBackdrop
+    return remember(motion, adaptive, layout, scroll, navigationBackdrop, sharedBackdrop, transitionBackdrop) {
+        NavigationChrome(motion, adaptive, layout, scroll, navigationBackdrop, sharedBackdrop, transitionBackdrop)
+    }
+}
+
+@Composable
+internal actual fun rememberBellSearchTransition(active: Boolean): BellSearchTransition =
+    rememberGlasmioSearchTransition(active)
+
+internal actual fun Modifier.bellNavigationScrollHint(progress: State<Float>): Modifier =
+    glasmioNavigationScrollHint(progress)
+
+@Composable
+internal actual fun bellNavigationTabs(selectedTab: String, rootTabIconsSelected: Boolean): List<BellNavigationTab<String>> {
+    val homeLabel = stringResource(Res.string.home)
+    val libraryLabel = stringResource(Res.string.library)
+    return listOf(
+        GlasmioTabItem(
+            Routes.Home,
+            homeLabel,
+            SfSymbol.PrivateHomeFilled,
+        ),
+        GlasmioTabItem(
+            Routes.Library,
+            libraryLabel,
+            if (rootTabIconsSelected && selectedTab == Routes.Library)
+                SfSymbol.SquareStackFilled
+            else SfSymbol.SquareStack,
+        ),
+    )
+}
+
+@Composable
+internal actual fun NavigationChrome.AdaptiveScaffold(
+    sidebar: @Composable () -> Unit,
+    overlay: @Composable BoxScope.() -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    GlasmioAdaptiveNavigationScaffold(
+        state = adaptive,
+        layout = layout,
+        sidebarTransition = GlasmioSidebarTransition.Automatic,
+        contentBackdrop = layer,
+        sidebar = sidebar,
+        overlay = overlay,
+        content = content,
+    )
+}
+
+@Composable
+internal actual fun NavigationChrome.NavigationScaffold(
+    tabs: List<BellNavigationTab<String>>,
+    selected: String,
+    searchLabel: String,
+    tabletMode: Boolean,
+    searchFocused: Boolean,
     header: (String) -> MusicHeader,
-    onBack: (String) -> Unit,
+    entry: (String) -> NativeMusicEntry,
+    onBack: () -> Unit,
     onTab: (String) -> Unit,
     onSearch: () -> Unit,
-    background: @Composable (String) -> Unit,
-    miniPlayer: @Composable () -> Unit,
-    sidebar: BellSidebar,
-    content: @Composable (String) -> Unit,
+    onSearchBounds: (Rect?) -> Unit,
+    content: @Composable (PaddingValues) -> Unit,
 ) {
-    val text_app_name = stringResource(Res.string.app_name)
-    val text_back = stringResource(Res.string.back)
-    val text_search = stringResource(Res.string.search)
-
-    Box(Modifier.fillMaxSize()) {
-        background(route)
-        Row(Modifier.fillMaxSize()) {
-            Column(
-                Modifier.width(200.dp).fillMaxHeight().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                MusicText(text_app_name, 24, weight = FontWeight.Bold)
-                LazyColumn(Modifier.weight(1f)) {
-                    items(listOf(Routes.Home, Routes.Library), key = { it }) { label ->
-                        TextButton({ onTab(label) }) { Text(routeTitle(label)) }
-                    }
-                    items(sidebar.pins, key = { "pin:${it.id}" }) { item ->
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .height(52.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .clickable { sidebar.actions.openItem(item, false) }
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            MusicArtwork(
-                                sidebar.artwork,
-                                item,
-                                Modifier.size(34.dp),
-                                sidebar.actions.loadArtwork,
-                                radius = 7.dp,
-                                showBorder = false,
-                                animateSharedArtwork = false,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            MusicText(item.name, 14, weight = FontWeight.Medium)
-                        }
-                    }
-                    items(
-                        librarySectionOptions(sidebar.sections).filter {
-                            it.shown && !it.section.sidebarOnly
-                        },
-                        key = { it.section.route },
-                    ) { option ->
-                        val section = option.section
-                        val selected = route == section.route
-                        val dark = LocalMusicDark.current
-                        val foreground =
-                            when {
-                                selected -> MusicAccent
-                                dark -> Color.White.copy(alpha = .72f)
-                                else -> Color.Black.copy(alpha = .68f)
-                            }
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(
-                                    if (selected) MusicAccent.copy(alpha = .13f)
-                                    else Color.Transparent
-                                )
-                                .clickable { sidebar.navigate(section.route) }
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            MusicIcon(section.icon, foreground, 19.dp)
-                            Spacer(Modifier.width(14.dp))
-                            MusicText(
-                                stringResource(section.title),
-                                14,
-                                foreground,
-                                FontWeight.Medium,
-                            )
-                        }
-                    }
-                }
-                TextButton(onSearch) { Text(text_search) }
-                if (backStack.size > 1)
-                    TextButton({ onBack(backStack[backStack.lastIndex - 1]) }) { Text(text_back) }
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { sidebar.navigate(Routes.Settings) }
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SettingsAvatar(
-                        sidebar.accountName,
-                        sidebar.avatarUrl,
-                        stringResource(Res.string.user_avatar),
-                        42.dp,
+    GlasmioNavigationScaffold(
+        motion = motion,
+        contentBackdrop = layer,
+        headerBackdrop = sharedBackdrop,
+        topBarPreferredWidth =
+            if (topTabs)
+                GlasmioTabBarDefaults.preferredWidth(tabs, showsSidebar = true)
+            else null,
+        header = { key ->
+            val name = key as String
+            nativeMusicHeaderSpec(
+                name = name,
+                spec = header(name),
+                page = entry(name),
+                searchFocused = searchFocused,
+                tabletMode = tabletMode,
+                onBack = onBack,
+            )
+        },
+        topBar =
+            if (topTabs)
+                ({ availableWidth ->
+                    GlasmioTabBar(
+                        tabs,
+                        selected,
+                        onTab,
+                        onSearch,
+                        searchLabel,
+                        searchLabel = searchLabel,
+                        onSidebarToggle = adaptive::toggleSidebar,
+                        onSearchBoundsChanged = onSearchBounds,
+                        modifier =
+                            Modifier.widthIn(max = availableWidth)
+                                .onGloballyPositioned {
+                                    adaptive.tabBarBounds.value = it.boundsInWindow()
+                                },
                     )
-                    Spacer(Modifier.width(11.dp))
-                    MusicText(sidebar.accountName, 14, weight = FontWeight.SemiBold, lines = 1)
-                }
-            }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                content(route)
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(20.dp)) {
-                    miniPlayer()
-                }
-            }
-        }
-    }
+                })
+            else null,
+        content = content,
+    )
 }
-
-internal actual fun groupedMusicPageBackground(dark: Boolean): Color =
-    if (dark) Color.Black else Color(0xFFF2F2F7)
 
 @Composable
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-actual fun MusicPage(
-    title: String,
-    largeTitle: Boolean,
-    horizontalInset: Dp,
-    underHeader: Boolean,
-    refreshing: Boolean,
-    onRefresh: (() -> Unit)?,
-    scrollToTopKey: Any?,
-    @Suppress("UNUSED_PARAMETER") alwaysShowTopBarTitle: Boolean,
-    backgroundColor: Color?,
-    content: LazyListScope.() -> Unit,
+internal actual fun NavigationChrome.Display(
+    backStack: List<String>,
+    onBack: () -> Unit,
+    cardChange: (Any?, Any?) -> Boolean,
+    content: @Composable (String, AnimatedVisibilityScope) -> Unit,
 ) {
-    val list = rememberLazyListState()
-    LaunchedEffect(scrollToTopKey) {
-        if (
-            scrollToTopKey != null &&
-                (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)
-        )
-            list.animateScrollToItem(0)
-    }
-    val pageList: @Composable () -> Unit = {
-        LazyColumn(
-            Modifier.fillMaxSize()
-                .background(
-                    backgroundColor
-                        ?: if (LocalMusicGroupedPage.current) {
-                            groupedMusicPageBackground(LocalMusicDark.current)
-                        } else {
-                            Color.Transparent
-                        }
-                ),
-            state = list,
-            contentPadding =
-                PaddingValues(
-                    start = horizontalInset,
-                    end = horizontalInset,
-                    top = if (underHeader) 0.dp else 40.dp,
-                    bottom = 96.dp,
-                ),
-        ) {
-            if (largeTitle)
-                item {
-                    MusicText(
-                        title,
-                        34,
-                        if (LocalMusicDark.current) Color.White else Color.Black,
-                        androidx.compose.ui.text.font.FontWeight.Bold,
-                        modifier =
-                            Modifier.padding(
-                                horizontal = (20.dp - horizontalInset).coerceAtLeast(0.dp)
-                            ),
-                    )
-                    Spacer(Modifier.height(20.dp))
-                }
-            content()
+    val direction = LocalLayoutDirection.current
+    val density = LocalDensity.current.density
+    fun AnimatedContentTransitionScope<Scene<String>>.transitionOverride(pop: Boolean) =
+        when {
+            cardChange(initialState.entries.lastOrNull()?.contentKey, targetState.entries.lastOrNull()?.contentKey) ->
+                fadeIn(tween(AlbumNavigationDurationMillis), initialAlpha = 1f) togetherWith
+                    fadeOut(tween(AlbumNavigationDurationMillis), targetAlpha = 1f)
+            rootTabChange(searchReturn = pop) -> fadeIn() togetherWith fadeOut()
+            else -> null
         }
-    }
-    if (onRefresh == null) pageList()
-    else
-        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            pageList()
-        }
+    GlasmioNavDisplay(
+        backStack = backStack,
+        motion = motion,
+        onBack = onBack,
+        transitionSpec = { transitionOverride(false) ?: iosTransitionSpec<String>(direction, density).invoke(this) },
+        popTransitionSpec = { transitionOverride(true) ?: iosPopTransitionSpec<String>(direction, density).invoke(this) },
+        predictivePopTransitionSpec = { edge ->
+            transitionOverride(true) ?: iosPredictivePopTransitionSpec<String>(direction, density).invoke(this, edge)
+        },
+        entryProvider = { key ->
+            NavEntry(key = key, contentKey = key) { content(key, LocalNavAnimatedContentScope.current) }
+        },
+    )
 }
 
-@Composable actual fun MusicAlphabetIndex(sections: List<Pair<String, Int>>) {}
+@Composable
+internal actual fun BellPageBackdrop(
+    modifier: Modifier,
+    sampledContent: @Composable () -> Unit,
+    overlayContent: @Composable () -> Unit,
+) {
+    GlasmioBackdropHost(modifier, sampledContent = { sampledContent() }, overlayContent = { overlayContent() })
+}
+
+@Composable
+internal actual fun BellPageTitle(key: String) = GlasmioPageTitle(key)

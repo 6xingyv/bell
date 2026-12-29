@@ -188,15 +188,6 @@ internal fun NewPlaylistSheet(
 }
 
 @Composable
-internal expect fun PlaylistEditorSheet(
-    title: String,
-    enabled: Boolean,
-    dismiss: () -> Unit,
-    submit: () -> Unit,
-    content: @Composable (Boolean) -> Unit,
-)
-
-@Composable
 internal expect fun rememberPlaylistCoverPicker(
     onPicked: (ByteArray) -> Unit,
     onError: () -> Unit,

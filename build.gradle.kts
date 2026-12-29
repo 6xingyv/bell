@@ -19,7 +19,11 @@ subprojects {
         version = "0.1.3"
         plugins.withId("com.android.library") {
             extensions.configure<com.android.build.api.dsl.LibraryExtension> {
-                compileSdk = 37
+                compileSdk {
+                    version = release(37) {
+                        minorApiLevel = 1
+                    }
+                }
                 defaultConfig {
                     minSdk = 33
                     ndk {

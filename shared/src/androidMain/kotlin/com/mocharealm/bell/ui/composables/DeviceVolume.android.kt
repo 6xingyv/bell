@@ -30,7 +30,20 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.launch
 
 /** The foreground activity forwards hardware keys while the player shows its own volume slider. */
 interface AndroidVolumeKeyHost {
@@ -40,19 +53,26 @@ interface AndroidVolumeKeyHost {
 internal fun MediaRouter2.activeMusicController(): MediaRouter2.RoutingController =
     controllers.lastOrNull { !it.isReleased && it.id != systemController.id } ?: systemController
 
-fun androidDeviceVolume(context: Context): DeviceVolume =
-    AndroidDeviceVolume(context.applicationContext)
+private var sharedAndroidVolume: AndroidDeviceVolume? = null
+
+private fun volumeFor(context: Context): AndroidDeviceVolume =
+    synchronized(AndroidDeviceVolume::class.java) {
+        sharedAndroidVolume ?: AndroidDeviceVolume(context.applicationContext)
+            .also { sharedAndroidVolume = it }
+    }
+
+fun androidDeviceVolume(context: Context): DeviceVolume = volumeFor(context)
 
 @Composable
 actual fun rememberDeviceVolume(
     interceptVolumeKeys: Boolean,
     onVolumeKey: () -> Unit,
     observe: Boolean,
-): DeviceVolume {
+): DeviceVolume? {
     val context = LocalContext.current.applicationContext
     val host = LocalActivity.current as? AndroidVolumeKeyHost
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val volume = remember(context) { AndroidDeviceVolume(context) }
+    val volume = remember(context) { volumeFor(context) }
     val onKey by rememberUpdatedState(onVolumeKey)
 
     DisposableEffect(host, volume, interceptVolumeKeys) {
@@ -78,17 +98,45 @@ actual fun rememberDeviceVolume(
 
 private class AndroidDeviceVolume(private val context: Context) : DeviceVolume {
     private val audio = context.getSystemService(AudioManager::class.java)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val uiObservers = MutableStateFlow(0)
+    private val updates = MutableStateFlow(0f)
+    override val changes = callbackFlow<Float> {
+        val registration = registerChanges()
+        val updatesJob = launch { updates.collect { trySend(it) } }
+        refresh()
+        awaitClose {
+            updatesJob.cancel()
+            registration()
+        }
+    }.distinctUntilChanged().shareIn(scope, SharingStarted.WhileSubscribed(1_000L), replay = 1)
     private val router = MediaRouter2.getInstance(context)
     private var remoteUnmutedVolume: Pair<String, Int>? = null
 
     private data class RemoteVolume(val controllerId: String, val level: Int, val expiresAt: Long)
 
     private var pendingRemote: RemoteVolume? = null
+    private var pendingRefresh: Job? = null
     override var current by mutableFloatStateOf(0f)
         private set
 
     init {
         refresh()
+        scope.launch {
+            uiObservers.map { it > 0 }.distinctUntilChanged().collectLatest { visible ->
+                // A slow foreground-only fallback covers OEMs missing a volume broadcast.
+                // All UI and playback reporting observers share this single registration.
+                if (visible) while (true) {
+                    delay(3_000L)
+                    refresh()
+                }
+            }
+        }
+    }
+
+    private fun publish(value: Float) {
+        current = value
+        updates.value = value
     }
 
     private fun remoteController() =
@@ -99,7 +147,7 @@ private class AndroidDeviceVolume(private val context: Context) : DeviceVolume {
         val maximum = remote?.volumeMax ?: audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         if (remote == null) pendingRemote = null
         val level = remote?.let(::remoteVolume) ?: audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        current = fraction(level, maximum)
+        publish(fraction(level, maximum))
     }
 
     override fun read(): Float {
@@ -159,7 +207,13 @@ private class AndroidDeviceVolume(private val context: Context) : DeviceVolume {
             controller.setVolume(level)
             pendingRemote = RemoteVolume(controller.id, level, SystemClock.elapsedRealtime() + 500)
         }
-        current = fraction(level, controller.volumeMax)
+        publish(fraction(level, controller.volumeMax))
+        val optimistic = pendingRemote
+        pendingRefresh?.cancel()
+        pendingRefresh = if (optimistic != null) scope.launch {
+            delay(550L)
+            if (pendingRemote == optimistic) refresh()
+        } else null
     }
 
     private fun remoteVolume(controller: MediaRouter2.RoutingController): Int {
@@ -180,9 +234,23 @@ private class AndroidDeviceVolume(private val context: Context) : DeviceVolume {
         (level.toFloat() / maximum.coerceAtLeast(1)).coerceIn(0f, 1f)
 
     suspend fun observe() {
+        uiObservers.value++
+        try {
+            refresh()
+            changes.collect {}
+        } finally {
+            uiObservers.value--
+        }
+    }
+
+    private fun registerChanges(): () -> Unit {
         val receiver =
             object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) = refresh()
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", AudioManager.STREAM_MUSIC) ==
+                        AudioManager.STREAM_MUSIC
+                    ) refresh()
+                }
             }
         val devices =
             object : AudioDeviceCallback() {
@@ -220,12 +288,7 @@ private class AndroidDeviceVolume(private val context: Context) : DeviceVolume {
         audio.registerAudioDeviceCallback(devices, Handler(Looper.getMainLooper()))
         router.registerTransferCallback(context.mainExecutor, transfers)
         router.registerControllerCallback(context.mainExecutor, controllers)
-        try {
-            while (true) {
-                refresh()
-                delay(250)
-            }
-        } finally {
+        return {
             router.unregisterControllerCallback(controllers)
             router.unregisterTransferCallback(transfers)
             audio.unregisterAudioDeviceCallback(devices)

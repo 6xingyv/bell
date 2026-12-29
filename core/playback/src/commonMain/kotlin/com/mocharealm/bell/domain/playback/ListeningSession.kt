@@ -3,6 +3,7 @@ package com.mocharealm.bell.domain.playback
 
 import com.mocharealm.bell.domain.model.ListeningEntry
 import com.mocharealm.bell.domain.model.ListeningState
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.SyncPlayAction
 import com.mocharealm.bell.domain.model.SyncPlayCommandEvent
@@ -17,7 +18,9 @@ import com.mocharealm.bell.domain.repository.DiagnosticReporter
 import com.mocharealm.bell.domain.repository.NoopDiagnosticReporter
 import com.mocharealm.bell.domain.repository.RemotePlaybackCommand
 import com.mocharealm.bell.domain.repository.SyncPlayRepository
+import com.mocharealm.bell.domain.time.monotonicMillis
 import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +28,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -43,6 +48,9 @@ class ListeningSession(
     private val error: (Exception) -> Unit,
     private val libraryChanged: (Boolean) -> Unit = {},
     private val diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
+    private val clock: Clock = Clock.System,
+    private val networkChanges: Flow<Unit> = emptyFlow(),
+    private val devicesChanged: () -> Unit = {},
     private val remotePlayback: suspend (Session, RemotePlaybackCommand) -> Unit = { _, _ -> },
 ) {
     private val mutable = MutableStateFlow(ListeningState())
@@ -50,9 +58,29 @@ class ListeningSession(
 
     private var session: Session? = null
     private var connection: Job? = null
+    private var connectionOwner = 0L
+    private val reconnectWake = Channel<Unit>(Channel.CONFLATED)
     private var scheduled: Job? = null
     private var serverOffset = 0L
+    private var calibratedAt: Long? = null
+    private var pingMs = 1000L
     private var loaded: String? = null
+    // Set on receipt of the authoritative queue, before a suspending local track lookup.
+    private var announcedOccurrence: String? = null
+    private var membershipEpoch = 0L
+
+    fun confirmsQueueOccurrence(groupId: String, epoch: Long, occurrence: String?): Boolean {
+        val live = mutable.value
+        return live.connected && epoch > 0 && live.confirmationEpoch == epoch && live.hasConfirmedQueue &&
+            live.group?.id == groupId && announcedOccurrence == occurrence
+    }
+
+    private fun invalidateSocketAuthority(connected: Boolean) {
+        membershipEpoch++
+        announcedOccurrence = null
+        queueBeforeJoin = null // a queue that beat Joined must belong to this socket, not the previous attempt
+        mutable.update { it.copy(connected = connected, confirmationEpoch = 0L, hasConfirmedQueue = false) }
+    }
     private var commandStamp = Long.MIN_VALUE
     private var anchor: Pair<Long, Long>? = null
     private var queueStamp = Long.MIN_VALUE
@@ -61,14 +89,21 @@ class ListeningSession(
     private var queueBeforeJoin: SyncPlayQueue? = null
     private var memberRefresh: Job? = null
 
-    private fun now() = Clock.System.now().toEpochMilliseconds()
+    private fun now() = clock.now().toEpochMilliseconds()
 
     fun connect(value: Session?) {
+        val owner = ++connectionOwner
+        membershipEpoch++
         connection?.cancel()
+        reconnectWake.tryReceive()
         scheduled?.cancel()
         memberRefresh?.cancel()
         session = value
+        serverOffset = 0L
+        calibratedAt = null
+        pingMs = 1000L
         loaded = null
+        announcedOccurrence = null
         anchor = null
         commandStamp = Long.MIN_VALUE
         queueStamp = Long.MIN_VALUE
@@ -76,10 +111,15 @@ class ListeningSession(
         joiningGroupId = null
         queueBeforeJoin = null
         mutable.value = ListeningState()
-        if (value == null) return
+        // Jellyfin owns the incoming socket; the other stock protocols expose no event stream.
+        if (value?.protocol != ServerProtocol.Jellyfin) return
 
         connection = scope.launch {
+            launch { networkChanges.collect { reconnectWake.trySend(Unit) } }
+            var retryMs = 2_000L
             while (isActive) {
+                val started = monotonicMillis()
+                reconnectWake.tryReceive()
                 try {
                     coroutineScope {
                         val remoteCommands = Channel<RemotePlaybackCommand>(Channel.BUFFERED)
@@ -96,11 +136,14 @@ class ListeningSession(
                         }
                         try {
                             repository.events(value).collect { event ->
+                                if (owner != connectionOwner) return@collect
                                 if (event is SyncPlayEvent.RemotePlayback)
                                     remoteCommands.send(event.command)
                                 else handleSafely { handle(event) }
                             }
                         } finally {
+                            // Invalidate before waiting for child cancellation; never clear a replacement account's socket.
+                            if (owner == connectionOwner) invalidateSocketAuthority(connected = false)
                             remoteCommands.cancel()
                             worker.cancel()
                         }
@@ -114,11 +157,18 @@ class ListeningSession(
                     )
                     if (mutable.value.active) error(e)
                 }
-                mutable.update { it.copy(connected = false) }
+                if (owner != connectionOwner) return@launch
                 scheduled?.cancel()
                 anchor = null
-                if (mutable.value.active) command(SyncPlayAction.Pause, null)
-                delay(2000)
+                if (mutable.value.active && !snapshot().paused)
+                    handleSafely { command(SyncPlayAction.Pause, null) }
+                if (monotonicMillis() - started >= 60_000L) retryMs = 2_000L
+                val limit = if (mutable.value.active || mutable.value.busy) 15_000L else 120_000L
+                val wait = retryMs.coerceAtMost(limit)
+                val retryNow = withTimeoutOrNull(wait + Random.nextLong(wait / 5 + 1)) {
+                    reconnectWake.receive()
+                } != null
+                retryMs = if (retryNow) 2_000L else (wait * 2).coerceAtMost(limit)
             }
         }
     }
@@ -146,14 +196,16 @@ class ListeningSession(
     private suspend fun handle(event: SyncPlayEvent) {
         when (event) {
             SyncPlayEvent.Connected -> {
-                mutable.update { it.copy(connected = true) }
-                session?.let { calibrate(it) }
+                invalidateSocketAuthority(connected = true)
+                devicesChanged()
                 // Rejoin after a socket disconnect to receive the service's current queue.
                 mutable.value.group?.let {
+                    session?.let { active -> calibrate(active, force = true) }
                     joiningGroupId = it.id
                     request(SyncPlayRequest(SyncPlayAction.Join, groupId = it.id))
                 }
             }
+            SyncPlayEvent.PlaybackDevicesChanged -> devicesChanged()
             SyncPlayEvent.LibraryChanged -> libraryChanged(true)
             SyncPlayEvent.UserDataChanged -> libraryChanged(false)
             is SyncPlayEvent.GroupChanged -> handleGroupEvent(event.event)
@@ -162,11 +214,18 @@ class ListeningSession(
         }
     }
 
-    private suspend fun calibrate(value: Session) {
+    private suspend fun calibrate(value: Session, force: Boolean = false) {
+        if (!force && calibratedAt?.let { monotonicMillis() - it < 60_000L } == true) return
         var best = Long.MAX_VALUE
         repeat(3) {
             val before = now()
-            val result = repository.serverTime(value)
+            val result = try {
+                withTimeoutOrNull(1_500L) { repository.serverTime(value) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
             val after = now()
             if (session != value) return
             if (result != null && after - before < best) {
@@ -176,8 +235,10 @@ class ListeningSession(
                         (result.responseTransmissionEpochMs - after)) / 2
             }
         }
-        if (mutable.value.active)
-            request(SyncPlayRequest(SyncPlayAction.Ping, pingMs = best.coerceAtMost(1000)))
+        if (best != Long.MAX_VALUE && session == value) {
+            calibratedAt = monotonicMillis()
+            pingMs = best.coerceIn(0L, 1_000L)
+        }
     }
 
     suspend fun refreshGroups() {
@@ -218,12 +279,42 @@ class ListeningSession(
         }
     }
 
-    suspend fun create(name: String) {
+    suspend fun create(name: String, beforeRequest: () -> Unit = {}) {
+        createWithReceipt(name, beforeRequest)
+    }
+
+    /** When New returns a group, expose its identity to the caller. A late response
+     * may never replace the membership established by a newer socket or command. */
+    suspend fun createWithReceipt(name: String, beforeRequest: () -> Unit = {}): String? {
+        val value = session ?: throw CancellationException("SyncPlay session unavailable")
+        val owner = connectionOwner
+        awaitConnection(value)
+        calibrate(value)
+        if (session !== value || connectionOwner != owner) throw CancellationException("SyncPlay session changed")
+        beforeRequest()
+        val membership = membershipEpoch
         val response = request(SyncPlayRequest(SyncPlayAction.New, groupName = name))
-        response.group?.let { group ->
-            mutable.update { it.copy(group = group) }
+        if (session !== value || connectionOwner != owner) throw CancellationException("SyncPlay session changed")
+        val group = response.group
+        if (membershipEpoch != membership) {
+            val confirmed = mutable.value
+            if (!confirmed.connected || confirmed.confirmationEpoch <= 0L ||
+                confirmed.group?.name != name || (group != null && confirmed.group?.id != group.id))
+                throw CancellationException("SyncPlay membership changed")
+            // The authenticated Joined event already owns the group. The HTTP
+            // response is only a receipt and cannot overwrite newer state.
+            return group?.id ?: confirmed.group?.id
+        }
+        group?.let {
+            if (mutable.value.group?.id != it.id) {
+                membershipEpoch++
+                announcedOccurrence = null
+                mutable.update { state -> state.copy(group = it, confirmationEpoch = 0L, hasConfirmedQueue = false) }
+            } else mutable.update { state -> state.copy(group = it) }
             refreshMembers()
         }
+        if (session !== value || connectionOwner != owner) throw CancellationException("SyncPlay session changed")
+        return group?.id
     }
 
     suspend fun join(id: String) {
@@ -233,6 +324,9 @@ class ListeningSession(
         queueBeforeJoin = null
         mutable.update { it.copy(busy = true) }
         try {
+            awaitConnection(value)
+            calibrate(value)
+            if (session != value) return
             request(SyncPlayRequest(SyncPlayAction.Join, groupId = id))
             check(withTimeoutOrNull(10_000) { state.first { !it.busy } } != null) {
                 "SyncPlay did not confirm the group join"
@@ -248,8 +342,26 @@ class ListeningSession(
         }
     }
 
-    suspend fun leave(preservePlayback: Boolean = false) {
+    private suspend fun awaitConnection(value: Session) {
+        if (value.protocol != ServerProtocol.Jellyfin || mutable.value.connected) return
+        reconnectWake.trySend(Unit)
+        check(withTimeoutOrNull(7_500L) { state.first { it.connected } } != null && session == value) {
+            "SyncPlay is waiting for the server connection"
+        }
+    }
+
+    suspend fun leave(preservePlayback: Boolean = false) { leaveGroup(preservePlayback, null, 0L) }
+
+    /** A delayed confirmation must not leave a different group or reset its state on an old response. */
+    suspend fun leaveConfirmed(groupId: String, epoch: Long): Boolean = leaveGroup(false, groupId, epoch)
+
+    private suspend fun leaveGroup(preservePlayback: Boolean, expectedGroup: String?, expectedEpoch: Long): Boolean {
         val value = session
+        val membership = membershipEpoch
+        fun ownsGroup() = expectedGroup == null || (value != null && session === value && membership == membershipEpoch &&
+            mutable.value.group?.id == expectedGroup && !mutable.value.busy && mutable.value.connected &&
+            expectedEpoch > 0L && mutable.value.confirmationEpoch == expectedEpoch)
+        if (!ownsGroup() || (expectedGroup != null && leavingForOutput)) return false
         leavingForOutput = preservePlayback
         if (preservePlayback) {
             scheduled?.cancel()
@@ -257,21 +369,26 @@ class ListeningSession(
         }
         try {
             request(SyncPlayRequest(SyncPlayAction.Leave))
-            if (session == value) reset()
+            if (session == value && ownsGroup()) reset()
+            return true
         } finally {
-            if (session == value) leavingForOutput = false
+            // A guarded leave never sets this flag. Do not clear a newer handoff's flag on its return.
+            if (expectedGroup == null && session == value) leavingForOutput = false
         }
     }
 
     private fun reset() {
+        membershipEpoch++
         scheduled?.cancel()
         memberRefresh?.cancel()
         loaded = null
+        announcedOccurrence = null
         anchor = null
         joiningGroupId = null
         queueBeforeJoin = null
         mutable.update {
-            it.copy(group = null, members = emptyList(), entries = emptyList(), busy = false)
+            it.copy(group = null, members = emptyList(), entries = emptyList(), busy = false,
+                confirmationEpoch = 0L, hasConfirmedQueue = false)
         }
     }
 
@@ -290,16 +407,26 @@ class ListeningSession(
     private suspend fun handleGroupEvent(event: SyncPlayGroupEvent) {
         when (event) {
             is SyncPlayGroupEvent.Joined -> {
+                membershipEpoch++
                 val earlyQueue = queueBeforeJoin?.takeIf { it.groupId == event.group.id }
                 joiningGroupId = null
                 queueBeforeJoin = null
-                mutable.update { it.copy(group = event.group, busy = false) }
+                announcedOccurrence = null
+                mutable.update { it.copy(group = event.group, busy = false,
+                    confirmationEpoch = if (it.connected) membershipEpoch else 0L, hasConfirmedQueue = false) }
                 loaded = null
                 commandStamp = Long.MIN_VALUE
                 queueStamp = Long.MIN_VALUE
                 memberRefresh?.cancel()
-                memberRefresh = scope.launch { handleSafely { refreshMembers() } }
                 earlyQueue?.let { applyQueue(it) }
+                memberRefresh = scope.launch {
+                    handleSafely {
+                        session?.let { calibrate(it) }
+                        if (mutable.value.group?.id == event.group.id)
+                            request(SyncPlayRequest(SyncPlayAction.Ping, pingMs = pingMs))
+                        refreshMembers()
+                    }
+                }
             }
             SyncPlayGroupEvent.MembershipChanged -> {
                 memberRefresh?.cancel()
@@ -333,6 +460,7 @@ class ListeningSession(
         val stamp = queueState.lastUpdateEpochMs ?: now()
         if (stamp < queueStamp) return
         queueStamp = stamp
+        announcedOccurrence = queueState.entries.getOrNull(queueState.playingIndex)?.id
         val changed =
             loaded != queueState.entries.getOrNull(queueState.playingIndex)?.id ||
                 queueState.reason in
@@ -344,6 +472,7 @@ class ListeningSession(
         mutable.update {
             it.copy(
                 entries = queueState.entries,
+                hasConfirmedQueue = it.connected && it.confirmationEpoch > 0L,
                 shuffle = queueState.shuffleMode == SyncPlayShuffleMode.Shuffle,
                 repeatMode = queueState.repeatMode,
             )
@@ -368,14 +497,20 @@ class ListeningSession(
         scheduled = scope.launch {
             val whenAt = value.whenEpochMs
             val target = value.positionMs
-            delay((whenAt - now() - serverOffset).coerceAtLeast(0))
+            // Prime a targeted restart before its audible deadline. Keep the anchor in server
+            // time, even when the command arrived too late to hide all of the processing delay.
+            val restart = value.action == SyncPlayAction.Unpause && target != null
+            val preRoll = if (restart) snapshot().processingLatencyMs else 0L
+            delay((whenAt - now() - serverOffset - preRoll).coerceAtLeast(0))
+            val latency = if (restart) snapshot().processingLatencyMs else 0L
+            if (latency < preRoll) delay((whenAt - now() - serverOffset - latency).coerceAtLeast(0))
             if (
                 leavingForOutput ||
                     value.groupId != mutable.value.group?.id ||
                     value.playlistItemId != loaded
             )
                 return@launch
-            val late = (now() + serverOffset - whenAt).coerceAtLeast(0)
+            val late = (now() + serverOffset + latency - whenAt).coerceAtLeast(0)
             command(
                 value.action,
                 target?.plus(if (value.action == SyncPlayAction.Unpause) late else 0),
@@ -392,8 +527,11 @@ class ListeningSession(
                 val (at, position) = anchor ?: break
                 if (!sample.buffering && !sample.paused && !sample.ended) {
                     val expected = position + now() + serverOffset - at
-                    if (abs(sample.positionMs - expected) > 300)
-                        command(SyncPlayAction.Correct, expected)
+                    if (abs(sample.positionMs - expected) > 300) {
+                        // A seek primes the graph again. Aim for where the group will be when
+                        // audio emerges, not where it was when we detected the drift.
+                        command(SyncPlayAction.Correct, expected + sample.processingLatencyMs)
+                    }
                 }
             }
         }

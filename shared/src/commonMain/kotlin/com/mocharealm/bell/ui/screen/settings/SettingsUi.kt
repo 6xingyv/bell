@@ -75,6 +75,7 @@ expect fun SettingsListRow(
 internal expect fun SettingsPopupSelector(
     selected: String,
     options: Map<String, String>,
+    compactOwnedWindow: Boolean = true,
     onSelected: (String) -> Unit,
 )
 

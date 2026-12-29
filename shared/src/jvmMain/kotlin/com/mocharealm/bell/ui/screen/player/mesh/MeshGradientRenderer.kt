@@ -4,6 +4,7 @@ package com.mocharealm.bell.ui.screen.player.mesh
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
@@ -30,7 +31,7 @@ import org.jetbrains.skia.RuntimeShaderBuilder
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.VertexMode
 
-internal fun prepareCover(bytes: ByteArray): MeshAlbum? {
+internal actual fun prepareCover(bytes: ByteArray): MeshAlbum? {
     val decoded = ImageIO.read(ByteArrayInputStream(bytes)) ?: return null
     val scaled = BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB)
     val graphics = scaled.createGraphics()
@@ -46,7 +47,7 @@ internal fun prepareCover(bytes: ByteArray): MeshAlbum? {
     val pixels = scaled.getRGB(0, 0, 128, 128, null, 0, 128)
     return MeshAlbum(
         SceneShader(sceneImage(pixels, 128, 128).asSkiaBitmap()),
-        FengArtwork.analyze(pixels),
+        MeshArtwork.analyze(pixels),
     )
 }
 
@@ -71,7 +72,7 @@ internal fun sceneTexture(data: ByteBuffer, w: Int, h: Int) =
         }
         .asComposeImageBitmap()
 
-internal class SceneShader(bitmap: Bitmap) {
+internal actual class SceneShader(bitmap: Bitmap) {
     private val paint = Paint()
     private val builder =
         RuntimeShaderBuilder(RuntimeEffect.makeForShader(ShaderSource.SCENE)).apply {
@@ -81,7 +82,7 @@ internal class SceneShader(bitmap: Bitmap) {
             }
         }
 
-    fun draw(
+    actual fun draw(
         canvas: Canvas,
         bounds: Rect,
         transform: CoverTransforms,
@@ -116,38 +117,94 @@ internal class SceneShader(bitmap: Bitmap) {
     }
 }
 
-internal class MeshGradientRenderer {
+internal actual class MeshGradientRenderer actual constructor() {
     private val builder = RuntimeShaderBuilder(RuntimeEffect.makeForShader(ShaderSource.FINAL))
+    private var paint: org.jetbrains.skia.Paint? = null
+    private var cachedTexture: ImageBitmap? = null
+    private var cachedFinalShader: org.jetbrains.skia.Shader? = null
+    private var cachedWidth: Float = Float.NaN
+    private var cachedHeight: Float = Float.NaN
+    private var cachedFrame: MeshFrame? = null
+    private var cachedVertices: FloatArray? = null
 
-    @Composable fun observeGpu(enabled: Boolean) {}
+    @Composable actual fun observeGpu(enabled: Boolean) {}
 
-    fun detachLayer(layer: GraphicsLayer) {}
+    actual fun detachLayer(layer: GraphicsLayer) {
+        paint?.shader = null
+        cachedFinalShader?.close()
+        cachedFinalShader = null
+        paint?.close()
+        paint = null
+        cachedTexture = null
+        cachedFrame = null
+        cachedVertices = null
+        cachedWidth = Float.NaN
+        cachedHeight = Float.NaN
+    }
 
-    fun draw(scope: DrawScope, layer: GraphicsLayer, frame: FengFrame) =
+    actual fun draw(scope: DrawScope, layer: GraphicsLayer, frame: MeshFrame) =
         with(scope) {
-            val image = frame.texture.asSkiaBitmap()
-            builder.uniform("resolution", image.width.toFloat(), image.height.toFloat())
-            builder.uniform("renderSize", size.width, size.height)
-            Image.makeFromBitmap(image).use {
-                it.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR)
-                    .use { s -> builder.child("scene", s) }
-            }
-            builder.makeShader().use { shader ->
-                org.jetbrains.skia.Paint().use { paint ->
-                    paint.shader = shader
-                    val xy = frame.geometry.project(size.width, size.height, frame)
-                    drawIntoCanvas {
-                        it.nativeCanvas.drawVertices(
-                            VertexMode.TRIANGLES,
-                            xy,
-                            null,
-                            FengGrid.uv,
-                            FengGrid.indices,
-                            BlendMode.SRC,
-                            paint,
-                        )
-                    }
+            val width = size.width
+            val height = size.height
+            val textureChanged = frame.texture !== cachedTexture
+            val sizeChanged = width != cachedWidth || height != cachedHeight
+            if (textureChanged) {
+                val image = frame.texture.asSkiaBitmap()
+                builder.uniform("resolution", image.width.toFloat(), image.height.toFloat())
+                Image.makeFromBitmap(image).use {
+                    it.makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, SamplingMode.LINEAR)
+                        .use { s -> builder.child("scene", s) }
                 }
+                cachedTexture = frame.texture
+            }
+            if (sizeChanged) {
+                builder.uniform("renderSize", width, height)
+            }
+            val activePaint = paint ?: org.jetbrains.skia.Paint().also { paint = it }
+            if (textureChanged || sizeChanged || cachedFinalShader == null) {
+                val nextShader = builder.makeShader()
+                activePaint.shader = nextShader
+                cachedFinalShader?.close()
+                cachedFinalShader = nextShader
+            }
+            val xy =
+                if (frame !== cachedFrame || sizeChanged || cachedVertices == null) {
+                    frame.geometry.project(width, height, frame).also {
+                        cachedFrame = frame
+                        cachedVertices = it
+                    }
+                } else {
+                    cachedVertices!!
+                }
+            cachedWidth = width
+            cachedHeight = height
+            drawIntoCanvas {
+                it.nativeCanvas.drawVertices(
+                    VertexMode.TRIANGLES,
+                    xy,
+                    null,
+                    MeshGrid.uv,
+                    MeshGrid.indices,
+                    BlendMode.SRC,
+                    activePaint,
+                )
             }
         }
+}
+
+internal actual class SceneTexture actual constructor(private val w: Int, private val h: Int) {
+    private val rgba = ByteBuffer.allocate(w * h * 8).order(ByteOrder.nativeOrder())
+    private val half = rgba.asShortBuffer()
+
+    actual fun upload(rgb: FloatArray): ImageBitmap {
+        half.clear()
+        for (i in rgb.indices step 3) {
+            half.put(sceneHalf(rgb[i] / 255f))
+            half.put(sceneHalf(rgb[i + 1] / 255f))
+            half.put(sceneHalf(rgb[i + 2] / 255f))
+            half.put(0x3c00) // 1.0 in binary16
+        }
+        rgba.rewind()
+        return sceneTexture(rgba, w, h)
+    }
 }

@@ -25,7 +25,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.IntSize
 
-internal class MeshGradientRenderer {
+internal actual class MeshGradientRenderer actual constructor() {
     private val resolution = MeshResolution()
     private val shader = RuntimeShader(ShaderSource.FINAL)
     private val paint =
@@ -33,11 +33,11 @@ internal class MeshGradientRenderer {
             shader = this@MeshGradientRenderer.shader
             blendMode = BlendMode.SRC
         }
-    private var recorded: FengFrame? = null
+    private var recorded: MeshFrame? = null
     private var recordedLayer: GraphicsLayer? = null
 
     @Composable
-    fun observeGpu(enabled: Boolean) {
+    actual fun observeGpu(enabled: Boolean) {
         val window = LocalActivity.current?.window
         DisposableEffect(window, enabled) {
             if (enabled && window != null) {
@@ -61,14 +61,14 @@ internal class MeshGradientRenderer {
         }
     }
 
-    fun detachLayer(layer: GraphicsLayer) {
+    actual fun detachLayer(layer: GraphicsLayer) {
         if (recordedLayer === layer) {
             recordedLayer = null
             recorded = null
         }
     }
 
-    fun draw(scope: DrawScope, layer: GraphicsLayer, frame: FengFrame) =
+    actual fun draw(scope: DrawScope, layer: GraphicsLayer, frame: MeshFrame) =
         with(scope) {
             if (size.isEmpty()) return@with
             val scale =
@@ -111,7 +111,7 @@ internal class MeshGradientRenderer {
             }
         }
 
-    private fun render(canvas: Canvas, width: Float, height: Float, frame: FengFrame) {
+    private fun render(canvas: Canvas, width: Float, height: Float, frame: MeshFrame) {
         val geometry = frame.geometry
         val xy = geometry.project(width, height, frame)
         canvas.drawVertices(
@@ -119,13 +119,13 @@ internal class MeshGradientRenderer {
             xy.size,
             xy,
             0,
-            FengGrid.uv,
+            MeshGrid.uv,
             0,
             null,
             0,
-            FengGrid.indices,
+            MeshGrid.indices,
             0,
-            FengGrid.indices.size,
+            MeshGrid.indices.size,
             paint,
         )
     }

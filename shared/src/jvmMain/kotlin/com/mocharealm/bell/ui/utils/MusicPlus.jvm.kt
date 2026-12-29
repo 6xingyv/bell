@@ -21,3 +21,5 @@ internal actual fun Modifier.musicPlus(alpha: () -> Float): Modifier = graphicsL
 }
 
 internal actual fun Modifier.musicKnockout(): Modifier = this
+
+internal actual val useDirectExpandedPlayerForeground = System.getProperty("os.name").startsWith("Windows")

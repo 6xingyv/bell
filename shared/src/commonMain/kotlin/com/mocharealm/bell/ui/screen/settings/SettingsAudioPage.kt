@@ -4,8 +4,11 @@ package com.mocharealm.bell.ui.screen.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.domain.playback.AudioOutputController
 import com.mocharealm.bell.domain.playback.SongTransition
 import com.mocharealm.bell.domain.playback.songTransition
 import com.mocharealm.bell.resources.Res
@@ -15,7 +18,6 @@ import com.mocharealm.bell.resources.settings_automatic
 import com.mocharealm.bell.resources.settings_decoder
 import com.mocharealm.bell.resources.settings_equalizer
 import com.mocharealm.bell.resources.settings_ffmpeg
-import com.mocharealm.bell.resources.settings_native_output
 import com.mocharealm.bell.resources.settings_off
 import com.mocharealm.bell.resources.settings_on
 import com.mocharealm.bell.resources.settings_output
@@ -29,6 +31,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun AudioSettings(
     autoMix: Boolean,
+    outputController: AudioOutputController,
     preferences: Map<String, String>,
     foreground: Color,
     secondary: Color,
@@ -36,6 +39,7 @@ internal fun AudioSettings(
     dark: Boolean,
     navigate: (String) -> Unit,
 ) {
+    val selection by outputController.state.collectAsState()
     val title = stringResource(Res.string.settings_audio)
     val equalizer = stringResource(Res.string.settings_equalizer)
     val soundCheck = stringResource(Res.string.sound_check)
@@ -107,23 +111,20 @@ internal fun AudioSettings(
                         SettingsDivider(dark)
                         SettingsValueRow(
                             spatial,
-                            off,
+                            if (supportsSpatialAudioPreferences && preferences[SpatialAudioEnabledKey] == "true") on
+                            else off,
                             foreground,
                             secondary,
                             disclosure = true,
-                            enabled = false,
-                            onClick = {
-                                navigate(Routes.settingsInfo(Routes.SettingsAudio, "spatial-audio"))
-                            },
+                            onClick = { navigate(Routes.SettingsSpatialAudio) },
                         )
                         SettingsDivider(dark)
                         SettingsValueRow(
                             output,
-                            stringResource(Res.string.settings_native_output),
+                            selection.layout.label(),
                             foreground,
                             secondary,
                             disclosure = true,
-                            enabled = false,
                             onClick = {
                                 navigate(Routes.settingsInfo(Routes.SettingsAudio, "output"))
                             },

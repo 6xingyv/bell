@@ -29,9 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.ListeningState
-import com.mocharealm.bell.domain.playback.RemotePlaybackController
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.create_listening_group
 import com.mocharealm.bell.resources.default_listening_group_name
@@ -42,19 +40,6 @@ import com.mocharealm.bell.resources.listening_group_name
 import com.mocharealm.bell.resources.no_listening_groups
 import com.mocharealm.bell.ui.screen.player.PlayerViewModel
 import org.jetbrains.compose.resources.stringResource
-
-@Composable
-expect fun MusicOutputMenu(
-    current: Item?,
-    artworkState: MusicArtworkState,
-    loadArtwork: (Item, Int, Boolean) -> String?,
-    modifier: Modifier = Modifier,
-    centerHorizontally: Boolean = true,
-    onGroups: (() -> Unit)?,
-    remotePlayback: RemotePlaybackController? = null,
-    anchorTint: Color? = null,
-    anchorSize: Dp = 40.dp,
-)
 
 @Composable
 internal fun ListeningAvatar(name: String?, imageUrl: String?, size: Dp = 24.dp) {

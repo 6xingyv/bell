@@ -131,13 +131,3 @@ private fun ArtistInformationField(label: String, value: String) {
         MusicText(value, 16, Color.White, lines = Int.MAX_VALUE)
     }
 }
-
-@Composable
-internal expect fun ArtistInformationModal(
-    title: String,
-    background: Color,
-    list: LazyListState,
-    visible: Boolean,
-    dismiss: () -> Unit,
-    content: @Composable (PaddingValues) -> Unit,
-)

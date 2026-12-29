@@ -2,6 +2,7 @@
 package com.mocharealm.bell.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import com.mocharealm.bell.di.DeviceIdentity
 import com.mocharealm.bell.domain.model.Item
@@ -93,7 +94,7 @@ internal data class BellAppFeatures(
 )
 
 @Composable
-internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
+internal fun rememberBellAppFeatures(scope: CoroutineScope, session: Session?): BellAppFeatures {
     val koin = remember { GlobalContext.get() }
     remember(koin) {
         koin.get<PlaybackApplicationLifecycle>()
@@ -108,7 +109,11 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
     val errorMapper = koin.get<MusicErrorMapper>()
     val libraryFeature = koin.get<LibraryViewModel>()
     val downloadFeature = koin.get<DownloadViewModel>()
-    val libraryDialogStateHolder = koin.get<LibraryDialogStateHolder>()
+    // Dialogs, searches, and navigation belong to this task. Playback/catalog stay process-wide.
+    val libraryDialogStateHolder = remember { LibraryDialogStateHolder() }
+    LaunchedEffect(session?.protocol, session?.storageServer, session?.user?.id) {
+        libraryDialogStateHolder.show(null)
+    }
     val playbackQueue = koin.get<PlaybackQueueController>()
     val playbackSession = koin.get<PlaybackSessionController>()
     val playbackRuntime = koin.get<PlaybackRuntimeController>()
@@ -190,6 +195,7 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
             playback = playbackSession,
             runtime = playbackRuntime,
             playbackState = playbackState,
+            remotePlayback = koin.get<RemotePlaybackController>(),
             connections = koin.get<ManageServerConnections>(),
             accountSession = accountSessionCoordinator,
             onAvatarChanged = { libraryFeature.requestReload(force = true) },
@@ -256,8 +262,9 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
             StationPlaybackViewModel(
                 repositories.catalog,
                 sessionRepository.current,
-                playbackSession::playStation,
+                playbackSession::prepareStation,
                 libraryFeature::reportError,
+                errorMapper,
             )
         }
     val libraryMenuActions = remember {
@@ -295,6 +302,7 @@ internal fun rememberBellAppFeatures(scope: CoroutineScope): BellAppFeatures {
             artworkSessionRevision = artworkSessionRevision,
             openItem = { item, rememberSearch -> openItem(item, rememberSearch) },
             openMix = ::openMix,
+            startArtistStation = stationPlayback::startDiscoveryArtist,
             loadArtwork = { item, width, offline -> loadArtwork(item, width, offline) },
         )
 

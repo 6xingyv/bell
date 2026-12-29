@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.ui.composables.MusicListInset
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.favorite_songs
@@ -67,7 +68,7 @@ internal fun PlaylistsScreen(
             Item(Routes.FavoriteSongs, text_favorite_songs, "Playlist")
         }
 
-    DetailList(text_playlists, back) {
+    DetailList(text_playlists, back, horizontalInset = if (grid) MusicListInset else 0.dp) {
         if (grid) {
             libraryCollectionGrid(listOf(favorites) + playlists, columns) { item, modifier ->
                 if (item.id == favorites.id) {
@@ -109,6 +110,7 @@ internal fun PlaylistsScreen(
                 null,
                 { FavoriteSongsCover(Modifier.size(64.dp), 5.dp, link.key) },
                 link.open,
+                contentInset = MusicListInset,
             )
         }
         items(playlists, key = { it.id }) { item ->
@@ -130,6 +132,7 @@ internal fun PlaylistsScreen(
                     )
                 },
                 link.open,
+                contentInset = MusicListInset,
             )
         }
     }

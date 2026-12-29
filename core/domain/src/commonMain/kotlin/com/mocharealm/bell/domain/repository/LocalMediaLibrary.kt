@@ -32,6 +32,9 @@ interface LocalMediaLibrary {
     val downloadProgress: StateFlow<Map<String, Float>>
         get() = NoDownloadProgress
 
+    fun downloadProgressFor(session: Session?): StateFlow<Map<String, Float>> =
+        if (session == null) NoDownloadProgress else downloadProgress
+
     suspend fun cancelDownload(session: Session, item: Item) {}
 
     val revision: StateFlow<Int>
@@ -54,7 +57,14 @@ interface LocalMediaLibrary {
 
     fun downloadedCollections(session: Session): Set<String> = emptySet()
 
+    /** True when a platform job already schedules metadata work with system constraints. */
+    val schedulesMetadataInBackground: Boolean
+        get() = false
+
     suspend fun refresh(session: Session, force: Boolean = false) {}
+
+    /** User-requested pending downloads follow their own policy, not the metadata job's. */
+    suspend fun resumeDownloads(session: Session) {}
 
     suspend fun lyrics(session: Session, id: String): LyricDocument? = null
 

@@ -30,20 +30,40 @@ class SingingController(
 
     init {
         scope.launch {
+            var applied = SingingState()
             for (request in requests) {
-                val accepted =
-                    try {
-                        engine.setSinging(
-                            request.volume.takeIf { request.enabled },
-                            request.semitones,
-                        )
+                val gain = request.volume.takeIf { request.enabled }
+                val failure = SingingApplyResult(false, false)
+                val result = try {
+                    engine.applyIndependentSinging(gain, request.semitones)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    failure
+                }
+                if (result == null) {
+                    val accepted = try {
+                        engine.setSinging(gain, request.semitones)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         false
                     }
-                if (!accepted && request.enabled)
-                    current.compareAndSet(request, request.copy(enabled = false, semitones = 0))
+                    if (!accepted && request.enabled)
+                        current.compareAndSet(request, request.copy(enabled = false, semitones = 0))
+                    continue
+                }
+                val pitch = if (result.pitchAccepted) request.semitones else applied.semitones
+                val vocalEnabled = if (result.vocalAccepted) request.enabled else applied.enabled
+                val volume = when {
+                    result.vocalAccepted && (request.enabled || pitch == 0) -> request.volume
+                    result.vocalAccepted || (!applied.enabled && pitch != 0) -> 1f
+                    else -> applied.volume
+                }
+                // The slider may ask for both changes, but failure of one
+                // should not undo an already active effect of the other.
+                applied = SingingState(vocalEnabled || pitch != 0, volume, pitch)
+                current.compareAndSet(request, applied)
             }
         }
     }

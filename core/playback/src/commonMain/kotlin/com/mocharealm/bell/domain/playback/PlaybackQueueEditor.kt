@@ -149,6 +149,29 @@ object PlaybackQueueEditor {
         )
     }
 
+    /** Shuffle only upcoming occurrences, preserving the manual/autoplay partition. */
+    fun applyShuffle(state: PlaybackQueueState, enabling: Boolean, priorOrder: List<Long>): Pair<PlaybackQueueState, List<Long>> {
+        val start = (state.currentIndex + 1).coerceIn(0, state.items.size)
+        val upcoming = state.keys.drop(start)
+        val original = if (enabling) upcoming else priorOrder
+        val order = original.withIndex().associate { it.value to it.index }
+        fun reorder(keys: List<Long>): List<Long> {
+            if (!enabling) return keys.sortedBy { order[it] ?: Int.MAX_VALUE }
+            val result = keys.shuffled()
+            return if (keys.size > 1 && result == keys) keys.drop(1) + keys.first() else result
+        }
+        return reorderUpcoming(state, start, reorder(upcoming.take(state.manualCount)) +
+            reorder(upcoming.drop(state.manualCount))) to original
+    }
+
+    /** Repeat control cycles none -> all -> one -> none. */
+    fun nextRepeatMode(repeat: Boolean, repeatOne: Boolean): Pair<Boolean, Boolean> =
+        when {
+            !repeat -> true to false
+            !repeatOne -> true to true
+            else -> false to false
+        }
+
     fun nextIndex(
         currentIndex: Int,
         queueSize: Int,

@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.visible
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,6 +50,8 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.ui.composables.MusicListInsetContent
+import com.mocharealm.bell.ui.composables.MusicListInset
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.downloads_empty_description
 import com.mocharealm.bell.resources.downloads_empty_title
@@ -66,6 +70,7 @@ import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicIcon
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.nav.MusicPage
+import com.mocharealm.bell.ui.glass.LocalBellSrcOverScrollForeground
 import com.mocharealm.bell.ui.utils.LocalMusicOffline
 import com.mocharealm.bell.ui.utils.displayText
 import org.jetbrains.compose.resources.stringResource
@@ -78,7 +83,6 @@ internal fun LibraryScreen(
     navigate: (String) -> Unit,
     title: String? = null,
     showDownloadedEntry: Boolean = true,
-    preserveLatestGridCellSize: Boolean = false,
     editing: LibraryEditing? = null,
 ) {
     val text_library = stringResource(Res.string.library)
@@ -107,17 +111,19 @@ internal fun LibraryScreen(
             }
         }
 
-    MusicPage(title ?: text_library, scrollToTopKey = editing?.mode) {
+    LibraryBrowsePage(title ?: text_library, scrollToTopKey = editing?.mode, plainForeground = showDownloadedEntry && editing == null) {
         item("library-pins") {
             LibraryBrowseContent(!editingSections) {
-                LibraryPinGrid(
-                    artworkState = state.artwork,
-                    loadArtwork = actions.loadArtwork,
-                    onOpen = { actions.openItem(it, offline) },
-                    pins = pins,
-                    columns = pinGridColumns,
-                    editing = editing,
-                )
+                MusicListInsetContent {
+                    LibraryPinGrid(
+                        artworkState = state.artwork,
+                        loadArtwork = actions.loadArtwork,
+                        onOpen = { actions.openItem(it, offline) },
+                        pins = pins,
+                        columns = pinGridColumns,
+                        editing = editing,
+                    )
+                }
             }
         }
         item("library-sections") {
@@ -134,7 +140,7 @@ internal fun LibraryScreen(
                 label = "Library sections",
             ) { showEditor ->
                 if (showEditor && editing != null) {
-                    LibrarySectionEditor(editing)
+                    MusicListInsetContent { LibrarySectionEditor(editing) }
                 } else {
                     Column {
                         sections.forEach { section ->
@@ -142,7 +148,7 @@ internal fun LibraryScreen(
                                 section,
                                 Modifier.clickable(enabled = !editingSections) {
                                     navigate(section.route)
-                                },
+                                }.padding(horizontal = MusicListInset),
                             ) {
                                 MusicIcon("chevron", libraryControlColor(), 19.dp)
                             }
@@ -153,7 +159,7 @@ internal fun LibraryScreen(
         }
         item("library-latest-title") {
             LibraryBrowseContent(!editingSections) {
-                Column {
+                MusicListInsetContent {
                     Spacer(Modifier.height(28.dp))
                     MusicText(text_recently_added, 22, weight = FontWeight.Bold)
                     Spacer(Modifier.height(14.dp))
@@ -163,11 +169,13 @@ internal fun LibraryScreen(
         if (latest.isEmpty())
             item("library-latest-empty") {
                 LibraryBrowseContent(!editingSections) {
-                    EmptyMusic(
-                        if (showDownloadedEntry) text_library_empty_title else emptyDownloaded,
-                        if (showDownloadedEntry) text_library_empty_description
-                        else emptyDownloadedDescription,
-                    )
+                    MusicListInsetContent {
+                        EmptyMusic(
+                            if (showDownloadedEntry) text_library_empty_title else emptyDownloaded,
+                            if (showDownloadedEntry) text_library_empty_description
+                            else emptyDownloadedDescription,
+                        )
+                    }
                 }
             }
         items(
@@ -177,7 +185,7 @@ internal fun LibraryScreen(
         ) { row ->
             LibraryBrowseContent(!editingSections) {
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 22.dp),
+                    Modifier.fillMaxWidth().padding(start = MusicListInset, end = MusicListInset, bottom = 22.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     row.forEach {
@@ -190,17 +198,30 @@ internal fun LibraryScreen(
                             enabled = !editingSections,
                         )
                     }
-                    if (preserveLatestGridCellSize)
-                        repeat(gridColumns - row.size) { Spacer(Modifier.weight(1f)) }
-                    else if (row.size == 1) Spacer(Modifier.weight(1f))
+                    // Reserve the same weights and gaps as a full row without adding tile semantics.
+                    repeat(gridColumns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
         errorText?.let {
             item {
-                LibraryBrowseContent(!editingSections) { MusicText(it, 14, MusicAccent, lines = 3) }
+                LibraryBrowseContent(!editingSections) { MusicListInsetContent { MusicText(it, 14, MusicAccent, lines = 3) } }
             }
         }
+    }
+}
+
+@Composable
+private fun LibraryBrowsePage(
+    title: String,
+    scrollToTopKey: LibraryEditMode?,
+    plainForeground: Boolean,
+    content: LazyListScope.() -> Unit,
+) {
+    // The main browse view draws ordinary cards, text and controls; the
+    // rearrangement UI is not covered by this foreground contract.
+    CompositionLocalProvider(LocalBellSrcOverScrollForeground provides plainForeground) {
+        MusicPage(title, horizontalInset = 0.dp, scrollToTopKey = scrollToTopKey, content = content)
     }
 }
 

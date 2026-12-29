@@ -15,3 +15,7 @@
 	path = vendor/licenser
 	url = https://github.com/6xingyv/licenser.git
 	branch = bell/gradle-license-generation
+[submodule "skiko"]
+	path = vendor/skiko
+	url = https://github.com/6xingyv/skiko.git
+	branch = bell

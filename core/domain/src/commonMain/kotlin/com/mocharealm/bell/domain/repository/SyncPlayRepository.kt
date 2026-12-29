@@ -25,6 +25,11 @@ interface SyncPlayRepository {
 
     suspend fun playbackDevices(session: Session): List<RemotePlaybackDevice> = emptyList()
 
+    suspend fun overlapSelfSessionId(session: Session): String? = null
+
+    suspend fun sendOverlap(session: Session, deviceId: String, message: RemoteOverlapMessage): Unit =
+        unavailableRemotePlayback()
+
     suspend fun playOnDevice(
         session: Session,
         deviceId: String,
@@ -50,6 +55,8 @@ interface SyncPlayRepository {
         unavailableRemotePlayback()
 
     suspend fun selectOutput(session: Session, deviceId: String): Unit = unavailableRemotePlayback()
+
+    suspend fun followHandoff(session: Session, signal: RemoteFollowSignal): Unit = unavailableRemotePlayback()
 }
 
 object NoopSyncPlayRepository : SyncPlayRepository

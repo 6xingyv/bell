@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.copy
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.Res
@@ -56,6 +57,7 @@ internal fun MusicSearchRow(
     onOpen: () -> Unit,
     onFavorite: () -> Unit,
     onEnqueue: () -> Unit,
+    contentInset: Dp = 0.dp,
 ) {
     val text_add_to_queue = stringResource(Res.string.add_to_queue)
     val text_albums = stringResource(Res.string.albums)
@@ -79,7 +81,8 @@ internal fun MusicSearchRow(
             else -> text_music
         }
     Row(
-        Modifier.fillMaxWidth().height(72.dp).clickable(onClick = link.open),
+        Modifier.fillMaxWidth().height(72.dp).clickable(onClick = link.open)
+            .padding(horizontal = contentInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MusicArtwork(
@@ -122,7 +125,7 @@ internal fun MusicSearchRow(
         )
     }
     Box(
-        Modifier.padding(start = 68.dp)
+        Modifier.padding(start = contentInset + 68.dp, end = contentInset)
             .fillMaxWidth()
             .height(.5.dp)
             .background(Color.Black.copy(alpha = .1f))

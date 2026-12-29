@@ -1,0 +1,6 @@
+FFmpeg
+This iOS development configuration uses statically linked components from FFmpeg,
+revision 239f2c733de417201d7ad3b3b8b0d9b63285b2b1, under LGPL 2.1 or later.
+The foundation.audio project adds the decoder-validated E-AC-3 skip-field bounds
+patch to FFmpeg. Upstream project and source: https://ffmpeg.org/ .
+This development build is not a distribution/relinking kit.

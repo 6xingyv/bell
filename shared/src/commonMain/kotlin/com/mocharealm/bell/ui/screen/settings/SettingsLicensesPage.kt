@@ -20,14 +20,21 @@ import com.mocharealm.bell.resources.settings_third_party_licenses
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.nav.MusicPage
 import com.mocharealm.bell.ui.nav.Routes
-import generated.thirdparty.ThirdPartyLicenses
 import kotlinx.coroutines.CancellationException
-import org.jetbrains.compose.resources.ExperimentalResourceApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun ThirdPartyLicenseSettings(groupColor: Color, navigate: (String) -> Unit) {
     val uriHandler = LocalUriHandler.current
+    val licenseAssets = LocalBellLicenseAssets.current
+    val catalog by produceState<LicenseCatalog?>(null, licenseAssets) {
+        value = readLicenseAsset {
+            Json.decodeFromString<LicenseCatalog>(licenseAssets.read(BellLicenseAsset.Catalog))
+                .takeIf { it.schemaVersion == 1 }
+        } ?: LicenseCatalog(1, emptyList())
+    }
     MusicPage(
         stringResource(Res.string.settings_third_party_licenses),
         largeTitle = false,
@@ -43,7 +50,10 @@ internal fun ThirdPartyLicenseSettings(groupColor: Color, navigate: (String) -> 
                 )
             }
         }
-        items(ThirdPartyLicenses.projects, key = { it.id }) { project ->
+        if (catalog?.projects?.isEmpty() == true) {
+            item { SettingsFooter(stringResource(Res.string.settings_license_text_unavailable)) }
+        }
+        items(catalog?.projects.orEmpty(), key = { it.id }) { project ->
             val openRepository = project.repository
                 .takeIf { it.startsWith("https://") || it.startsWith("http://") }
                 ?.let { url -> { uriHandler.openUri(url) } }
@@ -70,20 +80,16 @@ internal fun ThirdPartyLicenseSettings(groupColor: Color, navigate: (String) -> 
     }
 }
 
-@OptIn(ExperimentalResourceApi::class)
 @Composable
 internal fun FullLicenseSettings() {
     val title = stringResource(Res.string.settings_full_licenses)
-    val paragraphs by produceState<List<String>?>(null) {
-        value = try {
-            val notices = Res.readBytes("files/${ThirdPartyLicenses.noticesFileName}").decodeToString()
-            if (notices.isBlank()) emptyList()
-            else notices.lineSequence().chunked(24).map { it.joinToString("\n") }.toList()
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            emptyList()
-        }
+    val licenseAssets = LocalBellLicenseAssets.current
+    val paragraphs by produceState<List<String>?>(null, licenseAssets) {
+        value = readLicenseAsset {
+            licenseAssets.read(BellLicenseAsset.Notice)
+                .takeIf { it.isNotBlank() }
+                ?.lineSequence()?.chunked(24)?.map { it.joinToString("\n") }?.toList()
+        }.orEmpty()
     }
 
     MusicPage(title, largeTitle = false, horizontalInset = 16.dp, alwaysShowTopBarTitle = true) {
@@ -101,4 +107,31 @@ internal fun FullLicenseSettings() {
             }
         }
     }
+}
+
+
+@Serializable
+private data class LicenseCatalog(val schemaVersion: Int, val projects: List<LicenseProject>)
+
+@Serializable
+private data class LicenseProject(
+    val id: String,
+    val name: String,
+    val repository: String,
+    val modules: List<LicenseModule>,
+)
+
+@Serializable
+private data class LicenseModule(
+    val coordinate: String,
+    val logicalModule: String,
+    val licenses: List<String>,
+)
+
+private suspend fun <T> readLicenseAsset(read: suspend () -> T): T? = try {
+    read()
+} catch (error: CancellationException) {
+    throw error
+} catch (_: Exception) {
+    null
 }

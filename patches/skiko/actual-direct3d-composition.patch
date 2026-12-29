@@ -1,0 +1,177 @@
+diff --git a/skiko/src/awtMain/cpp/windows/directXRedrawer.cc b/skiko/src/awtMain/cpp/windows/directXRedrawer.cc
+index fa1f4d8..91b6383 100644
+--- a/skiko/src/awtMain/cpp/windows/directXRedrawer.cc
++++ b/skiko/src/awtMain/cpp/windows/directXRedrawer.cc
+@@ -22,6 +22,7 @@
+ #include <d3d12.h>
+ #include <dxgi1_4.h>
+ #include <dxgi1_6.h>
++#include <cstdint>
+ 
+ const int BuffersCount = 2;
+ 
+@@ -42,6 +43,23 @@ public:
+     HANDLE fenceEvent = NULL;
+     unsigned int bufferIndex;
+ 
++    // Actual initialized child surface state. These numbers are shared with
++    // the process-local Swing property documented by Direct3DRedrawer.
++    enum class CompositionStage : uint8_t {
++        None, SwapChain, Device, Target, Visual, Content, Root, Commit, Descriptor
++    };
++    struct CompositionFailure {
++        CompositionStage stage = CompositionStage::None;
++        HRESULT hresult = S_OK;
++        HRESULT remember(CompositionStage point, HRESULT hr) {
++            if (FAILED(hr) && stage == CompositionStage::None) {
++                stage = point;
++                hresult = hr;
++            }
++            return hr;
++        }
++    };
++
+     ~DirectXDevice()
+     {
+         if (fenceEvent != NULL)
+@@ -58,29 +76,38 @@ public:
+         device.reset(nullptr);
+     }
+ 
+-    void initSwapChain(UINT width, UINT height, jboolean transparency) {
++    jlong initSwapChain(UINT width, UINT height, jboolean transparency) {
+         gr_cp<IDXGIFactory4> swapChainFactory4;
+         gr_cp<IDXGISwapChain1> swapChain1;
+         CreateDXGIFactory2(0, IID_PPV_ARGS(&swapChainFactory4));
+-        HRESULT result = S_OK;
+-        if (transparency) {
+-            result = CreateSwapChainForComposition(swapChainFactory4.get(), width, height, &swapChain1);
+-        }
+-        if (!transparency || FAILED(result)) {
+-            /*
+-             * It's just a fallback path that added for compatibility.
+-             * In this case transparency won't be supported.
+-             */
++        CompositionFailure failure;
++        const bool committed = transparency && SUCCEEDED(
++            CreateSwapChainForComposition(swapChainFactory4.get(), width, height, &swapChain1, failure));
++        if (!committed) {
++            // The compatibility path is a real HWND swap chain, without DComp alpha.
++            if (dcTarget.get()) dcTarget->SetRoot(nullptr);
++            dcVisual.reset(nullptr);
++            dcTarget.reset(nullptr);
++            dcDevice.reset(nullptr);
+             swapChain1.reset(nullptr);
+             CreateSwapChainForHwnd(swapChainFactory4.get(), width, height, &swapChain1);
+         }
+         swapChainFactory4->MakeWindowAssociation(hWnd, DXGI_MWA_NO_ALT_ENTER);
++        DXGI_SWAP_CHAIN_DESC1 desc = {};
++        const HRESULT descriptor = swapChain1->GetDesc1(&desc);
++        failure.remember(CompositionStage::Descriptor, descriptor);
+         swapChain1->QueryInterface(IID_PPV_ARGS(&swapChain));
+         swapChainFactory4.reset(nullptr);
++        const uint64_t alpha = SUCCEEDED(descriptor) && desc.AlphaMode <= DXGI_ALPHA_MODE_IGNORE
++            ? static_cast<uint64_t>(desc.AlphaMode) : 0xff;
++        return static_cast<jlong>(static_cast<uint32_t>(failure.hresult) |
++            (static_cast<uint64_t>(failure.stage) << 32) | (alpha << 40) |
++            (static_cast<uint64_t>(committed) << 48) | (static_cast<uint64_t>(transparency != 0) << 49));
+     }
+ 
+ private:
+-    HRESULT CreateSwapChainForComposition(IDXGIFactory4 *swapChainFactory4, UINT width, UINT height, IDXGISwapChain1 **swapChain1) {
++    HRESULT CreateSwapChainForComposition(IDXGIFactory4 *swapChainFactory4, UINT width, UINT height, IDXGISwapChain1 **swapChain1,
++                                          CompositionFailure& failure) {
+         DXGI_SWAP_CHAIN_DESC1 swapChainDesc = {};
+         swapChainDesc.Width = width;
+         swapChainDesc.Height = height;
+@@ -92,20 +119,20 @@ private:
+         swapChainDesc.Scaling = DXGI_SCALING_STRETCH;
+         swapChainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+         swapChainDesc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+-        HRESULT result = swapChainFactory4->CreateSwapChainForComposition(queue.get(), &swapChainDesc, nullptr, swapChain1);
++        HRESULT result = failure.remember(CompositionStage::SwapChain, swapChainFactory4->CreateSwapChainForComposition(queue.get(), &swapChainDesc, nullptr, swapChain1));
+         if (FAILED(result)) { return result; }
+ 
+-        result = DCompLibrary::DCompositionCreateDevice(0, IID_PPV_ARGS(&dcDevice));
++        result = failure.remember(CompositionStage::Device, DCompLibrary::DCompositionCreateDevice(0, IID_PPV_ARGS(&dcDevice)));
+         if (FAILED(result)) { return result; }
+-        result = dcDevice->CreateTargetForHwnd(hWnd, true, &dcTarget);
++        result = failure.remember(CompositionStage::Target, dcDevice->CreateTargetForHwnd(hWnd, true, &dcTarget));
+         if (FAILED(result)) { return result; }
+-        result = dcDevice->CreateVisual(&dcVisual);
++        result = failure.remember(CompositionStage::Visual, dcDevice->CreateVisual(&dcVisual));
+         if (FAILED(result)) { return result; }
+-        result = dcVisual->SetContent(*swapChain1);
++        result = failure.remember(CompositionStage::Content, dcVisual->SetContent(*swapChain1));
+         if (FAILED(result)) { return result; }
+-        result = dcTarget->SetRoot(dcVisual.get());
++        result = failure.remember(CompositionStage::Root, dcTarget->SetRoot(dcVisual.get()));
+         if (FAILED(result)) { return result; }
+-        result = dcDevice->Commit();
++        result = failure.remember(CompositionStage::Commit, dcDevice->Commit());
+         if (FAILED(result)) { return result; }
+ 
+         return S_OK;
+@@ -362,17 +389,18 @@ extern "C"
+         return toJavaPointer(d3dDevice);
+     }
+ 
+-    JNIEXPORT void JNICALL Java_org_jetbrains_skiko_redrawer_Direct3DRedrawer_initSwapChain(
++    JNIEXPORT jlong JNICALL Java_org_jetbrains_skiko_redrawer_Direct3DRedrawer_initSwapChain(
+         JNIEnv *env, jobject redrawer, jlong devicePtr, jint width, jint height, jboolean transparency)
+     {
+         __try
+         {
+             DirectXDevice *d3dDevice = fromJavaPointer<DirectXDevice *>(devicePtr);
+-            d3dDevice->initSwapChain((UINT) width, (UINT) height, transparency);
++            return d3dDevice->initSwapChain((UINT) width, (UINT) height, transparency);
+         }
+         __except(EXCEPTION_EXECUTE_HANDLER) {
+             auto code = GetExceptionCode();
+             throwJavaRenderExceptionByExceptionCode(env, __FUNCTION__, code);
++            return 0;
+         }
+     }
+ 
+diff --git a/skiko/src/awtMain/kotlin/org/jetbrains/skiko/SkiaLayer.awt.kt b/skiko/src/awtMain/kotlin/org/jetbrains/skiko/SkiaLayer.awt.kt
+index 79d997f..49e9ddd 100644
+--- a/skiko/src/awtMain/kotlin/org/jetbrains/skiko/SkiaLayer.awt.kt
++++ b/skiko/src/awtMain/kotlin/org/jetbrains/skiko/SkiaLayer.awt.kt
+@@ -344,6 +344,7 @@ actual open class SkiaLayer internal constructor(
+         defaultRenderApi = properties.renderApi,
+         redrawerFactory = { renderApi, oldRedrawer ->
+             oldRedrawer?.dispose()
++            putClientProperty("org.jetbrains.skiko.direct3d.compositionStatus.v1", null)
+             renderFactory.createRedrawer(this, renderApi, analytics, properties).also {
+                 it.syncBounds()
+             }
+diff --git a/skiko/src/awtMain/kotlin/org/jetbrains/skiko/redrawer/Direct3DRedrawer.kt b/skiko/src/awtMain/kotlin/org/jetbrains/skiko/redrawer/Direct3DRedrawer.kt
+index 7de1f29..27682d7 100644
+--- a/skiko/src/awtMain/kotlin/org/jetbrains/skiko/redrawer/Direct3DRedrawer.kt
++++ b/skiko/src/awtMain/kotlin/org/jetbrains/skiko/redrawer/Direct3DRedrawer.kt
+@@ -106,8 +106,15 @@ internal class Direct3DRedrawer(
+ 
+     fun changeSize(width: Int, height: Int): Boolean {
+         return if (!isSwapChainInitialized) {
+-            initSwapChain(device, width, height, layer.transparency)
++            val surface = initSwapChain(device, width, height, layer.transparency)
+             isSwapChainInitialized = true
++            if (layer.transparency) {
++                // Low 32 bits are the first failed HRESULT; stage bits 32..39
++                // (1..8: swap chain, device, target, visual, content, root, commit,
++                // descriptor); DXGI AlphaMode 40..47; committed bit 48;
++                // requested alpha bit 49. Published once per actual child swap chain.
++                layer.putClientProperty("org.jetbrains.skiko.direct3d.compositionStatus.v1", surface)
++            }
+             true
+         } else {
+             resizeBuffers(device, width, height)
+@@ -136,7 +143,7 @@ internal class Direct3DRedrawer(
+     private external fun swap(device: Long, isVsyncEnabled: Boolean)
+     private external fun disposeDevice(device: Long)
+     private external fun getBufferIndex(device: Long): Int
+-    private external fun initSwapChain(device: Long, width: Int, height: Int, transparency: Boolean)
++    private external fun initSwapChain(device: Long, width: Int, height: Int, transparency: Boolean): Long
+     private external fun initFence(device: Long)
+     private external fun getAdapterName(adapter: Long): String
+     private external fun getAdapterMemorySize(adapter: Long): Long

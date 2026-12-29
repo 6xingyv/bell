@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -34,12 +35,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -59,6 +64,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -70,7 +77,9 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.offset
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.LyricDocument
@@ -103,6 +112,11 @@ import com.mocharealm.bell.ui.composables.MusicMenuStyle
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.composables.rememberDeviceVolume
 import com.mocharealm.bell.ui.nav.LocalPlayerMotion
+import com.mocharealm.bell.ui.nav.BellDesktopCaptionInsets
+import com.mocharealm.bell.ui.nav.LocalBellDesktopCaptionInsets
+import com.mocharealm.bell.ui.nav.bellAppWindowCaptionControl
+import com.mocharealm.bell.ui.nav.bellPlayerCaptionClearance
+import com.mocharealm.bell.ui.nav.playerForegroundTop
 import com.mocharealm.bell.ui.screen.player.composables.LyricsExcerpt
 import com.mocharealm.bell.ui.screen.player.composables.LyricsShareSheet
 import com.mocharealm.bell.ui.screen.player.composables.QueueDragOverlay
@@ -128,6 +142,8 @@ internal data class PlayerScreenActions(
     val outputMenu: @Composable (Modifier, Boolean) -> Unit,
 )
 
+private data class PlayerLyricsShareRequest(val trackId: String, val excerpt: LyricsExcerpt, val source: Rect?)
+
 @Composable
 internal fun PlayerScreen(
     dismiss: () -> Unit,
@@ -139,41 +155,58 @@ internal fun PlayerScreen(
     val playerState by viewModel.state.collectAsState()
     val motion = LocalPlayerMotion.current
     val active = motion?.visible != false
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+    val animatePosition = active && lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val item = playerState.current
+    val caption = LocalBellDesktopCaptionInsets.current
+    val latestCaption by rememberUpdatedState(caption)
+    val platformCaptionTop = bellPlayerCaptionClearance()
+    val latestPlatformCaptionTop by rememberUpdatedState(platformCaptionTop)
+    var compactLyricsGestureStartPx by remember { mutableFloatStateOf(Float.NaN) }
+    val topGripAcceptsInput = motion?.let { it.fullyExpanded || (it.dragging && it.expanded) } ?: true
+    val gestureDensity by rememberUpdatedState(LocalDensity.current)
     if (item == null) {
         val collapseLabel = stringResource(Res.string.collapse_player)
         CompositionLocalProvider(LocalMusicDark provides true) {
             MusicMenuSource {
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(DefaultMusicArtworkColor)
-                        .safeDrawingPadding()
-                        .then(dragModifier)
-                ) {
+                BoxWithConstraints(Modifier.fillMaxSize().background(DefaultMusicArtworkColor)) {
+                    val captionTop = caption.playerForegroundTop(maxHeight)
+                    val topGrip = caption.playerTopGripSize(maxWidth)
                     Box(
-                        Modifier.align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(60.dp)
-                            .semantics { contentDescription = collapseLabel }
-                            .clickable(onClick = dismiss),
-                        contentAlignment = Alignment.Center,
+                        Modifier.fillMaxSize().safeDrawingPadding().padding(top = captionTop)
+                            .then(dragModifier)
                     ) {
-                        Box(
-                            Modifier.size(60.dp, 5.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = .4f))
+                        if (topGrip == null) {
+                            Box(
+                                Modifier.align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(60.dp)
+                                    .semantics { contentDescription = collapseLabel }
+                                    .clickable(onClick = dismiss),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    Modifier.size(60.dp, 5.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = .4f))
+                                )
+                            }
+                        }
+                        MusicText(
+                            stringResource(Res.string.nothing_playing),
+                            17,
+                            Color.White.copy(alpha = .65f),
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                        actions.outputMenu(
+                            Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp).size(40.dp),
+                            true,
                         )
                     }
-                    MusicText(
-                        stringResource(Res.string.nothing_playing),
-                        17,
-                        Color.White.copy(alpha = .65f),
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                    actions.outputMenu(
-                        Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp).size(40.dp),
-                        true,
-                    )
+                    if (topGrip != null) {
+                        PlayerTopGrip(topGrip, topGripAcceptsInput, collapseLabel, dismiss, dragModifier) { 1f }
+                    }
                 }
             }
         }
@@ -185,27 +218,32 @@ internal fun PlayerScreen(
     val singingEnabled by remember(singState) { derivedStateOf { singState?.value?.enabled == true } }
     val presentation by viewModel.presentation.collectAsState()
     val panel = presentation.panel
-    val remoteLyrics by
-        produceState(
-            LyricDocument(),
-            remote?.id,
-            remote?.showSourceTrack,
-            item.id,
-            playerState.artwork.sessionRevision,
-            panel == PlayerPanel.Lyrics,
-            active,
-        ) {
-            value = LyricDocument()
-            if (active && remote != null && !remote.showSourceTrack && panel == PlayerPanel.Lyrics) {
-                try {
-                    value = viewModel.loadRemoteLyrics(item)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    // Lyrics are optional for remote playback.
-                }
+    val remoteLyricsState = remember(
+        remote?.id,
+        remote?.showSourceTrack,
+        remote?.playingEntryId,
+        item.id,
+        playerState.artwork.sessionRevision,
+    ) { mutableStateOf(LyricDocument()) }
+    val remoteLyrics by remoteLyricsState
+    val showRemoteLyrics = active && remote != null && !remote.showSourceTrack && panel == PlayerPanel.Lyrics
+    LaunchedEffect(remoteLyricsState, showRemoteLyrics, lifecycle) {
+        if (!showRemoteLyrics) return@LaunchedEffect
+        var loaded = false
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (loaded) return@repeatOnLifecycle
+            try {
+                // Reuse a completed request across STOP/START, but never a
+                // previous item occurrence's lyrics.
+                remoteLyricsState.value = viewModel.loadRemoteLyrics(item)
+                loaded = true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Lyrics are optional for remote playback.
             }
         }
+    }
     val screenState =
         if (remote == null || remote.showSourceTrack) playerState
         else playerState.copy(lyrics = remoteLyrics)
@@ -321,10 +359,10 @@ internal fun PlayerScreen(
             remote != null && !remote.showSourceTrack && remoteState != null ->
                 key(remote.playingEntryId) {
                     rememberRemotePlaybackPosition(
-                        remoteState, remote.id, item.id, item.durationMs, active,
+                        remoteState, remote.id, item.id, item.durationMs, animatePosition,
                     )
                 }
-            else -> rememberPlaybackPosition(viewModel.playback, active)
+            else -> rememberPlaybackPosition(viewModel.playback, animatePosition)
         }
     val seekEnabled = remote == null || remote.canSeek && item.durationMs > 0
     val remoteStatus = remote?.let { stringResource(Res.string.playing_on_device, it.label) }
@@ -338,6 +376,8 @@ internal fun PlayerScreen(
     var lyricsShareSource by remember(item.id) { mutableStateOf<Rect?>(null) }
     var lyricsExcerpt by remember(item.id) { mutableStateOf<LyricsExcerpt?>(null) }
     var lyricsShareVisible by remember(item.id) { mutableStateOf(false) }
+    var lyricsShareHeld by remember { mutableStateOf<PlayerLyricsShareRequest?>(null) }
+    var lyricsShareReleased by remember { mutableStateOf<PlayerLyricsShareRequest?>(null) }
     LaunchedEffect(active) {
         if (!active) {
             lyricsShareVisible = false
@@ -366,6 +406,18 @@ internal fun PlayerScreen(
         lyricsShareSource = source
         lyricsExcerpt = excerpt
         lyricsShareVisible = true
+    }
+    LaunchedEffect(lyricsShareReleased, item.id, active, panel) {
+        val request = lyricsShareReleased
+        lyricsShareReleased = null
+        if (request != null && active && panel == PlayerPanel.Lyrics && request.trackId == item.id) {
+            openLyricsShare(request.excerpt, request.source)
+        }
+    }
+    LaunchedEffect(item.id, active, panel) {
+        if (!active || panel != PlayerPanel.Lyrics || lyricsShareHeld?.trackId != item.id) {
+            lyricsShareHeld = null
+        }
     }
     val menu =
         actions.songMenu(
@@ -416,25 +468,52 @@ internal fun PlayerScreen(
                                     pass = PointerEventPass.Initial,
                                 )
                             touching = true
+                            lyricsShareHeld = null
                             pressedOnScreen =
                                 playerCoordinates
                                     ?.takeIf { it.isAttached }
                                     ?.localToScreen(first.position)
                                     ?.takeIf { it.isFinite }
                             interaction++
+                            // The wide player keeps its controls visible even if the shared
+                            // presentation flag is false. Do not consume lyric-row presses
+                            // as a compact player's wake-up gesture in that layout.
+                            val widePlayer = size.width > size.height &&
+                                with(gestureDensity) { size.width.toDp() >= 600.dp }
                             val lyricsHidden =
-                                latestPanel == PlayerPanel.Lyrics && !latestControlsVisible
-                            val lyricsStart = size.height * .108f + 72.dp.toPx()
+                                !widePlayer && latestPanel == PlayerPanel.Lyrics && !latestControlsVisible
+                            val reservedTop = with(gestureDensity) {
+                                maxOf(
+                                    latestCaption.playerForegroundTop(size.height.toDp()),
+                                    latestPlatformCaptionTop,
+                                ).toPx()
+                            }
+                            val lyricsStart = compactLyricsGestureStartPx.takeIf(Float::isFinite)
+                                ?: (reservedTop + (size.height - reservedTop) * .108f + 72.dp.toPx())
                             val watchPull = lyricsHidden && first.position.y >= lyricsStart
                             var intercept = lyricsHidden && first.position.y >= size.height * .5f
                             if (intercept) {
                                 first.consume()
                                 revealControls()
                             }
+                            var released = false
+                            var shareGestureCancelled = false
                             try {
                                 do {
                                     val event = awaitPointerEvent(PointerEventPass.Initial)
                                     val pointer = event.changes.firstOrNull { it.id == first.id }
+                                    if (pointer == null ||
+                                        event.changes.any { it.id != first.id && it.pressed } ||
+                                        (pointer.position - first.position).getDistance() > viewConfiguration.touchSlop
+                                    ) {
+                                        shareGestureCancelled = true
+                                        lyricsShareHeld = null
+                                    }
+                                    if (event.type == PointerEventType.Release &&
+                                        pointer?.changedToUpIgnoreConsumed() == true
+                                    ) {
+                                        released = true
+                                    }
                                     if (!intercept && watchPull && pointer != null) {
                                         val delta = pointer.position - first.position
                                         if (
@@ -450,17 +529,43 @@ internal fun PlayerScreen(
                                     // touch.
                                     if (intercept) event.changes.forEach { it.consume() }
                                 } while (event.changes.any { it.pressed })
+                                if (released && !intercept && !shareGestureCancelled) {
+                                    // The independent dialog can take focus only after the originating
+                                    // row has finished its own pointer sequence in this scene.
+                                    lyricsShareReleased = lyricsShareHeld
+                                }
                             } finally {
+                                lyricsShareHeld = null
                                 touching = false
                             }
                         }
                     }
             ) {
                 val width = maxWidth
-                val height = maxHeight
-                val tabletLandscape = width >= 600.dp && width > height
-                val splitPlayerPanel =
+                val captionTop = maxOf(caption.playerForegroundTop(maxHeight), platformCaptionTop)
+                    .coerceAtMost(maxHeight)
+                val topGrip = caption.playerTopGripSize(width)
+                val height = maxHeight - captionTop
+                val tabletLandscape = width >= 600.dp && width > maxHeight
+                val standardCoverTop = height * .108f
+                val targetHasTabletPanel =
                     tabletLandscape && (panel == PlayerPanel.Lyrics || panel == PlayerPanel.Queue)
+                val smallSide = 72.dp
+                // The native grab row sits at the client origin. All desktop player panes
+                // use its bottom, not another fraction of the viewport below the caption.
+                val coverTop = if (topGrip != null) {
+                    val desktopTop = (topGrip.second - captionTop).coerceAtLeast(0.dp) + 10.dp
+                    animateDpAsState(
+                        desktopTop,
+                        spring(dampingRatio = 1f, stiffness = 420f),
+                        label = "desktop player content top",
+                    ).value
+                } else standardCoverTop
+                val lyricsTop = coverTop + if (tabletLandscape) 0.dp else smallSide
+                val gestureStart = if (topGrip != null) {
+                    with(LocalDensity.current) { (captionTop + lyricsTop).toPx() }
+                } else Float.NaN
+                SideEffect { compactLyricsGestureStartPx = gestureStart }
                 val leftPaneStart = width * .04f
                 val leftPaneWidth = width * .42f
                 val tabletCenteredPaneStart = (width - leftPaneWidth) / 2
@@ -468,13 +573,16 @@ internal fun PlayerScreen(
                 val lyricsPaneWidth = (width - lyricsPaneStart - 24.dp).coerceAtLeast(1.dp)
                 val tabletPaneStart by
                     animateDpAsState(
-                        if (splitPlayerPanel) leftPaneStart else tabletCenteredPaneStart,
+                        if (targetHasTabletPanel) leftPaneStart else tabletCenteredPaneStart,
                         spring(dampingRatio = 1f, stiffness = 420f),
                         label = "tablet player pane",
                     )
+                // Follow the left column's motion without changing the right pane's measure
+                // or text wrap while its outgoing content is still on screen.
+                val tabletPanelStart = lyricsPaneStart + (tabletPaneStart - leftPaneStart)
                 val compact by
                     animateFloatAsState(
-                        if (panel == PlayerPanel.Cover || splitPlayerPanel) 0f else 1f,
+                        if (panel == PlayerPanel.Cover || tabletLandscape) 0f else 1f,
                         spring(dampingRatio = 1f, stiffness = 420f),
                         label = "player header",
                     )
@@ -517,251 +625,259 @@ internal fun PlayerScreen(
                                         else Modifier
                                     ),
                             )
-                            val coverTop = height * .108f
-                            val largeSide =
-                                minOf(
-                                    (if (tabletLandscape) leftPaneWidth - 48.dp else width - 48.dp)
-                                        .coerceAtLeast(1.dp),
-                                    height * .405f,
-                                )
-                            val smallSide = 72.dp
-                            val coverSide = largeSide + (smallSide - largeSide) * compact
-                            val metadataHeight =
-                                if (screenState.listening.active) 78.dp - 6.dp * compact
-                                else 52.dp + 20.dp * compact
-                            val expandedCoverX =
-                                if (tabletLandscape)
-                                    tabletPaneStart + (leftPaneWidth - largeSide) / 2
-                                else (width - largeSide) / 2
-                            val coverX = expandedCoverX + (32.dp - expandedCoverX) * compact
-                            val titleX =
-                                if (tabletLandscape) tabletPaneStart + 32.dp
-                                else 32.dp + (smallSide + 12.dp) * compact
-                            val standardTitleY =
-                                height * .565f + (coverTop + 8.dp - height * .565f) * compact
-                            val titleY =
-                                if (tabletLandscape && panel == PlayerPanel.Lyrics)
-                                    maxOf(height * .565f, coverTop + largeSide + 24.dp)
-                                else standardTitleY
-                            val timelineTop = if (tabletLandscape) height * .65f else height * .64f
-                            val transportTop =
-                                if (tabletLandscape) maxOf(height * .75f, timelineTop + 52.dp)
-                                else height * .73f
-                            val panelTop = coverTop + smallSide
-                            val lyricsTop = if (splitPlayerPanel) coverTop else panelTop
-                            val panelPaneStart = lyricsPaneStart
-                            val panelPaneWidth = lyricsPaneWidth
-                            val lyricsX = if (splitPlayerPanel) panelPaneStart else 0.dp
-                            val lyricsWidth = if (splitPlayerPanel) panelPaneWidth else width
-                            val controlX = if (tabletLandscape) tabletPaneStart else 0.dp
-                            val controlWidth = if (tabletLandscape) leftPaneWidth else width
-                            val bottomInset =
-                                WindowInsets.navigationBars
-                                    .asPaddingValues()
-                                    .calculateBottomPadding()
-                            // The lyric viewport touches both the metadata and the progress track.
-                            // Translation controls overlay it; they do not consume lyric height.
-                            val panelBottom by
-                                animateDpAsState(
-                                    timelineTop + 8.5.dp,
-                                    spring(dampingRatio = 1f, stiffness = 420f),
-                                    label = "player content bottom",
-                                )
-                            val lyricsBottom =
-                                panelBottom + (height - bottomInset - 16.dp - panelBottom) * hidden
-                            val lyricsViewportBottom =
-                                if (splitPlayerPanel) height - bottomInset - 16.dp else lyricsBottom
-
-                            // Keep the handle on top of the sheet, including in lyrics and queue
-                            // modes.
-                            Box(
-                                Modifier.fillMaxWidth()
-                                    .height(coverTop)
-                                    .musicPlus(alpha = chromeAlpha)
-                                    .then(dragModifier)
-                                    .semantics { contentDescription = text_collapse_player }
-                                    .clickable(onClick = dismiss),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(
-                                    Modifier.offset(y = height * .076f - coverTop / 2)
-                                        .size(60.dp, 5.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = .4f))
-                                )
-                            }
-                            PlayerPanelContent(
-                                panel = panel,
-                                state = screenState,
-                                viewModel = viewModel,
-                                width = width,
-                                coverTop = coverTop,
-                                lyricsTop = lyricsTop,
-                                lyricsX = lyricsX,
-                                lyricsWidth = lyricsWidth,
-                                lyricsViewportBottom = lyricsViewportBottom,
-                                lyricsBottom = lyricsBottom,
-                                splitPlayerPanel = splitPlayerPanel,
-                                panelPaneStart = panelPaneStart,
-                                panelPaneWidth = panelPaneWidth,
-                                collapsedHeight = panelBottom - coverTop,
-                                queueList = queueList,
-                                queueDrag = queueDrag,
-                                chromeAlpha = chromeAlpha,
-                                lyric = lyric,
-                                typography = lyricsTypography,
-                                useLyricsBlur = clientPreferences["lyrics.blurEffect"] != "false",
-                                showTranslation = showTranslation,
-                                showPronunciation = showPronunciation,
-                                noLyricsText = text_no_lyrics,
-                                tabletLandscape = tabletLandscape,
-                                pressedOnScreen = pressedOnScreen,
-                                currentPosition = { position.intValue },
-                                onToggleControls = {
-                                    viewModel.accept(PlayerIntent.ToggleControls)
-                                    interaction++
-                                },
-                                onRevealControls = ::revealControls,
-                                onSeek = {
-                                    if (seekEnabled) viewModel.accept(PlayerIntent.Seek(it))
-                                    revealControls()
-                                },
-                                onOpenLyricsShare = ::openLyricsShare,
-                                onAddSongs = actions.addSongsToQueue,
-                            )
-                            PlayerArtworkHeader(
-                                state = screenState,
-                                item = item,
-                                viewModel = viewModel,
-                                panel = panel,
-                                tabletLandscape = tabletLandscape,
-                                queueList = queueList,
-                                coverTop = coverTop,
-                                lyricsBottom = lyricsBottom,
-                                coverX = coverX,
-                                coverSide = coverSide,
-                                pausedCoverScale = pausedCoverScale,
-                                compact = compact,
-                                titleX = titleX,
-                                titleY = titleY,
-                                metadataHeight = metadataHeight,
-                                width = width,
-                                leftPaneWidth = leftPaneWidth,
-                                chromeAlpha = chromeAlpha,
-                                dragModifier = dragModifier,
-                                favoriteSongsText = text_favorite_songs,
-                                menu = menu,
-                                artistMenu = actions.artistMenu,
-                                dismiss = dismiss,
-                                selectPanel = ::selectPanel,
-                                revealControls = ::revealControls,
-                            )
-                            // Keep both lyric controls outside the transport's Plus layer.
-                            if (hidden < .999f && panel == PlayerPanel.Lyrics) {
-                                val tablet = width >= 600.dp
-                                val hasLanguage = lyricPresentation.hasTranslations || hasPronunciation
-                                val right =
-                                    if (tabletLandscape) lyricsPaneStart + lyricsPaneWidth - 17.dp
-                                    else width - 32.dp
-                                val anchor =
-                                    if (tablet) lyricsTop + 9.dp
-                                    else timelineTop - 26.dp + (height - timelineTop + 24.dp) * hidden
-                                if (hasLanguage) {
-                                    Box(
-                                        Modifier.offset(
-                                                x = if (tablet) right - LyricsControlSize else 32.dp,
-                                                y = if (tablet) anchor else anchor - LyricsControlSize,
-                                            )
-                                            .graphicsLayer { alpha = (1f - hidden) * chromeAlpha() }
-                                    ) {
-                                        MusicMenu(
-                                            actions = languageMenu,
-                                            style = MusicMenuStyle.Lyrics,
-                                            anchorIcon = "translation",
-                                            anchorLabel = text_translation_and_pronunciation,
-                                            anchorActive =
-                                                (showTranslation && lyricPresentation.hasTranslations) ||
-                                                    (showPronunciation && hasPronunciation),
-                                            // Glasmio fits the wide translate symbol to 88% of its slot.
-                                            anchorIconSize = 30.dp,
-                                        )
-                                    }
-                                }
-                                if (singing != null) {
-                                    SingControl(
-                                        controller = singing,
-                                        itemId = item.id,
-                                        right = right,
-                                        anchor =
-                                            if (tablet && hasLanguage) anchor + LyricsControlSize + 10.dp
-                                            else anchor,
-                                        fromTop = tablet,
-                                        alpha = { (1f - hidden) * chromeAlpha() },
-                                        revealControls = ::revealControls,
+                            BellPlayerForeground(captionTop) {
+                                val volume = remote?.volume ?: deviceVolume?.current
+                                val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                                val metadataHeight =
+                                    if (screenState.listening.active) 78.dp - 6.dp * compact
+                                    else 52.dp + 20.dp * compact
+                                val tabletColumn = if (tabletLandscape) {
+                                    tabletPlayerColumn(
+                                        paneWidth = leftPaneWidth,
+                                        height = height,
+                                        topClearance = if (topGrip != null) coverTop
+                                            else maxOf(36.dp, height * .076f + 14.dp),
+                                        bottomClearance = bottomInset + 64.dp,
+                                        metadataHeight = metadataHeight,
+                                        timelineHeight = with(LocalDensity.current) { 27.dp + 18.sp.toDp() },
+                                        hasVolume = volume != null,
                                     )
-                                }
-                            }
-                            PlayerControlOverlay(
-                                panel = panel,
-                                tabletLandscape = tabletLandscape,
-                                hidden = hidden,
-                                chromeAlpha = chromeAlpha,
-                                width = width,
-                                height = height,
-                                bottomInset = bottomInset,
-                                timelineTop = timelineTop,
-                                transportTop = transportTop,
-                                controlX = controlX,
-                                controlWidth = controlWidth,
-                                position = position,
-                                duration = duration,
-                                buffering = screenState.buffering,
-                                paused = screenState.audio.paused,
-                                seek = seek,
-                                onSeekChange = { seek = it },
-                                onSeekFinished = {
-                                    seek?.let {
-                                        viewModel.accept(
-                                            PlayerIntent.Seek((it * duration).toLong())
+                                } else null
+                                val controlWidth = tabletColumn?.width ?: width
+                                val controlX = if (tabletColumn != null) tabletPaneStart + (leftPaneWidth - controlWidth) / 2
+                                    else 0.dp
+                                val artworkTop = tabletColumn?.artworkTop ?: coverTop
+                                val largeSide = tabletColumn?.artworkSide
+                                    ?: minOf((width - 48.dp).coerceAtLeast(1.dp), height * .405f)
+                                val coverSide = largeSide + (smallSide - largeSide) * compact
+                                val expandedCoverX = if (tabletColumn != null) controlX + (controlWidth - largeSide) / 2
+                                    else (width - largeSide) / 2
+                                val coverX = if (tabletColumn != null) expandedCoverX
+                                    else expandedCoverX + (32.dp - expandedCoverX) * compact
+                                val titleX = if (tabletColumn != null) controlX else 32.dp + (smallSide + 12.dp) * compact
+                                val expandedTitleY = if (topGrip != null) coverTop + largeSide + 24.dp
+                                    else height * .565f
+                                val titleY = tabletColumn?.metadataTop?.plus((metadataHeight - 52.dp) / 2)
+                                    ?: (expandedTitleY + (coverTop + 8.dp - expandedTitleY) * compact)
+                                val panelTimelineTop = if (tabletLandscape) height * .65f else height * .64f
+                                val timelineTop = tabletColumn?.timelineTop ?: panelTimelineTop
+                                val transportTop = tabletColumn?.transportTop ?: height * .73f
+                                val lyricsX = if (tabletLandscape) tabletPanelStart else 0.dp
+                                val lyricsWidth = if (tabletLandscape) lyricsPaneWidth else width
+                                // The lyric viewport touches both the metadata and the progress track.
+                                // Translation controls overlay it; they do not consume lyric height.
+                                val panelBottom by
+                                    animateDpAsState(
+                                        panelTimelineTop + 8.5.dp,
+                                        spring(dampingRatio = 1f, stiffness = 420f),
+                                        label = "player content bottom",
+                                    )
+                                val lyricsBottom =
+                                    panelBottom + (height - bottomInset - 16.dp - panelBottom) * hidden
+                                val lyricsViewportBottom =
+                                    if (tabletLandscape) height - bottomInset - 16.dp else lyricsBottom
+
+                                if (topGrip == null) {
+                                    // Keep the handle on top of the sheet, including in lyrics and queue
+                                    // modes.
+                                    Box(
+                                        Modifier.fillMaxWidth()
+                                            .height(coverTop)
+                                            .musicPlus(alpha = chromeAlpha)
+                                            .then(dragModifier)
+                                            .semantics { contentDescription = text_collapse_player }
+                                            .clickable(onClick = dismiss),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            Modifier.offset(y = height * .076f - coverTop / 2)
+                                                .size(60.dp, 5.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = .4f))
                                         )
                                     }
-                                    seek = null
-                                    revealControls()
-                                },
-                                seekEnabled = seekEnabled,
-                                remoteStatus = remoteStatus,
-                                singing = singingEnabled,
-                                mixing = screenState.autoMix && screenState.audio.mix != null,
-                                trackKey = screenState.queueKeys.getOrNull(screenState.queueIndex),
-                                volume = remote?.volume ?: deviceVolume?.current,
-                                onVolumeChange = {
-                                    if (remote == null) deviceVolume?.set(it)
-                                    else viewModel.remotePlayback?.setVolume(it)
-                                },
-                                dragModifier = dragModifier,
-                                textPreviousTrack = text_previous_track,
-                                textPlay = text_play,
-                                textPause = text_pause,
-                                textNextTrack = text_next_track,
-                                textVolume = text_volume,
-                                textLyrics = text_lyrics,
-                                textPlaybackQueue = text_playback_queue,
-                                onPrevious = {
-                                    viewModel.accept(PlayerIntent.Previous)
-                                    revealControls()
-                                },
-                                onToggle = {
-                                    viewModel.accept(PlayerIntent.Toggle)
-                                    revealControls()
-                                },
-                                onNext = {
-                                    viewModel.accept(PlayerIntent.Next())
-                                    revealControls()
-                                },
-                                onRevealControls = ::revealControls,
-                                onSelectPanel = ::selectPanel,
-                                outputMenu = actions.outputMenu,
-                            )
+                                }
+                                PlayerPanelContent(
+                                    panel = panel,
+                                    state = screenState,
+                                    viewModel = viewModel,
+                                    coverTop = coverTop,
+                                    lyricsTop = lyricsTop,
+                                    lyricsX = lyricsX,
+                                    lyricsWidth = lyricsWidth,
+                                    lyricsViewportBottom = lyricsViewportBottom,
+                                    collapsedHeight = panelBottom - coverTop,
+                                    queueList = queueList,
+                                    queueDrag = queueDrag,
+                                    chromeAlpha = chromeAlpha,
+                                    lyric = lyric,
+                                    typography = lyricsTypography,
+                                    useLyricsBlur = clientPreferences["lyrics.blurEffect"] != "false",
+                                    showTranslation = showTranslation,
+                                    showPronunciation = showPronunciation,
+                                    noLyricsText = text_no_lyrics,
+                                    tabletLandscape = tabletLandscape,
+                                    pressedOnScreen = pressedOnScreen,
+                                    currentPosition = { position.intValue },
+                                    onToggleControls = {
+                                        viewModel.accept(PlayerIntent.ToggleControls)
+                                        interaction++
+                                    },
+                                    onRevealControls = ::revealControls,
+                                    onSeek = {
+                                        if (seekEnabled) viewModel.accept(PlayerIntent.Seek(it))
+                                        revealControls()
+                                    },
+                                    onOpenLyricsShare = { excerpt, source ->
+                                        if (touching) lyricsShareHeld = PlayerLyricsShareRequest(item.id, excerpt, source)
+                                        else openLyricsShare(excerpt, source)
+                                    },
+                                    onAddSongs = actions.addSongsToQueue,
+                                )
+                                PlayerArtworkHeader(
+                                    state = screenState,
+                                    item = item,
+                                    viewModel = viewModel,
+                                    panel = panel,
+                                    tabletLandscape = tabletLandscape,
+                                    queueList = queueList,
+                                    coverTop = artworkTop,
+                                    lyricsBottom = lyricsBottom,
+                                    coverX = coverX,
+                                    coverSide = coverSide,
+                                    pausedCoverScale = pausedCoverScale,
+                                    compact = compact,
+                                    titleX = titleX,
+                                    titleY = titleY,
+                                    metadataHeight = metadataHeight,
+                                    width = width,
+                                    tabletContentWidth = controlWidth,
+                                    chromeAlpha = chromeAlpha,
+                                    dragModifier = dragModifier,
+                                    favoriteSongsText = text_favorite_songs,
+                                    menu = menu,
+                                    artistMenu = actions.artistMenu,
+                                    dismiss = dismiss,
+                                    selectPanel = ::selectPanel,
+                                    revealControls = ::revealControls,
+                                )
+                                // Keep both lyric controls outside the transport's Plus layer.
+                                if (hidden < .999f && panel == PlayerPanel.Lyrics) {
+                                    val tablet = width >= 600.dp
+                                    val hasLanguage = lyricPresentation.hasTranslations || hasPronunciation
+                                    val right =
+                                        if (tabletLandscape) tabletPanelStart + lyricsPaneWidth - 17.dp
+                                        else width - 32.dp
+                                    val anchor =
+                                        if (tablet) lyricsTop + 9.dp
+                                        else timelineTop - 26.dp + (height - timelineTop + 24.dp) * hidden
+                                    if (hasLanguage) {
+                                        Box(
+                                            Modifier.offset(
+                                                    x = if (tablet) right - LyricsControlSize else 32.dp,
+                                                    y = if (tablet) anchor else anchor - LyricsControlSize,
+                                                )
+                                                .graphicsLayer { alpha = (1f - hidden) * chromeAlpha() }
+                                        ) {
+                                            MusicMenu(
+                                                actions = languageMenu,
+                                                style = MusicMenuStyle.Lyrics,
+                                                anchorIcon = "translation",
+                                                anchorLabel = text_translation_and_pronunciation,
+                                                anchorActive =
+                                                    (showTranslation && lyricPresentation.hasTranslations) ||
+                                                        (showPronunciation && hasPronunciation),
+                                                // Glasmio fits the wide translate symbol to 88% of its slot.
+                                                anchorIconSize = 30.dp,
+                                            )
+                                        }
+                                    }
+                                    if (singing != null) {
+                                        SingControl(
+                                            controller = singing,
+                                            itemId = item.id,
+                                            right = right,
+                                            anchor =
+                                                if (tablet && hasLanguage) anchor + LyricsControlSize + 10.dp
+                                                else anchor,
+                                            fromTop = tablet,
+                                            alpha = { (1f - hidden) * chromeAlpha() },
+                                            revealControls = ::revealControls,
+                                        )
+                                    }
+                                }
+                                PlayerControlOverlay(
+                                    panel = panel,
+                                    tabletLandscape = tabletLandscape,
+                                    hidden = hidden,
+                                    chromeAlpha = chromeAlpha,
+                                    width = width,
+                                    height = height,
+                                    bottomInset = bottomInset,
+                                    timelineTop = timelineTop,
+                                    transportTop = transportTop,
+                                    tabletColumn = tabletColumn,
+                                    controlX = controlX,
+                                    controlWidth = controlWidth,
+                                    position = position,
+                                    duration = duration,
+                                    buffering = screenState.buffering,
+                                    paused = screenState.audio.paused,
+                                    seek = seek,
+                                    onSeekChange = { seek = it },
+                                    onSeekFinished = {
+                                        seek?.let {
+                                            viewModel.accept(
+                                                PlayerIntent.Seek((it * duration).toLong())
+                                            )
+                                        }
+                                        seek = null
+                                        revealControls()
+                                    },
+                                    seekEnabled = seekEnabled,
+                                    remoteStatus = remoteStatus,
+                                    singing = singingEnabled,
+                                    mixing = screenState.remote?.overlap != null || (screenState.autoMix && screenState.audio.mix != null),
+                                    trackKey = screenState.queueKeys.getOrNull(screenState.queueIndex),
+                                    volume = volume,
+                                    onVolumeChange = {
+                                        if (remote == null) deviceVolume?.set(it)
+                                        else viewModel.remotePlayback?.setVolume(it)
+                                    },
+                                    onMuteToggle = deviceVolume?.muteAction,
+                                    volumeEnabled = deviceVolume?.available != false,
+                                    onVolumeRetry = deviceVolume?.retryUnavailable,
+                                    dragModifier = dragModifier,
+                                    textPreviousTrack = text_previous_track,
+                                    textPlay = text_play,
+                                    textPause = text_pause,
+                                    textNextTrack = text_next_track,
+                                    textVolume = text_volume,
+                                    textLyrics = text_lyrics,
+                                    textPlaybackQueue = text_playback_queue,
+                                    onPrevious = {
+                                        viewModel.accept(PlayerIntent.Previous)
+                                        revealControls()
+                                    },
+                                    onToggle = {
+                                        viewModel.accept(PlayerIntent.Toggle)
+                                        revealControls()
+                                    },
+                                    onNext = {
+                                        viewModel.accept(PlayerIntent.Next())
+                                        revealControls()
+                                    },
+                                    onRevealControls = ::revealControls,
+                                    onSelectPanel = ::selectPanel,
+                                    outputMenu = actions.outputMenu,
+                                )
+                            }
+                            if (topGrip != null) {
+                                PlayerTopGrip(
+                                    topGrip, topGripAcceptsInput, text_collapse_player, dismiss,
+                                    dragModifier, chromeAlpha,
+                                )
+                            }
                         }
                     },
                     overlay = {
@@ -769,10 +885,10 @@ internal fun PlayerScreen(
                             screenState,
                             viewModel,
                             queueDrag,
-                            height * .108f,
-                            if (splitPlayerPanel && panel == PlayerPanel.Queue) lyricsPaneStart
+                            captionTop + coverTop,
+                            if (tabletLandscape && panel == PlayerPanel.Queue) tabletPanelStart
                             else 0.dp,
-                            if (splitPlayerPanel && panel == PlayerPanel.Queue) lyricsPaneWidth
+                            if (tabletLandscape && panel == PlayerPanel.Queue) lyricsPaneWidth
                             else width,
                         )
                     },
@@ -781,5 +897,51 @@ internal fun PlayerScreen(
         }
     }
 }
+private fun BellDesktopCaptionInsets.playerTopGripSize(windowWidth: Dp): Pair<Dp, Dp>? {
+    val height = appWindowButtonBottom?.takeIf { it.value.isFinite() && it > 0.dp } ?: return null
+    // Stay centered without entering either native caption button column.
+    val width = minOf(128.dp, windowWidth - maxOf(topBarLeft, topBarRight) * 2f)
+    return if (width >= 48.dp) width to height else null
+}
+
+@Composable
+private fun BoxScope.PlayerTopGrip(
+    size: Pair<Dp, Dp>,
+    acceptsInput: Boolean,
+    label: String,
+    dismiss: () -> Unit,
+    dragModifier: Modifier,
+    opacity: () -> Float,
+) {
+    Box(
+        Modifier.align(Alignment.TopCenter)
+            .size(size.first, size.second)
+            .then(
+                if (acceptsInput)
+                    bellAppWindowCaptionControl()
+                        .then(dragModifier)
+                        .semantics { contentDescription = label }
+                        .clickable(onClick = dismiss)
+                else Modifier
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Apply Plus only to the grip itself, not the transparent hit area.
+        Box(
+            Modifier.size(60.dp, 5.dp)
+                .musicPlus(alpha = opacity)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = .4f))
+        )
+    }
+}
+
+/** Separates full-window material from the inset interactive plane. */
+@Composable
+internal fun BoxScope.BellPlayerForeground(top: Dp, content: @Composable BoxScope.() -> Unit) {
+    if (top == 0.dp) content()
+    else Box(Modifier.fillMaxSize().padding(top = top), content = content)
+}
+
 // Position reads live in this restart scope, so the karaoke clock never recomposes the
 // entire player, scans caption tracks or rebuilds menu actions every display frame.

@@ -42,6 +42,7 @@ internal data class ItemDto(
     @SerialName("DateLastMediaAdded") val lastMediaAdded: String? = null,
     @SerialName("MediaType") val mediaType: String? = null,
     @SerialName("BackdropImageTags") val backdropImageTags: List<String> = emptyList(),
+    @SerialName("AlbumPrimaryImageTag") val albumPrimaryImageTag: String? = null,
 ) {
     fun toDomain(): Item =
         Item(
@@ -72,6 +73,7 @@ internal data class ItemDto(
             lastMediaAdded = lastMediaAdded,
             mediaType = mediaType,
             backdropImageTags = backdropImageTags,
+            albumPrimaryImageTag = albumPrimaryImageTag,
         )
 }
 

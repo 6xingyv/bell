@@ -1,0 +1,14 @@
+PRODUCT_NAME = Bell
+BELL_BUNDLE_IDENTIFIER = com.mocharealm.bell
+PRODUCT_BUNDLE_IDENTIFIER = $(BELL_BUNDLE_IDENTIFIER)
+MARKETING_VERSION = 0.3.0
+CURRENT_PROJECT_VERSION = 25
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+TARGETED_DEVICE_FAMILY = 1,2
+INFOPLIST_FILE = Configuration/Info.plist
+ASSETCATALOG_COMPILER_APPICON_NAME = Bell
+
+// Xcode integrates the native Swift export via embedSwiftExportForXcode before
+// Compile Sources. The generated library is autolinked (single Kotlin runtime).
+ENABLE_USER_SCRIPT_SANDBOXING = NO
+OTHER_LDFLAGS = $(inherited) -framework Accelerate -lc++

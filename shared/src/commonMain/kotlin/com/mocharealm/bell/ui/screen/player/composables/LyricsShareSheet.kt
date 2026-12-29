@@ -52,6 +52,8 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -64,12 +66,17 @@ import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.LyricKind
 import com.mocharealm.bell.resources.Res
+import com.mocharealm.bell.resources.copy_lyrics
 import com.mocharealm.bell.resources.lyrics_character_count
 import com.mocharealm.bell.resources.lyrics_lines_selected
 import com.mocharealm.bell.resources.share
 import com.mocharealm.bell.resources.share_lyrics
 import com.mocharealm.bell.ui.composables.IconTouch
+import com.mocharealm.bell.ui.composables.BellButton
 import com.mocharealm.bell.ui.composables.LocalMusicDark
+import com.mocharealm.bell.ui.composables.musicHasDesktopShare
+import com.mocharealm.bell.ui.composables.rememberMusicClipboardFeedback
+import com.mocharealm.bell.ui.composables.rememberMusicSharer
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicArtworkState
@@ -139,6 +146,10 @@ internal fun LyricsShareSheet(
         }
     val title = stringResource(Res.string.share_lyrics)
     val shareLabel = stringResource(Res.string.share)
+    val clipboardFeedback = rememberMusicClipboardFeedback(visible)
+    val shareSelection = if (musicHasDesktopShare) {
+        rememberMusicSharer(isLink = false, clipboardFeedback::shareUnavailable)
+    } else share
     var destination by remember { mutableStateOf<Rect?>(null) }
     val flight = remember { Animatable(if (source == null) 1f else 0f) }
     val hasDestination = destination != null
@@ -328,20 +339,34 @@ internal fun LyricsShareSheet(
             Modifier.padding(horizontal = 20.dp),
             color = foreground.copy(alpha = .12f),
         )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            IconTouch(
-                "square.and.arrow.up",
-                shareLabel,
-                {
-                    val lyrics = selection.joinToString("\n") { excerpt.lines[it] }
-                    val credit =
-                        listOf(item.name, item.artist)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · ")
-                    share(if (credit.isEmpty()) lyrics else "$lyrics\n\n$credit")
-                },
-                foreground,
-            )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val onShare = {
+                val lyrics = selection.joinToString("\n") { excerpt.lines[it] }
+                val credit =
+                    listOf(item.name, item.artist)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                shareSelection(if (credit.isEmpty()) lyrics else "$lyrics\n\n$credit")
+            }
+            IconTouch("square.and.arrow.up", shareLabel, onShare, foreground)
+            if (musicHasDesktopShare) {
+                if (clipboardFeedback.copyAvailable) {
+                    BellButton(stringResource(Res.string.copy_lyrics), clipboardFeedback::copyPending)
+                }
+                clipboardFeedback.message()?.let { message ->
+                    MusicText(
+                        message,
+                        13,
+                        foreground,
+                        modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                        lines = 2,
+                    )
+                }
+            }
         }
     }
 }
@@ -376,13 +401,3 @@ private fun Modifier.lyricsSelectionMesh(
         drawContent()
     }
 }
-
-@Composable
-internal expect fun LyricsShareModal(
-    title: String,
-    visible: Boolean,
-    dismiss: () -> Unit,
-    header: @Composable () -> Unit,
-    overlay: @Composable BoxScope.() -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-)

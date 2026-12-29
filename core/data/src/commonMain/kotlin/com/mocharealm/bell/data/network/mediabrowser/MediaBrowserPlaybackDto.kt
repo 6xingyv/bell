@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.data.network.mediabrowser
 
+import com.mocharealm.bell.domain.model.DeviceAppearanceV1
 import com.mocharealm.bell.domain.model.ListeningEntry
 import com.mocharealm.bell.domain.model.ListeningGroup
 import com.mocharealm.bell.domain.repository.PlaybackQueueEntry
@@ -8,6 +9,9 @@ import com.mocharealm.bell.domain.repository.RemotePlaybackDevice
 import com.mocharealm.bell.domain.repository.RemotePlaybackPosition
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 internal data class ListeningGroupDto(
@@ -46,8 +50,8 @@ internal data class RemotePlaybackDeviceDto(
     @SerialName("DeviceName") val name: String = "",
     @SerialName("Client") val client: String = "",
     @SerialName("IsActive") val active: Boolean = true,
-    @SerialName("SupportsMediaControl") val controllable: Boolean = false,
-    @SerialName("SupportsRemoteControl") val reachable: Boolean = true,
+    @SerialName("SupportsMediaControl") val controllable: Boolean? = null,
+    @SerialName("SupportsRemoteControl") val reachable: Boolean? = null,
     @SerialName("PlayableMediaTypes") val mediaTypes: List<String> = emptyList(),
     @SerialName("NowPlayingItem") val item: ItemDto? = null,
     @SerialName("PlayState") val playback: RemotePlaybackPositionDto? = null,
@@ -55,8 +59,11 @@ internal data class RemotePlaybackDeviceDto(
     @SerialName("PlaylistItemId") val playingEntryId: String? = null,
     @SerialName("SupportedCommands") val commands: List<String> = emptyList(),
     @SerialName("LastActivityDate") val activityTime: String? = null,
+    @SerialName("UserId") val ownerUserId: String? = null,
+    @SerialName("IconUrl") val iconUrl: JsonElement? = null,
+    @SerialName("Capabilities") val capabilities: JsonElement? = null,
 ) {
-    fun toDomain(): RemotePlaybackDevice =
+    fun toDomain(controllable: Boolean, jellyfinAppearance: Boolean): RemotePlaybackDevice =
         RemotePlaybackDevice(
             id = id,
             deviceId = deviceId,
@@ -64,7 +71,7 @@ internal data class RemotePlaybackDeviceDto(
             client = client,
             active = active,
             controllable = controllable,
-            reachable = reachable,
+            reachable = reachable != false,
             mediaTypes = mediaTypes,
             item = item?.toDomain(),
             playback = playback?.toDomain(),
@@ -72,7 +79,20 @@ internal data class RemotePlaybackDeviceDto(
             playingEntryId = playingEntryId,
             commands = commands,
             activityTime = activityTime,
+            ownerUserId = ownerUserId,
+            appearance = if (jellyfinAppearance) DeviceAppearanceV1.fromIconUrl(reportedIconUrl()) else null,
         )
+
+    private fun reportedIconUrl(): String? {
+        // Capabilities/Full takes a flat body; /Sessions puts it inside Capabilities.
+        // Older compatible feeds may flatten it. A valid nested string stays authoritative,
+        // including an ordinary image URL or an unknown Bell format (neither is rendered).
+        val nested = (capabilities as? JsonObject)?.get("IconUrl")
+        return nested.stringValue() ?: iconUrl.stringValue()
+    }
+
+    private fun JsonElement?.stringValue(): String? =
+        (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 }
 
 @Serializable

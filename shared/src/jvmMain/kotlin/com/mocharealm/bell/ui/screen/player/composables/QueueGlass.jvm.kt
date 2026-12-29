@@ -1,18 +1,30 @@
 // SPDX-License-Identifier: LicenseRef-Mocha-1.0
 package com.mocharealm.bell.ui.screen.player.composables
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.visible
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.kyant.shapes.RoundedRectangle
+import com.mocharealm.bell.ui.composables.LocalMusicDark
+import com.mocharealm.bell.ui.composables.MusicAccent
+import com.mocharealm.bell.ui.composables.MusicText
+import com.mocharealm.bell.ui.composables.RequireMusicMenuRecording
+import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.glass.GlassSurface
+import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
+import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.trackBackdropPosition
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 
 @Composable
 internal actual fun QueueGlassHost(
@@ -21,9 +33,23 @@ internal actual fun QueueGlassHost(
     content: @Composable () -> Unit,
     overlay: @Composable () -> Unit,
 ) {
-    Box(modifier) {
-        Box(Modifier.fillMaxSize()) { content() }
-        overlay()
+    val backdrop = rememberLayerBackdrop()
+    // Keep content in the same composition slot when lifting/releasing a row:
+    // moving the list into a different host would cancel its pointer gesture.
+    CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+        Box(modifier) {
+            Box(
+                Modifier.fillMaxSize()
+                    .then(
+                        if (active) Modifier.layerBackdrop(backdrop, reuseContent = true)
+                        else Modifier
+                    )
+                    .trackBackdropPosition(backdrop)
+            ) {
+                content()
+            }
+            overlay()
+        }
     }
 }
 
@@ -33,12 +59,19 @@ internal actual fun QueueDraggedSurface(
     lift: Float,
     content: @Composable () -> Unit,
 ) {
-    Box(
-        modifier
-            .shadow(14.dp * lift, RoundedCornerShape(10.dp))
-            .background(Color.White.copy(alpha = .14f * lift), RoundedCornerShape(10.dp))
-    ) {
-        content()
+    val shape = RoundedRectangle(10.dp)
+    CompositionLocalProvider(LocalGlassColors provides defaultGlassColors(true, MusicAccent)) {
+        GlassSurface(
+            modifier.shadow(14.dp * lift, shape, clip = false),
+            shape = shape,
+            refractionHeight = 0.dp,
+            refractionAmount = 0.dp,
+            frostRadius = 18.dp * lift,
+            navigationSurfaceAlphaMultiplier = .45f * lift,
+            preserveBackdropColors = true,
+        ) {
+            content()
+        }
     }
 }
 
@@ -51,11 +84,30 @@ internal actual fun QueueConfirmationAlert(
     dismiss: () -> Unit,
     action: () -> Unit,
 ) {
-    if (visible)
-        AlertDialog(
+    val backdrop = LocalBlurBackdrop.current
+    val dark = LocalMusicDark.current
+    CompositionLocalProvider(LocalGlassColors provides defaultGlassColors(dark, MusicAccent)) {
+        GlasmioAlertDialog(
+            visible = visible,
             onDismissRequest = dismiss,
-            text = { Text(message) },
-            dismissButton = { TextButton(dismiss) { Text(cancel) } },
-            confirmButton = { TextButton(action) { Text(confirm) } },
-        )
+            title = "",
+            titleContent = {
+                MusicText(
+                    message,
+                    17,
+                    if (dark) androidx.compose.ui.graphics.Color.White
+                    else androidx.compose.ui.graphics.Color.Black,
+                    lines = 4,
+                )
+            },
+            backdrop = backdrop,
+            buttons =
+                listOf(
+                    GlasmioAlertButtonSpec(cancel, dismiss, GlasmioAlertButtonRole.Cancel),
+                    GlasmioAlertButtonSpec(confirm, action, GlasmioAlertButtonRole.Destructive),
+                ),
+        ) {
+            RequireMusicMenuRecording(backdrop)
+        }
+    }
 }

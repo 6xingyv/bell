@@ -10,6 +10,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.error
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.Session
@@ -67,6 +68,7 @@ internal data class BellAppPageContext(
     val pageKey: String,
     val route: String,
     val detailOwners: Map<RouteKey, AlbumDetailStateHolder>,
+    val onArtistBackgroundChanged: (String, Color) -> Unit,
     val creditsSnapshots: Map<RouteKey, CreditsState>,
     val creditsState: CreditsState,
     val appFeatures: BellAppFeatures,
@@ -245,6 +247,7 @@ internal fun BellAppPageContent(key: String, context: BellAppPageContext) {
                 ArtistScreen(
                     artistPageState,
                     artistViewModel,
+                    onBackgroundChanged = { context.onArtistBackgroundChanged(key, it) },
                 ) { item ->
                     songMenu(
                         menuStrings,

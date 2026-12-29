@@ -101,7 +101,7 @@ internal fun AccountSettings(
                 SettingsGroup(groupColor) {
                     SettingsNavigationRow(
                         personalInformation,
-                        "person.crop.circle",
+                        "person.text.rectangle.fill",
                         Color(0xFF8E8E93),
                         foreground,
                         secondary,

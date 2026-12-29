@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import com.mocharealm.bell.domain.playback.AutoMixHints
 import com.mocharealm.bell.domain.repository.DiagnosticCode
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
@@ -18,6 +19,7 @@ import java.util.zip.ZipOutputStream
 class AndroidDiagnosticReporter(context: Context) : DiagnosticReporter {
     private val appContext = context.applicationContext
     private val directory = File(appContext.filesDir, "diagnostics")
+    private val recentTransient = mutableMapOf<DiagnosticCode, Pair<String?, Long>>()
     private val currentLog = File(directory, "application-0.jsonl")
     private val version =
         runCatching {
@@ -76,15 +78,27 @@ class AndroidDiagnosticReporter(context: Context) : DiagnosticReporter {
     override fun record(code: DiagnosticCode, exceptionType: String?) {
         runCatching {
             synchronized(this) {
-                directory.mkdirs()
                 val type = exceptionType?.let(::safeType)
+                val now = SystemClock.elapsedRealtime()
+                if (code in TRANSIENT) {
+                    val previous = recentTransient[code]
+                    if (previous != null && previous.first == type && now - previous.second < 60_000L)
+                        return
+                    recentTransient[code] = type to now
+                }
+                directory.mkdirs()
                 val line =
                     "{\"timestamp\":${System.currentTimeMillis()},\"code\":\"${code.id}\",\"exceptionType\":${type?.let { "\"$it\"" } ?: "null"}}\n"
                 val bytes = line.toByteArray(Charsets.UTF_8)
                 if (currentLog.length() + bytes.size > MAX_LOG_BYTES) rotateLogs()
                 FileOutputStream(currentLog, true).use { stream ->
                     stream.write(bytes)
-                    stream.fd.sync()
+                    // Crash and process lifecycle records stay durable. Routine telemetry
+                    // does not need to force a flash barrier on the caller thread.
+                    if (code == DiagnosticCode.UncaughtJvmException ||
+                        code == DiagnosticCode.ApplicationStarted ||
+                        code.id.startsWith("previous_exit_")
+                    ) stream.fd.sync()
                 }
             }
         }
@@ -203,6 +217,13 @@ class AndroidDiagnosticReporter(context: Context) : DiagnosticReporter {
     }
 
     private companion object {
+        val TRANSIENT = setOf(
+            DiagnosticCode.SyncPlayConnectionFailure,
+            DiagnosticCode.SyncPlayMessageFailure,
+            DiagnosticCode.SyncPlayCommandFailure,
+            DiagnosticCode.AudioEngineBuffering,
+            DiagnosticCode.PlaybackCheckpointWriteFailure,
+        )
         const val MAX_LOG_BYTES = 512 * 1024L
         val SAFE_VALUE = Regex("[A-Za-z0-9_.+ -]{1,80}")
         val CODE_FIELD = Regex("\\\"code\\\":\\\"([a-z0-9_]+)\\\"")

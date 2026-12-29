@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import androidx.compose.ui.graphics.copy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.ui.composables.MusicListInset
 import com.mocharealm.bell.domain.model.ArtworkImageType
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.Res
@@ -45,6 +47,8 @@ import com.mocharealm.bell.ui.composables.AlbumTile
 import com.mocharealm.bell.ui.composables.EmptyMusic
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.LocalMusicTabletMode
+import com.mocharealm.bell.ui.composables.bellUsesMeasuredDesktopViewport
+import com.mocharealm.bell.ui.composables.usesDesktopMusicDetailColumns
 import com.mocharealm.bell.ui.composables.MusicAccent
 import com.mocharealm.bell.ui.composables.MusicArtwork
 import com.mocharealm.bell.ui.composables.MusicIcon
@@ -62,6 +66,14 @@ fun ArtistScreen(
     state: ArtistState,
     viewModel: ArtistViewModel,
     trackMenu: (Item) -> List<MusicMenuAction>,
+) = ArtistScreen(state, viewModel, onBackgroundChanged = null, trackMenu = trackMenu)
+
+@Composable
+internal fun ArtistScreen(
+    state: ArtistState,
+    viewModel: ArtistViewModel,
+    onBackgroundChanged: ((Color) -> Unit)?,
+    trackMenu: (Item) -> List<MusicMenuAction>,
 ) {
     val offline = LocalMusicOffline.current
     val text_albums = stringResource(Res.string.albums)
@@ -74,12 +86,16 @@ fun ArtistScreen(
     val tracks = state.songs
     val albums = state.albums
     val loadArtwork = viewModel::loadArtwork
-    val tabletMode = LocalMusicTabletMode.current
+    val platformTablet = LocalMusicTabletMode.current
     var showInfo by remember(artist.id) { mutableStateOf(false) }
     CompositionLocalProvider(LocalMusicDark provides true) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
+            val tabletMode =
+                if (bellUsesMeasuredDesktopViewport) usesDesktopMusicDetailColumns(maxWidth)
+                else platformTablet
             val width = with(LocalDensity.current) { artworkRequestWidth(maxWidth.toPx()) }
             val image = rememberArtistHeroImage(artist, state.artwork, width, offline, viewModel)
+            if (onBackgroundChanged != null) SideEffect { onBackgroundChanged(image.background) }
             val logo =
                 remember(
                     artist.id,
@@ -163,8 +179,9 @@ fun ArtistScreen(
                             }
                         Row(
                             Modifier.fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 28.dp)
-                                .clickable(onClick = link.open),
+                                .padding(vertical = 28.dp)
+                                .clickable(onClick = link.open)
+                                .padding(horizontal = MusicListInset),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             MusicArtwork(

@@ -122,8 +122,16 @@ class PlaybackQueueController(
 
     fun enqueue(items: List<Item>, next: Boolean = false) {
         val port = commands()
-        if (port.routeListeningCommand(ListeningCommand.Enqueue(items, next))) return
         if (items.isEmpty()) return
+        if (port.routeListeningCommand(ListeningCommand.Enqueue(items, next))) return
+        if (port.routeRemoteEnqueue(items, next)) return
+        enqueueLocally(items, next)
+    }
+
+    /** Apply a received command to this device, never to an observed output. */
+    internal fun enqueueLocally(items: List<Item>, next: Boolean = false) {
+        if (items.isEmpty()) return
+        val port = commands()
         val current = state.value
         if (current.currentIndex !in current.items.indices) {
             port.play(items, 0)
@@ -234,6 +242,8 @@ class PlaybackQueueController(
 /** Application ports used by queue-owned command policy. */
 interface PlaybackQueueCommandPort {
     fun routeListeningCommand(command: ListeningCommand): Boolean
+
+    fun routeRemoteEnqueue(items: List<Item>, next: Boolean): Boolean = false
 
     fun play(items: List<Item>, index: Int)
 

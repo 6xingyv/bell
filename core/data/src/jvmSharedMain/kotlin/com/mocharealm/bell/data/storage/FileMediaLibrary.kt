@@ -5,7 +5,6 @@ import com.mocharealm.bell.data.network.OfflineMediaSource
 import com.mocharealm.bell.data.network.decodeTrackAnalysis
 import com.mocharealm.bell.data.playback.StreamingAudioCache
 import com.mocharealm.bell.data.playback.mediaHash
-import com.mocharealm.bell.data.playback.mediaScope
 import com.mocharealm.bell.domain.model.AudioDeliveryPolicy
 import com.mocharealm.bell.domain.model.AudioQuality
 import com.mocharealm.bell.domain.model.Item
@@ -27,18 +26,16 @@ import java.io.File
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -56,11 +53,12 @@ import kotlinx.serialization.json.jsonObject
 class FileMediaLibrary(
     private val root: File,
     val audioCache: StreamingAudioCache,
-    private val legacyImport: suspend (Session, Item, File) -> Boolean = { _, _, _ -> false },
     private val diagnostics: DiagnosticReporter = NoopDiagnosticReporter,
     private val offlineMediaSource: OfflineMediaSource? = null,
     private val networkIsCellular: (() -> Boolean)? = null,
     private val phoneStorageLow: (() -> Boolean)? = null,
+    private val room: OfflineMediaRoom? = null,
+    override val schedulesMetadataInBackground: Boolean = false,
 ) : LocalMediaLibrary, PlaybackCheckpointStore, TrackAnalysisRepository {
     @Serializable
     private data class Record(
@@ -71,31 +69,30 @@ class FileMediaLibrary(
         val lastLocalPlayMs: Long = 0,
     )
 
+    private data class MetadataUpdate(
+        val before: Record,
+        val item: Item,
+        val members: List<Item>?,
+        val lyrics: LyricDocument?,
+    )
+
     @Serializable
     private data class DownloadRequest(val item: Item, val tracks: List<Item> = emptyList())
 
     @Serializable private data class Index(val entries: Map<String, Record> = emptyMap())
 
-    private class Account(val folder: File) {
+    private class Account(
+        val key: String,
+        val folder: File,
+        initialIndex: Index,
+        initialRequests: Map<String, DownloadRequest>,
+        var playbackStamp: Long,
+    ) {
         val lock = Mutex()
         @Volatile
-        var requests = runCatching {
-            storageJson.decodeFromString<Map<String, DownloadRequest>>(
-                File(folder, "downloads.json").readText()
-            )
-        }
-            .getOrDefault(emptyMap())
-        var playbackStamp = runCatching {
-            storageJson
-                .decodeFromString<PlaybackCheckpoint>(File(folder, "playback.json").readText())
-                .capturedAt
-        }
-            .getOrDefault(0)
+        var requests = initialRequests
         @Volatile
-        var index = runCatching {
-            storageJson.decodeFromString<Index>(File(folder, "index.json").readText())
-        }
-            .getOrDefault(Index())
+        var index = initialIndex
         var artworkLimitBytes = Long.MAX_VALUE
         val art =
             ConcurrentHashMap<String, Long>().apply {
@@ -131,17 +128,94 @@ class FileMediaLibrary(
     private val requestLocks = ConcurrentHashMap<String, Mutex>()
     private val runningDownloads = ConcurrentHashMap<String, Job>()
     private val downloadLocks = ConcurrentHashMap<String, Mutex>()
-    private val imported = ConcurrentHashMap.newKeySet<String>()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val progress = MutableStateFlow<Map<String, Float>>(emptyMap())
-    override val downloadProgress = progress.asStateFlow()
+    private class ScopedProgress {
+        val value = MutableStateFlow<Map<String, Float>>(emptyMap())
+        val stream = value.asStateFlow()
+    }
+    private val emptyProgress = ScopedProgress().stream
+    private val progressByAccount = ConcurrentHashMap<String, ScopedProgress>()
+    private fun progress(s: Session) = progressByAccount.computeIfAbsent(mediaScope(s)) { ScopedProgress() }
+    override fun downloadProgressFor(session: Session?): StateFlow<Map<String, Float>> =
+        session?.takeIf { offlineAccountScope(it) != null }?.let { progress(it).stream } ?: emptyProgress
     private val changes = MutableStateFlow(0)
     override val revision = changes.asStateFlow()
 
+    private val openRoom = lazy {
+        root.mkdirs()
+        room ?: defaultOfflineMediaRoom(File(root, "bell-offline-media.db").absolutePath)
+    }
+    private val database get() = openRoom.value.media()
+    private val accountInit = ConcurrentHashMap<String, Mutex>()
+    private fun mediaScope(s: Session): String = requireNotNull(offlineAccountScope(s)) {
+        "Bell offline media requires an authenticated account and storage endpoint"
+    }
+
     private suspend fun account(s: Session) =
         withContext(Dispatchers.IO) {
-            accounts.computeIfAbsent(mediaScope(s)) { Account(File(root, it).apply { mkdirs() }) }
+            val key = mediaScope(s)
+            accounts[key] ?: accountInit.computeIfAbsent(key) { Mutex() }.withLock {
+                accounts[key] ?: run {
+                    val dao = database
+                    val home = loadOfflineHome(dao, root, s, key, ::prepareImport)
+                    Account(
+                        key,
+                        home,
+                        dao.read(key, "index", "")?.let { storageJson.decodeFromString<Index>(it) } ?: Index(),
+                        dao.read(key, "downloads", "")?.let {
+                            storageJson.decodeFromString<Map<String, DownloadRequest>>(it)
+                        }.orEmpty(),
+                        dao.read(key, "playback", "")?.let {
+                            storageJson.decodeFromString<PlaybackCheckpoint>(it).capturedAt
+                        } ?: 0,
+                    ).also { accounts[key] = it }
+                }
+            }
         }
+
+    private fun prepareImport(kind: String, item: String, text: String): PreparedOfflineImport? =
+        runCatching {
+            val prepared = when (kind) {
+                "index" -> storageJson.decodeFromString<Index>(text)
+                    .takeIf { index -> index.entries.all { (id, record) -> id == record.item.id } }
+                    ?.let { storageJson.encodeToString(it) }
+                "downloads" -> storageJson.decodeFromString<Map<String, DownloadRequest>>(text)
+                    .takeIf { requests -> requests.all { (id, request) -> id == request.item.id } }
+                    ?.let { storageJson.encodeToString(it) }
+                "library" -> storageJson.encodeToString(storageJson.decodeFromString<SavedLibrary>(text))
+                "playback" -> storageJson.decodeFromString<PlaybackCheckpoint>(text)
+                    .takeIf { saved ->
+                        if (saved.queue.isEmpty()) saved.index == -1 else saved.index in saved.queue.indices
+                    }
+                    ?.let { storageJson.encodeToString(it) }
+                "item" -> storageJson.decodeFromString<Item>(text)
+                    .takeIf { decoded -> mediaHash(decoded.id) == item }
+                    ?.let { storageJson.encodeToString(it) }
+                "lyrics" -> storageJson.encodeToString(storageJson.decodeFromString<LyricDocument>(text))
+                "analysis" -> decodeTrackAnalysis(text)?.let { storageJson.encodeToString(it) }
+                else -> null
+            } ?: return@runCatching null
+            PreparedOfflineImport(
+                prepared,
+                storageJson.parseToJsonElement(prepared) == storageJson.parseToJsonElement(text),
+            )
+        }.getOrNull()
+
+    private suspend fun Account.write(kind: String, value: String, id: String? = null) {
+        database.put(OfflineDocumentRow(key, kind, id?.let(::mediaHash).orEmpty(), value))
+    }
+
+    private suspend fun Account.read(kind: String, id: String? = null): String? =
+        database.read(key, kind, id?.let(::mediaHash).orEmpty())
+
+    private suspend fun Account.replaceIndex(value: Index) {
+        write("index", storageJson.encodeToString(value))
+        index = value
+    }
+
+    private suspend fun Account.replaceRequests(value: Map<String, DownloadRequest>) {
+        write("downloads", storageJson.encodeToString(value))
+        requests = value
+    }
 
     private fun remote() =
         checkNotNull(offlineMediaSource) {
@@ -176,8 +250,7 @@ class FileMediaLibrary(
                     members = record.members ?: current?.members,
                     lastLocalPlayMs = maxOf(record.lastLocalPlayMs, current?.lastLocalPlayMs ?: 0),
                 )
-            a.index = Index(a.index.entries + (record.item.id to merged))
-            atomicMediaText(File(a.folder, "index.json"), storageJson.encodeToString(a.index))
+            a.replaceIndex(Index(a.index.entries + (record.item.id to merged)))
             changes.update { it + 1 }
         }
 
@@ -194,19 +267,6 @@ class FileMediaLibrary(
                     target.toURI().toString(),
                     mediaScope(session) + "/" + item.id,
                 )
-            if (
-                downloadLocks[mediaScope(session) + item.id]?.isLocked != true &&
-                    imported.add(mediaScope(session) + item.id) &&
-                    legacyImport(session, item, target) &&
-                    target.length() > 0
-            ) {
-                put(a, a.index.entries[item.id]?.copy(audio = true) ?: Record(item, audio = true))
-                scope.launch { runCatching { metadata(remote(), session, item) } }
-                return@withContext PlaybackSource(
-                    target.toURI().toString(),
-                    mediaScope(session) + "/" + item.id,
-                )
-            }
             val delivery = audioDelivery
             val quality = if (isCellular()) delivery.cellular else delivery.wifi
             val source = audioSource(streams, session, item, quality)
@@ -222,7 +282,7 @@ class FileMediaLibrary(
     }
 
     override fun downloaded(session: Session) =
-        accounts[mediaScope(session)]
+        offlineAccountScope(session)?.let(accounts::get)
             ?.index
             ?.entries
             ?.values
@@ -272,7 +332,7 @@ class FileMediaLibrary(
 
     override suspend fun storageUsage(session: Session): LocalStorageUsage =
         withContext(Dispatchers.IO) {
-            val folder = File(root, mediaScope(session))
+            val folder = account(session).folder
             val files = folder.walkTopDown().filter { it.isFile }.toList()
             val artFolder = File(folder, "art").toPath()
             fun File.downloadPart() = name == "audio.media" || name == "analysis.json"
@@ -294,7 +354,7 @@ class FileMediaLibrary(
         }
 
     override fun downloadedCollections(session: Session): Set<String> {
-        val a = accounts[mediaScope(session)] ?: return emptySet()
+        val a = offlineAccountScope(session)?.let(accounts::get) ?: return emptySet()
         val downloaded = downloaded(session)
         return a.index.entries.values
             .filter {
@@ -307,11 +367,7 @@ class FileMediaLibrary(
     override suspend fun cancelDownload(session: Session, item: Item) {
         val a = account(session)
         a.lock.withLock {
-            a.requests = a.requests - item.id
-            atomicMediaText(
-                File(a.folder, "downloads.json"),
-                storageJson.encodeToString(a.requests),
-            )
+            a.replaceRequests(a.requests - item.id)
         }
         runningDownloads[mediaScope(session) + item.id]?.cancelAndJoin()
     }
@@ -322,14 +378,11 @@ class FileMediaLibrary(
             account.lock.withLock {
                 val record = account.index.entries[id] ?: return@withLock
                 if (!record.audio) return@withLock
-                account.index =
+                account.replaceIndex(
                     Index(
                         account.index.entries +
                             (id to record.copy(lastLocalPlayMs = System.currentTimeMillis()))
-                    )
-                atomicMediaText(
-                    File(account.folder, "index.json"),
-                    storageJson.encodeToString(account.index),
+                    ),
                 )
             }
         }
@@ -387,12 +440,7 @@ class FileMediaLibrary(
                             val size = audio.length()
                             if (size == 0L || !storageLow() || !audio.delete()) return@withLock 0L
                             val sidecar = removeAnalysis(account, id)
-                            account.index =
-                                Index(account.index.entries + (id to record.copy(audio = false)))
-                            atomicMediaText(
-                                File(account.folder, "index.json"),
-                                storageJson.encodeToString(account.index),
-                            )
+                             account.replaceIndex(Index(account.index.entries + (id to record.copy(audio = false))))
                             size + sidecar
                         }
                     if (bytes > 0) {
@@ -442,28 +490,19 @@ class FileMediaLibrary(
                                     }
                                 }
                                 a.index.entries[id]?.let { record ->
-                                    a.index =
-                                        Index(a.index.entries + (id to record.copy(audio = false)))
+                                     a.replaceIndex(Index(a.index.entries + (id to record.copy(audio = false))))
                                 }
-                                atomicMediaText(
-                                    File(a.folder, "index.json"),
-                                    storageJson.encodeToString(a.index),
-                                )
                             }
                         }
                     a.lock.withLock {
-                        a.requests = a.requests.filterKeys { it != item.id && it !in ids }
-                        atomicMediaText(
-                            File(a.folder, "downloads.json"),
-                            storageJson.encodeToString(a.requests),
-                        )
+                         a.replaceRequests(a.requests.filterKeys { it != item.id && it !in ids })
                     }
                     changes.update { it + 1 }
                 }
         }
 
     override fun image(session: Session, item: Item): String? {
-        val a = accounts[mediaScope(session)] ?: return null
+        val a = offlineAccountScope(session)?.let(accounts::get) ?: return null
         val detailed = a.index.entries[item.id]?.item ?: item
         val candidates =
             if (detailed.type == "Audio") {
@@ -485,6 +524,7 @@ class FileMediaLibrary(
         a: Account,
         item: Item,
         force: Boolean = false,
+        notify: Boolean = true,
     ): Boolean {
         return artworkLocks
             .computeIfAbsent(mediaScope(s) + item.id) { Mutex() }
@@ -507,7 +547,7 @@ class FileMediaLibrary(
                             a.art[art.name] = art.lastModified()
                             trimArtwork(a, keep = art)
                         }
-                        changes.update { it + 1 }
+                        if (notify) changes.update { it + 1 }
                         return@withLock true
                     } catch (e: CancellationException) {
                         throw e
@@ -523,15 +563,16 @@ class FileMediaLibrary(
         a: Account,
         item: Item,
         force: Boolean = false,
+        notify: Boolean = true,
     ) {
         val album =
             item.albumId?.let { id ->
                 a.index.entries[id]?.item ?: Item(id, item.album.orEmpty(), "MusicAlbum")
             }
         if (item.type == "Audio" && item.imageTags["Primary"] == null && album != null)
-            cacheArtwork(api, s, a, album, force)
-        else if (!cacheArtwork(api, s, a, item, force) && album != null)
-            cacheArtwork(api, s, a, album)
+            cacheArtwork(api, s, a, album, force, notify)
+        else if (!cacheArtwork(api, s, a, item, force, notify) && album != null)
+            cacheArtwork(api, s, a, album, notify = notify)
     }
 
     override suspend fun offlineLibrary(session: Session): SavedLibrary =
@@ -548,11 +589,12 @@ class FileMediaLibrary(
                     }
                     .map { it.item }
             val ids = songs.map { it.id }.toSet()
+            val representedAlbums = songs.mapNotNull { it.albumId }.toSet()
             val albums =
                 records
                     .filter {
                         it.item.type == "MusicAlbum" &&
-                            (songs.any { song -> song.albumId == it.item.id } ||
+                            (it.item.id in representedAlbums ||
                                 it.members.orEmpty().any { song -> song.id in ids })
                     }
                     .map { it.item }
@@ -589,31 +631,22 @@ class FileMediaLibrary(
 
     override suspend fun lyrics(session: Session, id: String): LyricDocument? =
         withContext(Dispatchers.IO) {
-            runCatching {
-                storageJson.decodeFromString<LyricDocument>(
-                    File(account(session).directory(id), "lyrics.json").readText()
-                )
+            account(session).read("lyrics", id)?.let { raw ->
+                runCatching { storageJson.decodeFromString<LyricDocument>(raw) }.getOrNull()
             }
-                .getOrNull()
         }
 
-    private fun analysisFile(account: Account, id: String) =
-        File(account.folder, "items/${mediaHash(id)}/analysis.json")
-
-    private fun removeAnalysis(account: Account, id: String): Long {
-        val file = analysisFile(account, id)
-        File(file.parentFile, "analysis.json.new").delete()
-        val length = file.length()
-        return if (file.delete()) length else 0
+    private suspend fun removeAnalysis(account: Account, id: String): Long {
+        val size = account.read("analysis", id)?.toByteArray(Charsets.UTF_8)?.size?.toLong() ?: 0
+        database.removeAnalysis(account.key, mediaHash(id))
+        return size
     }
 
-    private class AnalysisDocument(val raw: String, val value: TrackAnalysis)
-
-    private suspend fun fetchAnalysis(api: OfflineMediaSource, session: Session, id: String): AnalysisDocument? =
+    private suspend fun fetchAnalysis(api: OfflineMediaSource, session: Session, id: String): TrackAnalysis? =
         try {
             withTimeoutOrNull(5000) {
                 val raw = api.analysisDocument(session, id) ?: return@withTimeoutOrNull null
-                decodeTrackAnalysis(raw)?.let { AnalysisDocument(raw, it) }
+                decodeTrackAnalysis(raw)
             }
         } catch (e: CancellationException) {
             currentCoroutineContext().ensureActive()
@@ -623,18 +656,39 @@ class FileMediaLibrary(
             null
         }
 
-    private suspend fun saveAnalysis(account: Account, id: String, document: AnalysisDocument?) {
-        if (document == null) return
+    private suspend fun saveAnalysis(
+        account: Account,
+        id: String,
+        document: TrackAnalysis?,
+        recordAttempt: Boolean = false,
+    ) {
+        if (document == null && !recordAttempt) return
         account.lock.withLock {
             // Removal can finish while the HTTP request is in flight.
             if (account.index.entries[id]?.audio != true || downloadedAudio(account, id).length() == 0L)
                 return@withLock
             try {
-                atomicMediaText(analysisFile(account, id), document.raw)
-            } catch (_: java.io.IOException) {
+                val key = mediaHash(id)
+                val attempt = OfflineDocumentRow(
+                    account.key, "analysisRefresh", key, System.currentTimeMillis().toString(),
+                )
+                if (document == null) database.put(attempt)
+                else database.upsertDocuments(listOf(
+                    OfflineDocumentRow(account.key, "analysis", key, storageJson.encodeToString(document)),
+                    attempt,
+                ))
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
                 // A failed auxiliary write must leave the audio and previous analysis usable.
             }
         }
+    }
+
+    private suspend fun analysisRefreshDue(a: Account, id: String): Boolean {
+        val refreshed = a.read("analysisRefresh", id)?.toLongOrNull() ?: return true
+        val now = System.currentTimeMillis()
+        return refreshed <= 0L || refreshed > now || now - refreshed >= 24 * 60 * 60 * 1000L
     }
 
     override suspend fun trackAnalysis(session: Session, itemId: String): TrackAnalysis? =
@@ -642,12 +696,12 @@ class FileMediaLibrary(
             val a = account(session)
             if (a.index.entries[itemId]?.audio != true || downloadedAudio(a, itemId).length() == 0L)
                 return@withContext offlineMediaSource?.trackAnalysis(session, itemId)
-            val cached = runCatching { decodeTrackAnalysis(analysisFile(a, itemId).readText()) }.getOrNull()
+            val cached = a.read("analysis", itemId)?.let(::decodeTrackAnalysis)
             if (cached != null) return@withContext cached
             val api = offlineMediaSource ?: return@withContext null
             val fresh = fetchAnalysis(api, session, itemId)
             saveAnalysis(a, itemId, fresh)
-            fresh?.value
+            fresh
         }
 
     private suspend fun metadata(
@@ -675,17 +729,12 @@ class FileMediaLibrary(
                             old?.audio == true,
                             members ?: old?.members,
                         )
-                    val folder = a.directory(item.id)
                     a.lock.withLock {
-                        atomicMediaText(
-                            File(folder, "item.json"),
-                            itemDocument.toString(),
-                        )
+                        a.write("item", storageJson.encodeToString(detailed), item.id)
                         if (lyrics != null)
-                            atomicMediaText(
-                                File(folder, "lyrics.json"),
-                                lyrics.toString(),
-                            )
+                            runCatching { storageJson.decodeFromJsonElement(LyricDocument.serializer(), lyrics) }
+                                .getOrNull()
+                                ?.let { a.write("lyrics", storageJson.encodeToString(it), item.id) }
                     }
                     ensureArtwork(
                         api,
@@ -699,13 +748,12 @@ class FileMediaLibrary(
                 }
         }
 
-    private suspend fun collection(
+    private suspend fun collectionMembers(
         api: OfflineMediaSource,
         s: Session,
         item: Item,
         provided: List<Item>,
-    ): Record {
-        val members =
+    ): List<Item> =
             if (
                 provided.isNotEmpty() &&
                     (item.id.startsWith("jellify-") ||
@@ -714,8 +762,13 @@ class FileMediaLibrary(
                 provided
             else if (item.type == "Playlist") api.offlinePlaylistTracks(s, item.id)
             else api.offlineItems(s, "Audio", parent = item.id)
-        return metadata(api, s, item, members)
-    }
+
+    private suspend fun collection(
+        api: OfflineMediaSource,
+        s: Session,
+        item: Item,
+        provided: List<Item>,
+    ): Record = metadata(api, s, item, collectionMembers(api, s, item, provided))
 
     private suspend fun track(
         api: OfflineMediaSource,
@@ -727,6 +780,7 @@ class FileMediaLibrary(
         downloadLocks
             .computeIfAbsent(mediaScope(s) + item.id) { Mutex() }
             .withLock {
+                val progress = progress(s).value
                 fun update(fraction: Float) {
                     progress.update { it + (item.id to fraction) }
                     onProgress(fraction)
@@ -750,9 +804,6 @@ class FileMediaLibrary(
                         val target = File(a.directory(item.id), "audio.media")
                         if (!target.isFile || target.length() == 0L) {
                             val quality = audioDelivery.download
-                            val imported =
-                                quality == AudioQuality.Original && legacyImport(s, record.item, target)
-                            if (!imported) {
                                 val entry = audioCache.entry(audioSource(api, s, record.item, quality))
                                 entry.acquire()
                                 try {
@@ -781,7 +832,6 @@ class FileMediaLibrary(
                                 } finally {
                                     entry.release()
                                 }
-                            }
                         }
                         check(target.length() > 0) { "下载文件为空" }
                         put(a, record.copy(audio = true))
@@ -803,11 +853,7 @@ class FileMediaLibrary(
             val a = account(session)
             val request = DownloadRequest(item, tracks)
             a.lock.withLock {
-                a.requests = a.requests + (item.id to request)
-                atomicMediaText(
-                    File(a.folder, "downloads.json"),
-                    storageJson.encodeToString(a.requests),
-                )
+                a.replaceRequests(a.requests + (item.id to request))
             }
             performDownload(api, session, request)
         }
@@ -822,6 +868,7 @@ class FileMediaLibrary(
             .computeIfAbsent(mediaScope(session) + request.item.id) { Mutex() }
             .withLock {
                 if (account(session).requests[request.item.id] != request) return@withLock
+                val progress = progress(session).value
                 diagnostics.record(DiagnosticCode.DownloadStarted)
                 try {
                     coroutineScope {
@@ -856,11 +903,7 @@ class FileMediaLibrary(
                             }
                             val a = account(session)
                             a.lock.withLock {
-                                a.requests = a.requests - request.item.id
-                                atomicMediaText(
-                                    File(a.folder, "downloads.json"),
-                                    storageJson.encodeToString(a.requests),
-                                )
+                                a.replaceRequests(a.requests - request.item.id)
                             }
                         } finally {
                             runningDownloads.remove(key, owner)
@@ -877,6 +920,69 @@ class FileMediaLibrary(
             }
     }
 
+    private suspend fun prepareMetadata(
+        api: OfflineMediaSource,
+        session: Session,
+        before: Record,
+        batch: Map<String, kotlinx.serialization.json.JsonObject>,
+    ): MetadataUpdate {
+        val item = before.item
+        val document = when {
+            item.id.startsWith("jellify-") -> storageJson.encodeToJsonElement(Item.serializer(), item).jsonObject
+            else -> batch[item.id] ?: api.itemDocument(session, item.id)
+        }
+        val detailed = storageJson.decodeFromJsonElement(Item.serializer(), document)
+        check(detailed.id == item.id && detailed.type == item.type) { "Offline metadata returned a different item" }
+        val lyrics = if (item.type == "Audio") {
+            val raw = api.lyricDocument(session, item.id)
+            runCatching { storageJson.decodeFromJsonElement(LyricDocument.serializer(), raw) }.getOrNull()
+        } else null
+        val members = if (before.members != null)
+            collectionMembers(api, session, item, before.members)
+        else null
+        return MetadataUpdate(before, detailed, members, lyrics)
+    }
+
+    private suspend fun commitMetadata(account: Account, pending: List<MetadataUpdate>): List<MetadataUpdate> =
+        account.lock.withLock {
+            if (pending.isEmpty()) return@withLock emptyList()
+            val changes = mutableListOf<OfflineDocumentRow>()
+            val committed = mutableListOf<MetadataUpdate>()
+            val records = account.index.entries.toMutableMap()
+            val updated = System.currentTimeMillis()
+            for (update in pending) {
+                val id = update.item.id
+                val live = records[id] ?: continue
+                // An explicit recache may have committed between fetch and
+                // transaction; never replace newer item/member state.
+                if (live.updated != update.before.updated ||
+                    live.item != update.before.item || live.members != update.before.members
+                ) continue
+                val file = if (live.audio) downloadedAudio(account, id) else null
+                val audio = file != null && file.isFile && file.length() > 0
+                records[id] = live.copy(
+                    item = update.item,
+                    updated = maxOf(live.updated, updated),
+                    audio = audio,
+                    members = update.members ?: live.members,
+                )
+                val hash = mediaHash(id)
+                if (update.item != live.item)
+                    changes += OfflineDocumentRow(account.key, "item", hash, storageJson.encodeToString(update.item))
+                update.lyrics?.let {
+                    changes += OfflineDocumentRow(account.key, "lyrics", hash, storageJson.encodeToString(it))
+                }
+                committed += update
+            }
+            if (committed.isNotEmpty()) {
+                val index = Index(records)
+                changes += OfflineDocumentRow(account.key, "index", "", storageJson.encodeToString(index))
+                database.upsertDocuments(changes)
+                account.index = index
+            }
+            committed
+        }
+
     override suspend fun refresh(session: Session, force: Boolean) =
         withContext(Dispatchers.IO) {
             val api = remote()
@@ -887,54 +993,99 @@ class FileMediaLibrary(
                     a.index.entries.values.filter {
                         force || now - it.updated >= 6 * 60 * 60 * 1000L
                     }
-                for (record in records) {
-                    try {
-                        if (record.members != null)
-                            collection(api, session, record.item, emptyList())
-                        else {
-                            metadata(api, session, record.item)
-                            if (record.audio) {
-                                val id = record.item.id
-                                saveAnalysis(a, id, fetchAnalysis(api, session, id))
-                            }
-                        }
+                val visitedArtwork = mutableMapOf<String, String?>()
+                var consecutiveFailures = 0
+                for (recordsBatch in records.chunked(32)) {
+                    currentCoroutineContext().ensureActive()
+                    val batch = try {
+                        api.itemDocuments(session, recordsBatch.map { it.item.id })
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {} // Keep a complete previous snapshot while offline.
+                    } catch (_: Exception) {
+                        if (++consecutiveFailures >= 2) break
+                        continue
+                    }
+                    val pending = mutableListOf<MetadataUpdate>()
+                    for (record in recordsBatch) {
+                        try {
+                            pending += prepareMetadata(api, session, record, batch)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // A removed/invalid item does not starve healthy
+                            // items later in this account's index.
+                        }
+                    }
+                    consecutiveFailures = 0
+                    val committed = commitMetadata(a, pending)
+                    try {
+                        for (update in committed) {
+                            val item = update.item
+                            val artworkKey = offlineArtworkKey(item)
+                            val version = item.artworkVersion
+                            val beforeVersion = update.before.item.artworkVersion
+                            val changed = version != beforeVersion
+                            if (!visitedArtwork.containsKey(artworkKey) ||
+                                (changed && version != visitedArtwork[artworkKey])
+                            ) {
+                                visitedArtwork[artworkKey] = version
+                                ensureArtwork(api, session, a, item, force = changed, notify = false)
+                            }
+                            if (a.index.entries[item.id]?.audio == true &&
+                                (force || analysisRefreshDue(a, item.id))
+                            ) saveAnalysis(a, item.id, fetchAnalysis(api, session, item.id), recordAttempt = true)
+                        }
+                    } finally {
+                        if (committed.isNotEmpty()) changes.update { it + 1 }
+                    }
                 }
-                // Missing/empty artwork is repaired even when six-hour metadata is still fresh.
-                for (record in a.index.entries.values) {
-                    if (record.audio || record.members != null) {
+                if (consecutiveFailures < 2) {
+                    // One repair per missing artwork key, even if a large
+                    // offline album references it from every downloaded track.
+                    for (record in a.index.entries.values) {
+                        if (!record.audio && record.members == null) continue
                         val item = record.item
-                        val ownId =
-                            if (item.type == "Audio" && item.imageTags["Primary"] == null)
-                                item.albumId ?: item.id
-                            else item.id
-                        val file = File(a.folder, "art/" + mediaHash(ownId) + ".image")
+                        val key = offlineArtworkKey(item)
+                        if (visitedArtwork.containsKey(key)) continue
+                        visitedArtwork[key] = item.artworkVersion
+                        val file = File(a.folder, "art/" + mediaHash(key) + ".image")
                         if (!file.isFile || file.length() <= 16)
                             ensureArtwork(api, session, a, item)
                     }
                 }
-                for (request in a.requests.values) {
-                    if (requestLocks[mediaScope(session) + request.item.id]?.isLocked == true)
-                        continue
-                    try {
-                        performDownload(api, session, request)
-                    } catch (e: CancellationException) {
-                        currentCoroutineContext().ensureActive()
-                        if (a.requests.containsKey(request.item.id)) throw e
-                    } catch (_: Exception) {}
+            }
+            resumeDownloads(session)
+        }
+
+    private fun offlineArtworkKey(item: Item): String =
+        if (item.type == "Audio" && item.imageTags["Primary"] == null) item.albumId ?: item.id
+        else item.id
+
+    override suspend fun resumeDownloads(session: Session) =
+        withContext(Dispatchers.IO) {
+            if (!canDownloadNow()) return@withContext
+            val api = offlineMediaSource ?: return@withContext
+            val a = account(session)
+            for (request in a.requests.values) {
+                if (!canDownloadNow()) break
+                if (requestLocks[a.key + request.item.id]?.isLocked == true) continue
+                try {
+                    performDownload(api, session, request)
+                } catch (e: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    if (a.requests.containsKey(request.item.id)) throw e
+                } catch (_: Exception) {
+                    // Requests remain durable; a later foreground pass or job may retry.
                 }
             }
         }
 
     override suspend fun loadPlayback(session: Session): PlaybackCheckpoint? =
         withContext(Dispatchers.IO) {
-            val checkpoint = File(account(session).folder, "playback.json")
-            if (!checkpoint.isFile) return@withContext null
+            val checkpoint = account(session).read("playback") ?: return@withContext null
             val saved =
                 try {
-                    storageJson.decodeFromString<PlaybackCheckpoint>(checkpoint.readText())
+                    storageJson.decodeFromString<PlaybackCheckpoint>(checkpoint)
                 } catch (e: Exception) {
                     diagnostics.record(
                         DiagnosticCode.PlaybackCheckpointCorrupt,
@@ -972,10 +1123,7 @@ class FileMediaLibrary(
             val a = account(session)
             a.lock.withLock {
                 if (checkpoint.capturedAt == 0L || checkpoint.capturedAt >= a.playbackStamp) {
-                    atomicMediaText(
-                        File(a.folder, "playback.json"),
-                        storageJson.encodeToString(checkpoint),
-                    )
+                    a.write("playback", storageJson.encodeToString(checkpoint))
                     a.playbackStamp = checkpoint.capturedAt
                 }
             }
@@ -983,24 +1131,21 @@ class FileMediaLibrary(
 
     override suspend fun loadLibrary(session: Session): SavedLibrary? =
         withContext(Dispatchers.IO) {
-            runCatching {
-                storageJson.decodeFromString<SavedLibrary>(
-                    File(account(session).folder, "library.json").readText()
-                )
+            account(session).read("library")?.let { raw ->
+                runCatching { storageJson.decodeFromString<SavedLibrary>(raw) }.getOrNull()
             }
-                .getOrNull()
         }
 
     override suspend fun saveLibrary(session: Session, library: SavedLibrary) =
         withContext(Dispatchers.IO) {
             val a = account(session)
             a.lock.withLock {
-                atomicMediaText(File(a.folder, "library.json"), storageJson.encodeToString(library))
+                a.write("library", storageJson.encodeToString(library))
             }
         }
 
     override fun close() {
-        scope.cancel()
         audioCache.close()
+        if (openRoom.isInitialized()) openRoom.value.close()
     }
 }

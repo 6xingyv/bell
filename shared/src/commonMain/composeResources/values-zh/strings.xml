@@ -57,6 +57,10 @@
     <string name="genres_empty_description">音乐库中的流派会显示在这里。</string>
     <string name="album_track_summary">%1$s，%2$s</string>
     <string name="volume">音量</string>
+    <string name="mute">静音</string>
+    <string name="unmute">取消静音</string>
+    <string name="app_volume_unavailable">Bell 应用音量不可用。请确认音频引擎是新版，再重新打开 Bell。</string>
+    <string name="retry_app_volume">重试 Bell 应用音量</string>
     <string name="buffering">缓冲中</string>
     <string name="error_server_scheme">请输入 HTTP 或 HTTPS 服务器地址</string>
     <string name="credits_unavailable">服务器未提供更多制作人员信息。</string>
@@ -161,6 +165,10 @@
     <string name="about_bell">关于 Bell</string>
     <string name="share">分享</string>
     <string name="share_artist">分享艺人</string>
+    <string name="copy_link">复制链接</string>
+    <string name="copy_lyrics">复制歌词</string>
+    <string name="clipboard_copy_succeeded">已复制到剪贴板</string>
+    <string name="clipboard_copy_failed">无法复制到剪贴板</string>
     <string name="share_lyrics">分享歌词</string>
     <string name="show_credits">查看制作信息</string>
     <string name="shuffle">随机播放</string>
@@ -287,7 +295,37 @@
     <string name="settings_decoder">解码器</string>
     <string name="settings_ffmpeg">FFmpeg</string>
     <string name="settings_spatial_audio">空间音频</string>
+    <string name="settings_spatial_desktop_description">Bell 使用自己的固定听音位置渲染。桌面端暂不支持头部追踪。</string>
+    <string name="settings_spatial_desktop_unavailable">当前桌面构建不支持软件耳机空间音频。</string>
+    <string name="settings_spatial_desktop_waiting">开始播放后可检查当前音频输出。</string>
+    <string name="settings_spatial_desktop_ineligible">当前输出未被确认是立体声耳机，播放保持原样。</string>
+    <string name="settings_spatial_desktop_available">已确认当前输出是立体声耳机。</string>
+    <string name="settings_spatial_desktop_armed">已就绪。正在播放的空间音轨可能要到下一首才会切换渲染方式。</string>
+    <string name="settings_spatial_desktop_active">Bell 耳机空间音频正在生效。</string>
+    <string name="settings_spatial_audio_description">使用兼容的立体声耳机播放空间音频。</string>
+    <string name="settings_spatial_audio_android_only">空间音频和头部追踪目前仅在 Android 上可用。</string>
+    <string name="settings_spatial_room_strength">房间混响</string>
+    <string name="settings_spatial_room_strength_description">加入模拟房间的混响尾音。设为 0% 时，只保留直接的空间化声音。</string>
+    <string name="settings_spatial_room_strength_percent">%1$d%</string>
+    <string name="settings_spatial_head_tracking">头部追踪</string>
+    <string name="settings_spatial_head_tracking_description">如果 Android 能读取当前耳机的头部追踪传感器，声音方向会随头部转动调整。否则，Bell 会使用固定朝向。</string>
     <string name="settings_output">输出</string>
+    <string name="settings_output_backend">音频后端</string>
+    <string name="settings_output_device">输出设备</string>
+    <string name="settings_output_callback">Bell 渲染格式</string>
+    <string name="settings_output_stream">系统音频流</string>
+    <string name="settings_output_mix">系统混音</string>
+    <string name="settings_output_endpoint">系统报告的端点布局</string>
+    <string name="settings_output_latency">呈现延迟</string>
+    <string name="settings_output_layout">Bell 声道布局</string>
+    <string name="settings_output_layout_hint">这里设置的是 Bell 交给系统的声道布局，系统仍可能转换。切换到多声道后，可能需要重新播放曲目。</string>
+    <string name="settings_output_mono">单声道</string>
+    <string name="settings_output_stereo">立体声</string>
+    <string name="settings_output_format">%1$d Hz · %2$d 声道</string>
+    <string name="settings_output_unavailable">暂不可用</string>
+    <string name="settings_output_applying">正在切换输出…</string>
+    <string name="settings_output_rejected">无法切换到%1$s，已保留原布局。</string>
+    <string name="settings_output_save_failed">未能保存布局。再次轻点可重试。</string>
     <string name="settings_native_output">系统输出</string>
     <string name="settings_oboe">Oboe</string>
     <string name="settings_equalizer">均衡器</string>
@@ -370,4 +408,7 @@
     <plurals name="settings_crossfade_seconds">
         <item quantity="other">%1$d 秒</item>
     </plurals>
+    <string name="system_share_unavailable">系统分享不可用。</string>
+    <string name="home_rail_scroll_previous">向前滚动查看更多</string>
+    <string name="home_rail_scroll_next">向后滚动查看更多</string>
 </resources>

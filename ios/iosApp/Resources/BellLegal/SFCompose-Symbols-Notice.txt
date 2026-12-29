@@ -1,0 +1,5 @@
+Selected symbol metrics from SFCompose 0.1.2 are used to align the settings-page system glyphs.
+Home, Home Filled and AutoMix are resolved at runtime from the system symbol catalog; no copies of their artwork are bundled.
+The SFCompose Apache-2.0 license applies to SFCompose software, not to Apple-origin artwork, geometry, metadata or other third-party materials. Those retain their original applicable terms. No additional rights to those materials are granted by SFCompose.
+https://github.com/Nevodev/SFCompose/blob/HEAD/THIRD_PARTY_NOTICES.md
+https://www.apple.com/legal/sla/

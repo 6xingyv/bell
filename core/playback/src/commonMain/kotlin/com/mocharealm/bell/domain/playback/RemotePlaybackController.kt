@@ -4,27 +4,35 @@ package com.mocharealm.bell.domain.playback
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.ListeningState
 import com.mocharealm.bell.domain.model.LyricDocument
+import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.SyncPlayServerTime
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.domain.repository.CatalogRepository
 import com.mocharealm.bell.domain.repository.PlaybackQueueEntry
 import com.mocharealm.bell.domain.repository.RemoteHandoffOptions
+import com.mocharealm.bell.domain.repository.RemoteOutputFollow
+import com.mocharealm.bell.domain.repository.RemoteFollowSignal
+import com.mocharealm.bell.domain.repository.RemoteFollowSignal.Phase
 import com.mocharealm.bell.domain.repository.RemotePlaybackCommand
 import com.mocharealm.bell.domain.repository.RemotePlaybackDevice
 import com.mocharealm.bell.domain.repository.RemoteQueueMode
 import com.mocharealm.bell.domain.repository.RemoteTransport
 import com.mocharealm.bell.domain.repository.SyncPlayRepository
+import com.mocharealm.bell.domain.repository.sameRemotePlaybackOwner
 import com.mocharealm.bell.domain.time.monotonicMillis
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
-import kotlin.time.Instant
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,98 +48,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-
-data class RemotePlaybackState(
-    val devices: List<RemotePlaybackDevice> = emptyList(),
-    val selectedId: String? = null,
-    val observedId: String? = null,
-    val preferLocal: Boolean = false,
-    val followRemote: Boolean = false,
-    val sampledAt: Long = 0L,
-    val clock: RemoteServerClock? = null,
-    val seek: RemoteSeek? = null,
-    val failed: Boolean = false,
-    val transfer: RemoteTransfer? = null,
-    val takingOverFrom: String? = null,
-) {
-    val targetId
-        get() = selectedId ?: observedId?.takeIf { followRemote && !preferLocal }
-
-    val target
-        get() = devices.firstOrNull { it.id == targetId }
-
-    fun positionSampledAt(device: RemotePlaybackDevice): Long =
-        clock?.sampleTime(device.activityTime, sampledAt) ?: sampledAt
-
-    internal fun withDevices(devices: List<RemotePlaybackDevice>, now: Long): RemotePlaybackState {
-        val inFlight = transfer?.takeIf { it.buffering && it.device.id == selectedId }?.device
-        val selected = devices.firstOrNull { it.id == selectedId } ?: inFlight
-        val activeAudioDevices = devices.filter {
-            it.audioItem != null && it.playback?.paused != true
-        }
-        val observed =
-            activeAudioDevices.firstOrNull { it.id == observedId }
-                ?: activeAudioDevices.firstOrNull()
-        return copy(
-            devices =
-                if (inFlight != null && devices.none { it.id == inFlight.id }) devices + inFlight
-                else devices,
-            selectedId = selected?.id,
-            observedId = observed?.id,
-            sampledAt = now,
-            failed = selectedId != null && selected == null,
-        )
-    }
-}
-
-data class RemoteTransfer(
-    val device: RemotePlaybackDevice,
-    val source: PlaybackCheckpoint,
-    val buffering: Boolean = true,
-    val returning: Boolean = false,
-)
-
-data class RemoteServerClock(val serverMs: Long, val monotonicMs: Long) {
-    fun sampleTime(activityTime: String?, receivedAt: Long): Long {
-        val activityMs =
-            activityTime?.let {
-                try {
-                    Instant.parse(it).toEpochMilliseconds()
-                } catch (_: IllegalArgumentException) {
-                    null
-                }
-            } ?: return receivedAt
-        val sample = monotonicMs + (activityMs - serverMs)
-        return if (sample in receivedAt - 3_000L..receivedAt) sample else receivedAt
-    }
-}
-
-data class RemoteSeek(
-    val deviceId: String,
-    val itemId: String,
-    val positionMs: Long,
-    val requestedAt: Long,
-)
-
-data class RemotePlayerTarget(
-    val id: String,
-    val label: String,
-    val item: Item?,
-    val paused: Boolean,
-    val canSeek: Boolean,
-    val entries: List<PlaybackQueueEntry> = emptyList(),
-    val playingEntryId: String? = null,
-    val queueItems: Map<String, Item> = emptyMap(),
-    val volume: Float? = null,
-    val buffering: Boolean = false,
-    val showSourceTrack: Boolean = false,
-    val awaitingTrack: Boolean = false,
-)
-
-fun String.normalizedPlaybackItemId() = replace("-", "").lowercase()
-
-private val RemotePlaybackDevice.audioItem
-    get() = item?.takeIf { it.type == "Audio" }
 
 internal fun RemotePlaybackState.playerDevice(): RemotePlayerTarget? {
     val device = target ?: return null
@@ -167,6 +83,8 @@ internal fun RemotePlaybackState.playerDevice(): RemotePlayerTarget? {
             ?.div(100f),
         buffering = buffering,
         showSourceTrack = showSource,
+        overlap = overlap?.takeIf { !buffering && !showSource && !hasFreshSeek(device.id, monotonicMillis()) &&
+            it.matches(device.id, item?.id, entryId, monotonicMillis()) },
     )
 }
 
@@ -244,9 +162,17 @@ class RemotePlaybackController(
     private val serverTime: suspend (Session) -> SyncPlayServerTime?,
     private val deviceVolume: PlaybackVolume?,
     private val reportVolume: () -> Unit,
+    private val foreground: StateFlow<Boolean> = MutableStateFlow(true),
+    private val discoveryEvents: Flow<Unit> = emptyFlow(),
 ) {
     private val mutable = MutableStateFlow(RemotePlaybackState())
-    private val resolvedQueueItems = MutableStateFlow<Map<String, Item>>(emptyMap())
+    private val discoveryWake = Channel<Unit>(Channel.CONFLATED)
+    private data class ResolvedQueueItems(
+        val accountScope: RemotePlaybackAccountScope,
+        val targetId: String,
+        val items: Map<String, Item>,
+    )
+    private val resolvedQueueItems = MutableStateFlow<ResolvedQueueItems?>(null)
     private val trackPreview = MutableStateFlow<TrackPreview?>(null)
     private var trackPreviewTimeout: Job? = null
     private val volumePreview = MutableStateFlow<VolumeRequest?>(null)
@@ -256,6 +182,7 @@ class RemotePlaybackController(
     private data class VolumeRequest(val session: Session, val deviceId: String, val percent: Int)
 
     private class TrackPreview(
+        val accountScope: RemotePlaybackAccountScope?,
         val deviceId: String,
         val entry: PlaybackQueueEntry,
         val item: Item,
@@ -271,36 +198,52 @@ class RemotePlaybackController(
                     device.playingEntryId == entry.entryId)
     }
 
+    private val overlapRelay = RemoteOverlapRelay(
+        scope, sessions.current, repository, mutable, { runtime.playback.value.paused && !playback.state.value.buffering }, runtime.playback, queue.state,
+        { localHandoffId }, listening.map { it.active || it.busy }.distinctUntilChanged(), foreground,
+    )
+
     val state: StateFlow<RemotePlaybackState> =
         combine(
-                mutable,
+                combine(mutable, sessions.current) { remote, session ->
+                    remote.takeIf { it.belongsTo(session) } ?: RemotePlaybackState()
+                },
                 runtime.playback.map { it.paused }.distinctUntilChanged(),
                 playback.state.map { it.buffering }.distinctUntilChanged(),
                 listening.map { it.active || it.busy }.distinctUntilChanged(),
-            ) { remote, paused, buffering, inGroup ->
-                if (inGroup) remote.copy(selectedId = null, followRemote = false)
-                else remote.copy(followRemote = paused && !buffering)
+                overlapRelay.subscribed,
+            ) { remote, paused, buffering, inGroup, overlap ->
+                if (inGroup) remote.copy(selectedId = null, followRemote = false, overlap = null)
+                else remote.copy(followRemote = paused && !buffering,
+                    overlap = overlap?.takeIf { sample ->
+                        sample.accountScope == remote.accountScope &&
+                            remote.devices.any { it.id == sample.deviceId }
+                    })
             }
             .stateIn(scope, SharingStarted.Eagerly, RemotePlaybackState())
-    private val target = state.map(RemotePlaybackState::playerDevice).distinctUntilChanged()
+    private val target = state.map { it.accountScope to it.playerDevice() }.distinctUntilChanged()
 
     val playerTarget: StateFlow<RemotePlayerTarget?> =
         combine(target, resolvedQueueItems, volumePreview, trackPreview) {
-                device,
+                (account, device),
                 items,
                 volume,
                 track ->
-                val pending = track?.takeIf { it.deviceId == device?.id }
+                if (account?.matches(sessions.current.value) != true) return@combine null
+                val pending = track?.takeIf { it.accountScope == account && it.deviceId == device?.id }
                 device?.copy(
+                    accountScope = account,
                     item = pending?.item ?: device.item,
                     playingEntryId =
                         if (pending == null) device.playingEntryId else pending.entry.entryId,
                     canSeek = pending == null && device.canSeek,
                     buffering = device.buffering || pending != null,
                     awaitingTrack = pending != null,
-                    queueItems = device.queueItems + items,
+                    overlap = if (pending == null) device.overlap else null,
+                    queueItems = device.queueItems +
+                        items?.takeIf { it.accountScope == account && it.targetId == device.id }?.items.orEmpty(),
                     volume =
-                        volume?.takeIf { it.deviceId == device.id }?.percent?.div(100f)
+                        volume?.takeIf { it.session == sessions.current.value && it.deviceId == device.id }?.percent?.div(100f)
                             ?: device.volume,
                 )
             }
@@ -309,14 +252,34 @@ class RemotePlaybackController(
     private val commands = Mutex()
     private val refreshes = Mutex()
     private var request: Job? = null
+    private var stationRequest: Any? = null
     private var returnJob: Job? = null
     private var takeoverJob: Job? = null
     private var leaveGroupJob: Job? = null
     private var clockJob: Job? = null
     private var outgoing: OutgoingHandoff? = null
     private var incoming: IncomingHandoff? = null
-    val localHandoffId
-        get() = incoming?.id
+    private var followJob: Job? = null
+    private var prepareOutputJob: Job? = null
+    private var sourceReservation: FollowReservation? = null
+    private var readyOutput: FollowReservation? = null
+    private var outputProbe: FollowReservation? = null
+    private var waitingController: RemoteOutputFollow? = null
+    private val controllerReplies = MutableStateFlow<Set<Phase>>(emptySet())
+    private var waitingAnswer: RemoteFollowSignal? = null
+    private val answer = MutableStateFlow<RemoteFollowSignal?>(null)
+    private val followedProofs = LinkedHashSet<String>()
+
+    private data class FollowReservation(
+        val session: Session, val body: RemoteOutputFollow, val revision: Long, val entryKey: Long?, val expiresAt: Long,
+    )
+
+    // Legacy handoff reporting stays unchanged. New moves keep their nonce
+    // entirely inside directed Bell commands, never in server queue identity.
+    val localHandoffId get() = incoming?.takeUnless { it.privateFollow }?.id
+
+    @OptIn(ExperimentalUuidApi::class)
+    private fun newFollowProof() = Uuid.random().toString()
 
     private data class OutgoingHandoff(
         val session: Session,
@@ -331,15 +294,33 @@ class RemotePlaybackController(
         val lyrics: LyricDocument,
         val paused: Boolean,
         val state: PlaybackSessionState,
+        val privateFollow: Boolean = false,
+        val privateExpiresAt: Long? = null,
+        val privateRevision: Long? = null,
     )
 
     init {
+        scope.launch { foreground.collect { discoveryWake.trySend(Unit) } }
+        scope.launch { discoveryEvents.collect { discoveryWake.trySend(Unit) } }
+        scope.launch {
+            combine(runtime.playback.map { it.paused }.distinctUntilChanged(), listening) { paused, group ->
+                !paused || group.active || group.busy
+            }.distinctUntilChanged().collectLatest { localOrGroup ->
+                if (localOrGroup && (!runtime.playback.value.paused || !canControl())) {
+                    mutable.update {
+                        if (it.handoffFollowId == null) it
+                        else it.copy(handoffFollowId = null, preferLocal = true)
+                    }
+                }
+            }
+        }
         scope.launch {
             for (request in volumeRequests) {
                 try {
                     commands.withLock {
                         if (stillSelected(request.session, request.deviceId, explicit = false)) {
                             repository.setVolume(request.session, request.deviceId, request.percent)
+                            discoveryWake.trySend(Unit)
                         }
                     }
                 } catch (error: CancellationException) {
@@ -353,44 +334,54 @@ class RemotePlaybackController(
             }
         }
         scope.launch {
-            var cachedSession: Session? = null
+            var cacheScope: RemotePlaybackAccountScope? = null
+            var cacheTarget: String? = null
             val cache = mutableMapOf<String, Item>()
-            combine(
-                    sessions.current,
-                    target.map { it?.entries.orEmpty() }.distinctUntilChanged(),
-                ) { session, entries ->
-                    session to entries
+            combine(sessions.current, target) { session, (account, device) ->
+                if (session != null && account?.matches(session) == true && device != null)
+                    Triple(session, account, device.id to device.entries)
+                else null
+            }.distinctUntilChanged().collectLatest { requested ->
+                if (requested == null) {
+                    cache.clear()
+                    cacheScope = null
+                    cacheTarget = null
+                    resolvedQueueItems.value = null
+                    return@collectLatest
                 }
-                .collectLatest { (session, entries) ->
-                    if (session != cachedSession) {
-                        cache.clear()
-                        cachedSession = session
-                        resolvedQueueItems.value = emptyMap()
-                    }
-                    if (session == null) return@collectLatest
-                    val ids = entries.map { it.id }.distinctBy { it.normalizedPlaybackItemId() }
-                    val needed = ids.mapTo(mutableSetOf()) { it.normalizedPlaybackItemId() }
-                    cache.keys.retainAll(needed)
-                    resolvedQueueItems.value = cache.toMap()
-                    val missing = ids.filterNot { it.normalizedPlaybackItemId() in cache }
-                    try {
-                        for (batch in missing.chunked(100)) {
-                            catalog
-                                .byIds(session, batch)
-                                .filter { it.type == "Audio" }
-                                .associateByTo(cache) { it.id.normalizedPlaybackItemId() }
-                            resolvedQueueItems.value = cache.toMap()
-                        }
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        // The catalog already available to the player can still resolve queue rows.
-                    }
+                val (session, account, request) = requested
+                val (deviceId, entries) = request
+                if (cacheScope != account || cacheTarget != deviceId) {
+                    cache.clear()
+                    cacheScope = account
+                    cacheTarget = deviceId
                 }
+                if (sessions.current.value != session) return@collectLatest
+                val ids = entries.map { it.id }.distinctBy { it.normalizedPlaybackItemId() }
+                val needed = ids.mapTo(mutableSetOf()) { it.normalizedPlaybackItemId() }
+                cache.keys.retainAll(needed)
+                resolvedQueueItems.value = ResolvedQueueItems(account, deviceId, cache.toMap())
+                val missing = ids.filterNot { it.normalizedPlaybackItemId() in cache }
+                try {
+                    for (batch in missing.chunked(100)) {
+                        if (sessions.current.value != session) return@collectLatest
+                        val songs = catalog.byIds(session, batch)
+                        if (sessions.current.value != session) return@collectLatest
+                        songs.filter { it.type == "Audio" }
+                            .associateByTo(cache) { it.id.normalizedPlaybackItemId() }
+                        resolvedQueueItems.value = ResolvedQueueItems(account, deviceId, cache.toMap())
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // The catalog already available to the player can still resolve queue rows.
+                }
+            }
         }
         scope.launch {
             sessions.current.collectLatest { session ->
                 request?.cancel()
+                stationRequest = null
                 trackPreviewTimeout?.cancel()
                 trackPreview.value = null
                 clearVolumePreview?.cancel()
@@ -402,11 +393,38 @@ class RemotePlaybackController(
                 clockJob = null
                 outgoing = null
                 incoming = null
-                mutable.value = RemotePlaybackState()
+                followJob?.cancel()
+                prepareOutputJob?.cancel()
+                sourceReservation = null
+                readyOutput = null
+                outputProbe = null
+                waitingController = null
+                controllerReplies.value = emptySet()
+                waitingAnswer = null
+                answer.value = null
+                followedProofs.clear()
+                resolvedQueueItems.value = null
+                mutable.value = RemotePlaybackState(accountScope = session?.let(::RemotePlaybackAccountScope))
                 if (session == null) return@collectLatest
                 while (isActive) {
+                    // Event delivery differs by server. Receive hints from the existing socket
+                    // and network callback, keeping a slower fallback even when neither is sent.
+                    discoveryWake.tryReceive()
+                    val started = monotonicMillis()
                     refresh(session)
-                    delay(if (state.value.targetId == null) 4_000 else 1_500)
+                    val current = state.value
+                    val visible = foreground.value
+                    val remotePlaying = current.target?.let { it.item != null && it.playback?.paused == false } == true
+                    val interval = when {
+                        current.transfer != null || current.takingOverFrom != null -> 1_500L
+                        remotePlaying -> if (visible) 3_000L else 8_000L
+                        current.targetId != null -> if (visible) 12_000L else 60_000L
+                        visible -> 12_000L
+                        else -> 120_000L
+                    }
+                    val remaining = (interval - (monotonicMillis() - started)).coerceAtLeast(750L)
+                    if (withTimeoutOrNull(remaining) { discoveryWake.receive() } != null)
+                        delay((1_500L - (monotonicMillis() - started)).coerceAtLeast(0L))
                 }
             }
         }
@@ -419,11 +437,12 @@ class RemotePlaybackController(
     }
 
     private suspend fun refresh(session: Session) = refreshes.withLock {
-        if (sessions.current.value != session) return@withLock
+        if (sessions.current.value != session || !mutable.value.belongsTo(session)) return@withLock
         try {
-            val devices = repository.playbackDevices(session)
+            val devices = repository.playbackDevices(session).filter { session.allowsRemoteDevice(it) }
             if (sessions.current.value != session) return@withLock
-            mutable.update { it.withDevices(devices, monotonicMillis()) }
+            mutable.update { if (it.belongsTo(session)) it.withDevices(devices, monotonicMillis()) else it }
+            if (outgoing?.targetId?.let { id -> devices.none { it.id == id } } == true) outgoing = null
             trackPreview.value?.let { preview ->
                 if (devices.any(preview::confirmedBy)) trackPreview.compareAndSet(preview, null)
             }
@@ -435,7 +454,15 @@ class RemotePlaybackController(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            if (sessions.current.value == session) mutable.update { it.copy(failed = true) }
+            if (sessions.current.value == session) {
+                outgoing = null
+                trackPreview.value = null
+                volumePreview.value = null
+                mutable.update {
+                    if (it.belongsTo(session)) it.withDevices(emptyList(), monotonicMillis()).copy(failed = true)
+                    else it
+                }
+            }
         }
     }
 
@@ -460,8 +487,27 @@ class RemotePlaybackController(
     }
 
     fun select(deviceId: String?) {
-        if (takeoverJob?.isActive == true) return
-        if (deviceId != effectiveTargetId()) trackPreview.value = null
+        val session = sessions.current.value ?: return
+        if (takeoverJob?.isActive == true || !mutable.value.belongsTo(session)) return
+        val requested = deviceId?.let { id ->
+            mutable.value.devices.firstOrNull { it.id == id && session.allowsRemoteDevice(it) } ?: return
+        }
+        val activeId = effectiveTargetId()
+        if (deviceId != activeId) trackPreview.value = null
+        followJob?.cancel()
+        sourceReservation = null
+        if (requested != null && canControl() && runtime.playback.value.paused &&
+            session.protocol == ServerProtocol.Jellyfin && requested.supportsHandoff && requested.id != activeId
+        ) {
+            val source = mutable.value.devices.firstOrNull {
+                it.id == activeId && session.allowsRemoteDevice(it) && it.supportsHandoff &&
+                    it.audioItem != null && it.playback?.paused == false && it.playingEntryId != null
+            }
+            if (source != null) {
+                moveBetweenRemotes(session, source, requested)
+                return
+            }
+        }
         val handoff = outgoing
         if (handoff != null && deviceId != handoff.targetId) {
             returnFromHandoff(handoff, deviceId)
@@ -477,8 +523,7 @@ class RemotePlaybackController(
             }
             return
         }
-        val session = sessions.current.value ?: return
-        val target = mutable.value.devices.firstOrNull { it.id == deviceId } ?: return
+        val target = mutable.value.devices.firstOrNull { it.id == deviceId && session.allowsRemoteDevice(it) } ?: return
         if (listening.value.active) {
             if (leaveGroupJob?.isActive == true) return
             leaveGroupJob = scope.launch {
@@ -507,6 +552,7 @@ class RemotePlaybackController(
         mutable.update {
             it.copy(
                 selectedId = deviceId,
+                handoffFollowId = null,
                 preferLocal = false,
                 failed = false,
                 transfer = source?.let { checkpoint -> RemoteTransfer(target, checkpoint) },
@@ -538,6 +584,7 @@ class RemotePlaybackController(
         mutable.update {
             it.copy(
                 selectedId = null,
+                handoffFollowId = null,
                 preferLocal = true,
                 failed = false,
                 transfer = null,
@@ -598,12 +645,26 @@ class RemotePlaybackController(
                         )
                         val remotePosition = remotePosition(latest, sampleTime(latest))
                         if (latest.playback?.paused != true) {
-                            if (target.supportsHandoff) repository.selectOutput(session, source.id)
-                            repository.controlDevice(
-                                session,
-                                source.id,
-                                RemotePlaybackCommand.Transport(RemoteTransport.Pause),
-                            )
+                            if (offerSelfTakeover(session, latest, revision)) {
+                                // Commit may have reached the source even if the
+                                // acknowledgement was lost. Do not roll back the
+                                // newly playing receiver or send an unsafe Pause.
+                                localReady = true
+                            } else {
+                                val oldSource = readDevice(session, source.id)
+                                if (sessions.current.value != session || playback.revision != revision || !canControl() ||
+                                    runtime.playback.value.paused || playback.state.value.buffering
+                                ) return@withLock
+                                check(oldSource.audioItem?.id?.normalizedPlaybackItemId() == target.audioItem?.id?.normalizedPlaybackItemId() &&
+                                    (latest.playingEntryId == null || oldSource.playingEntryId == latest.playingEntryId))
+                                if (oldSource.playback?.paused == false) {
+                                    if (target.supportsHandoff) repository.selectOutput(session, source.id)
+                                    repository.controlDevice(
+                                        session, source.id, RemotePlaybackCommand.Transport(RemoteTransport.Pause),
+                                    )
+                                }
+                                localReady = true
+                            }
                         }
                         localReady = true
                         if (
@@ -641,9 +702,303 @@ class RemotePlaybackController(
         }
     }
 
-    private suspend fun readDevice(session: Session, id: String): RemotePlaybackDevice =
-        repository.playbackDevices(session).firstOrNull { it.id == id }
-            ?: error("Playback device is unavailable")
+    private fun startFollowExchange(body: RemoteOutputFollow) {
+        waitingController = body
+        controllerReplies.value = emptySet()
+    }
+
+    private fun endFollowExchange(body: RemoteOutputFollow) {
+        if (waitingController == body) {
+            waitingController = null
+            controllerReplies.value = emptySet()
+        }
+    }
+
+    private suspend fun awaitFollowReply(body: RemoteOutputFollow, phase: Phase, timeout: Long): Boolean =
+        withTimeoutOrNull(timeout) {
+            controllerReplies.first { waitingController != body || phase in it }
+            waitingController == body && phase in controllerReplies.value
+        } == true
+
+    private fun currentQueueKey(): Long? = queue.state.value.let { it.keys.getOrNull(it.currentIndex) }
+
+    private fun currentItemMatches(body: RemoteOutputFollow): Boolean = queue.state.value.let {
+        it.items.getOrNull(it.currentIndex)?.id?.normalizedPlaybackItemId() == body.itemId.normalizedPlaybackItemId()
+    }
+
+    private fun rememberReadyOutput(session: Session, body: RemoteOutputFollow, revision: Long): Boolean {
+        val key = currentQueueKey() ?: return false
+        if (sessions.current.value != session || playback.revision != revision || !canControl() ||
+            !currentItemMatches(body) || runtime.playback.value.paused || playback.state.value.buffering
+        ) return false
+        readyOutput = FollowReservation(session, body, revision, key, monotonicMillis() + 25_000)
+        return true
+    }
+
+    private suspend fun offerSelfTakeover(session: Session, source: RemotePlaybackDevice, revision: Long): Boolean {
+        if (session.protocol != ServerProtocol.Jellyfin || !source.supportsHandoff) return false
+        val entry = source.playingEntryId ?: return false
+        val item = source.audioItem?.id ?: return false
+        val selfId = try {
+            repository.overlapSelfSessionId(session)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        val body = RemoteOutputFollow(source.id, selfId, selfId, newFollowProof(), item, entry)
+        if (!body.isWellFormed() || !rememberReadyOutput(session, body, revision)) return false
+        startFollowExchange(body)
+        var commitSent = false
+        try {
+            repository.followHandoff(session, RemoteFollowSignal(Phase.SourceProbe, body))
+            if (!awaitFollowReply(body, Phase.SourceAck, 2_000)) return false
+            if (!rememberReadyOutput(session, body, revision)) return false
+            commitSent = true
+            repository.followHandoff(session, RemoteFollowSignal(Phase.Commit, body))
+            if (!awaitFollowReply(body, Phase.Committed, 8_000))
+                mutable.update { if (it.belongsTo(session)) it.copy(failed = true) else it }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            if (commitSent) mutable.update { if (it.belongsTo(session)) it.copy(failed = true) else it }
+        } finally {
+            endFollowExchange(body)
+        }
+        return commitSent
+    }
+
+    private fun moveBetweenRemotes(
+        session: Session,
+        source: RemotePlaybackDevice,
+        destination: RemotePlaybackDevice,
+    ) {
+        takeoverJob = scope.launch {
+            commands.withLock {
+                if (!stillSelected(session, source.id, explicit = false)) return@withLock
+                val proof = newFollowProof()
+                var began = false
+                var commitSent = false
+                var exchange: RemoteOutputFollow? = null
+                try {
+                    mutable.update { it.copy(takingOverFrom = source.id, failed = false) }
+                    val latest = readDevice(session, source.id)
+                    val item = checkNotNull(latest.audioItem)
+                    val entry = checkNotNull(latest.playingEntryId)
+                    check(latest.playback?.paused == false)
+                    val selfId = checkNotNull(repository.overlapSelfSessionId(session))
+                    val body = RemoteOutputFollow(source.id, destination.id, selfId, proof, item.id, entry)
+                    check(body.isWellFormed())
+                    startFollowExchange(body)
+                    exchange = body
+                    repository.followHandoff(session, RemoteFollowSignal(Phase.Probe, body))
+                    repository.followHandoff(session, RemoteFollowSignal(Phase.SourceProbe, body))
+                    // Older endpoints cannot truthfully accept this transaction.
+                    // Do not start a third-device move when either peer cannot negotiate it.
+                    check(awaitFollowReply(body, Phase.ProbeAck, 2_000) &&
+                        awaitFollowReply(body, Phase.SourceAck, 2_000))
+                    val local = playback.state.value
+                    val checkpoint = readRemoteQueue(
+                        session, latest, sampleTime(latest),
+                        PlaybackCheckpoint(
+                            emptyList(), -1, 0L, autoPlay = local.autoPlay, autoMix = local.autoMix,
+                            repeat = local.repeat, repeatOne = local.repeatOne, history = local.history,
+                        ),
+                    )
+                    val playable = checkpoint.queue.withIndex().filter { it.value.type == "Audio" && jellyfinId.matches(it.value.id) }
+                    val start = playable.indexOfFirst { it.index == checkpoint.index }
+                    check(start >= 0 && playable[start].value.id.normalizedPlaybackItemId() == item.id.normalizedPlaybackItemId())
+                    check(stillSelected(session, source.id, explicit = false))
+                    repository.handoff(
+                        session, destination.id,
+                        RemotePlaybackCommand.Handoff(
+                            proof, restore = false,
+                            RemotePlaybackCommand.Play(playable.map { it.value.id }, RemoteQueueMode.PlayNow, start, checkpoint.positionMs),
+                            RemoteHandoffOptions(checkpoint.autoPlay, checkpoint.repeat, checkpoint.repeatOne),
+                            follow = body,
+                        ),
+                    )
+                    began = true
+                    check(awaitFollowReply(body, Phase.Ready, 12_000))
+                    val ready = withTimeoutOrNull(7_000) {
+                        state.first { view ->
+                            !view.belongsTo(session) || view.devices.any {
+                                it.id == destination.id && session.allowsRemoteDevice(it) &&
+                                    it.confirmsFollow(body, afterPositionMs = checkpoint.positionMs)
+                            }
+                        }.belongsTo(session)
+                    } == true
+                    check(ready && stillSelected(session, source.id, explicit = false))
+                    val fresh = repository.playbackDevices(session).filter { session.allowsRemoteDevice(it) }
+                    val current = fresh.firstOrNull { it.id == source.id } ?: error("Playback source is unavailable")
+                    check(current.playingEntryId == entry && current.audioItem?.id?.normalizedPlaybackItemId() == item.id.normalizedPlaybackItemId())
+                    check(fresh.any { it.confirmsFollow(body, afterPositionMs = checkpoint.positionMs) } &&
+                        current.playback?.paused == false && stillSelected(session, source.id, explicit = false))
+                    commitSent = true
+                    repository.followHandoff(session, RemoteFollowSignal(Phase.Commit, body))
+                    check(awaitFollowReply(body, Phase.Committed, 8_000))
+                    if (sessions.current.value != session || !canControl()) return@withLock
+                    outgoing = null
+                    mutable.update {
+                        if (!it.belongsTo(session)) it else it.copy(
+                            selectedId = destination.id, handoffFollowId = null, preferLocal = false,
+                            transfer = null, failed = false,
+                        )
+                    }
+                    refresh(session)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    if (sessions.current.value == session && canControl()) {
+                        if (began && !commitSent) try {
+                            repository.handoff(session, destination.id, RemotePlaybackCommand.Handoff(proof, restore = true))
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            // The destination disappeared; do not send a broad Stop.
+                        }
+                        mutable.update { if (it.belongsTo(session)) it.copy(failed = true) else it }
+                    }
+                } finally {
+                    exchange?.let(::endFollowExchange)
+                    if (sessions.current.value == session) mutable.update { it.copy(takingOverFrom = null) }
+                }
+            }
+        }
+    }
+
+    private fun RemotePlaybackDevice.confirmsFollow(
+        body: RemoteOutputFollow,
+        afterPositionMs: Long? = null,
+    ): Boolean =
+        id == body.to && supportsHandoff &&
+            playback?.let { !it.paused && (afterPositionMs == null || (it.ticks ?: 0L) / 10_000L > afterPositionMs) } == true &&
+            audioItem?.id?.normalizedPlaybackItemId() == body.itemId.normalizedPlaybackItemId() &&
+            !playingEntryId.isNullOrBlank()
+
+    private fun currentLocalEntryMatches(body: RemoteOutputFollow): Boolean {
+        val local = queue.state.value
+        val item = local.items.getOrNull(local.currentIndex) ?: return false
+        val key = local.keys.getOrNull(local.currentIndex) ?: return false
+        val entry = localHandoffId?.let { "$it/$key" } ?: key.toString()
+        return entry == body.fromEntry && item.id.normalizedPlaybackItemId() == body.itemId.normalizedPlaybackItemId()
+    }
+
+    private fun receiveFollowHandoff(session: Session, command: RemotePlaybackCommand.FollowHandoff) {
+        val signal = command.signal
+        val body = signal.body
+        if (session.protocol != ServerProtocol.Jellyfin || !canControl() ||
+            !sameRemotePlaybackOwner(session.user.id, command.controllingUserId) || !signal.isWellFormed()
+        ) return
+        when (signal.phase) {
+            Phase.ProbeAck, Phase.SourceAck, Phase.Ready, Phase.Committed -> {
+                if (waitingController == body) controllerReplies.update { it + signal.phase }
+            }
+            Phase.Answer -> {
+                val pending = waitingAnswer
+                if (pending?.body == body && pending.challenge == signal.challenge) answer.value = signal
+            }
+            Phase.Probe, Phase.SourceProbe, Phase.Challenge -> scope.launch {
+                try {
+                    if (sessions.current.value != session || !canControl() ||
+                        repository.overlapSelfSessionId(session) != signal.recipient ||
+                        sessions.current.value != session || !canControl()
+                    ) return@launch
+                    when (signal.phase) {
+                        Phase.Probe -> {
+                            if (incoming?.let { it.privateExpiresAt != null && monotonicMillis() > it.privateExpiresAt } == true)
+                                incoming = null
+                            if (incoming != null) return@launch
+                            outputProbe = FollowReservation(session, body, playback.revision, currentQueueKey(), monotonicMillis() + 10_000)
+                            repository.followHandoff(session, RemoteFollowSignal(Phase.ProbeAck, body))
+                        }
+                        Phase.SourceProbe -> {
+                            if (body.proof in followedProofs || !currentLocalEntryMatches(body) ||
+                                runtime.playback.value.paused || playback.state.value.buffering
+                            ) return@launch
+                            sourceReservation = FollowReservation(
+                                session, body, playback.revision, currentQueueKey(), monotonicMillis() + 32_000,
+                            )
+                            repository.followHandoff(session, RemoteFollowSignal(Phase.SourceAck, body))
+                        }
+                        Phase.Challenge -> {
+                            val ready = readyOutput ?: return@launch
+                            if (ready.session != session || ready.body != body || ready.revision != playback.revision ||
+                                ready.entryKey != currentQueueKey() || monotonicMillis() > ready.expiresAt ||
+                                !currentItemMatches(body) || runtime.playback.value.paused || playback.state.value.buffering
+                            ) return@launch
+                            repository.followHandoff(session, RemoteFollowSignal(Phase.Answer, body, signal.challenge))
+                        }
+                        else -> Unit
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // No response is authorization to do nothing.
+                }
+            }
+            Phase.Commit -> commitFollowSource(session, body)
+        }
+    }
+
+    private fun commitFollowSource(session: Session, body: RemoteOutputFollow) {
+        val reserved = sourceReservation?.takeIf { it.session == session && it.body == body } ?: return
+        // Do not block the WebSocket command worker: the target's Answer is
+        // read by that same worker. A Stop or explicit selection cancels this lease.
+        if (followJob?.isActive == true || body.proof in followedProofs) return
+        followJob = scope.launch {
+            fun stillCurrent() = sessions.current.value == session && mutable.value.belongsTo(session) &&
+                canControl() && sourceReservation == reserved && monotonicMillis() <= reserved.expiresAt &&
+                playback.revision == reserved.revision && currentQueueKey() == reserved.entryKey && currentLocalEntryMatches(body)
+            try {
+                if (!stillCurrent()) return@launch
+                val probe = RemoteFollowSignal(Phase.Challenge, body, newFollowProof())
+                waitingAnswer = probe
+                answer.value = null
+                repository.followHandoff(session, probe)
+                val backed = withTimeoutOrNull(3_500) {
+                    answer.first { reply -> reply != null && reply.body == body && reply.challenge == probe.challenge }
+                } != null
+                if (!backed || !stillCurrent()) return@launch
+                val devices = repository.playbackDevices(session).filter { session.allowsRemoteDevice(it) }
+                if (!stillCurrent() || runtime.playback.value.paused || playback.state.value.buffering ||
+                    devices.none { it.confirmsFollow(body) }
+                ) return@launch
+                playback.setPaused(true)
+                val paused = withTimeoutOrNull(1_500) {
+                    runtime.playback.first { it.paused || it.revision != reserved.revision }.paused
+                } == true
+                if (!paused || !stillCurrent()) return@launch
+                followedProofs.add(body.proof)
+                if (followedProofs.size > 24) followedProofs.remove(followedProofs.first())
+                mutable.update {
+                    if (!it.belongsTo(session) || !stillCurrent()) it else
+                        it.withDevices(devices, monotonicMillis()).copy(
+                            selectedId = null, handoffFollowId = body.to, preferLocal = false,
+                            failed = false, transfer = null,
+                        )
+                }
+                repository.followHandoff(session, RemoteFollowSignal(Phase.Committed, body))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // A missing/revoked target or mismatched transaction does not cause a Pause.
+            } finally {
+                if (waitingAnswer?.body == body) {
+                    waitingAnswer = null
+                    answer.value = null
+                }
+                if (sourceReservation == reserved) sourceReservation = null
+            }
+        }
+    }
+
+    private suspend fun readDevice(session: Session, id: String): RemotePlaybackDevice {
+        check(sessions.current.value == session && mutable.value.belongsTo(session))
+        val owned = repository.playbackDevices(session).firstOrNull { it.id == id && session.allowsRemoteDevice(it) }
+        check(sessions.current.value == session && mutable.value.belongsTo(session))
+        return owned ?: error("Playback device is unavailable")
+    }
 
     private fun sampleTime(device: RemotePlaybackDevice): Long {
         val now = monotonicMillis()
@@ -656,10 +1011,11 @@ class RemotePlaybackController(
         sampledAt: Long,
         fallback: PlaybackCheckpoint,
     ): PlaybackCheckpoint {
+        check(sessions.current.value == session && mutable.value.belongsTo(session) && session.allowsRemoteDevice(device))
         val currentId = device.audioItem?.id?.normalizedPlaybackItemId() ?: return fallback
         val cached =
             fallback.queue.associateBy { it.id.normalizedPlaybackItemId() } +
-                resolvedQueueItems.value
+                queueItemsFor(session, device.id)
         val missing =
             device.queue
                 .map { it.id }
@@ -672,9 +1028,13 @@ class RemotePlaybackController(
             cached +
                 missing
                     .chunked(100)
-                    .flatMap { catalog.byIds(session, it) }
+                    .flatMap {
+                        check(sessions.current.value == session && mutable.value.belongsTo(session))
+                        catalog.byIds(session, it)
+                    }
                     .filter { it.type == "Audio" }
                     .associateBy { it.id.normalizedPlaybackItemId() }
+        check(sessions.current.value == session && mutable.value.belongsTo(session))
         return fallback.withRemoteQueue(device, tracks, remotePosition(device, sampledAt))
     }
 
@@ -787,15 +1147,153 @@ class RemotePlaybackController(
         }
     }
 
+    /**
+     * The UI can show an explicitly selected output, an accepted handoff, or an
+     * automatically followed session. A stale displayed endpoint claims the
+     * action without sending it; it must never fall through to local playback.
+     */
+    private data class ContentRoute(
+        val deviceId: String,
+        val account: RemotePlaybackAccountScope?,
+        val explicit: Boolean,
+    )
+
+    private fun contentRoute(): ContentRoute? {
+        val visible = playerTarget.value
+        val remote = mutable.value
+        val selected = remote.selectedId.takeIf { remote.belongsTo(sessions.current.value) }
+        val target = visible?.id ?: selected ?: return null
+        return ContentRoute(
+            target,
+            if (visible != null) visible.accountScope else remote.accountScope,
+            target == selected,
+        )
+    }
+
+    private fun ContentRoute.isCurrent(session: Session): Boolean {
+        val remote = mutable.value
+        return account != null && remote.accountScope === account &&
+            sessions.current.value == session && contentRoute() == this &&
+            monotonicMillis() - remote.sampledAt in 0L..8_000L &&
+            remote.transfer?.buffering != true && remote.takingOverFrom == null &&
+            stillSelected(session, deviceId, explicit)
+    }
+
+    fun hasContentTarget(): Boolean = contentRoute() != null
+
     fun play(
         items: List<Item>,
         index: Int = 0,
         positionMs: Long = 0,
         mode: RemoteQueueMode = RemoteQueueMode.PlayNow,
     ): Boolean {
-        val target = mutable.value.selectedId ?: return false
-        return playOnTarget(target, true, items, index, positionMs, mode)
+        val route = contentRoute() ?: return false
+        val session = sessions.current.value ?: return true
+        val condition = { route.isCurrent(session) }
+        if (condition()) {
+            if (mode == RemoteQueueMode.PlayNow && items.getOrNull(index)?.let { session.canSendPlaybackItem(it) } != true) {
+                failTransfer(route.deviceId)
+                return true
+            }
+            if (mode == RemoteQueueMode.PlayNow) stationRequest = null
+            // Subsonic's PlayNext emulation replaces the live jukebox queue.
+            // Append instead of disturbing the remote track when adding music.
+            val supportedMode =
+                if (session.protocol == ServerProtocol.Subsonic && mode == RemoteQueueMode.PlayNext)
+                    RemoteQueueMode.PlayLast else mode
+            playOnTarget(route.deviceId, route.explicit, items, index, positionMs, supportedMode,
+                condition = condition)
+        }
+        return true
     }
+
+    fun prepareStation(seed: Item): ((List<Item>) -> Unit)? {
+        val route = contentRoute() ?: return null
+        val request = Any()
+        stationRequest = request
+        val session = sessions.current.value ?: return {}
+        fun isCurrent() = stationRequest === request && route.isCurrent(session)
+        if (!isCurrent()) return {}
+        val target = route.deviceId
+        val original = mutable.value.devices.firstOrNull { it.id == target } ?: return {}
+        val shown = playerTarget.value?.takeIf { it.id == target && it.accountScope === route.account }
+        fun sameTrack(id: String?) = seed.type == "Audio" && id != null &&
+            session.samePlaybackItemId(seed.id, id)
+        val wasCurrent = sameTrack(original.audioItem?.id) || sameTrack(shown?.item?.id)
+        val expectedEntry = when {
+            sameTrack(original.audioItem?.id) -> original.playingEntryId
+            sameTrack(shown?.item?.id) && shown?.awaitingTrack != true -> shown?.playingEntryId
+            else -> null
+        }?.takeUnless { it.startsWith("source:") }
+
+        return start@{ items ->
+            if (items.isEmpty() || !isCurrent()) return@start
+            scope.launch {
+                // The radio catalogue request is asynchronous. Recheck the
+                // destination's own current entry, not this device's queue.
+                val originalSampledAt = mutable.value.sampledAt
+                val fresh = try {
+                    if (seed.type == "Audio") {
+                        withTimeoutOrNull(4_000L) {
+                            refreshes.withLock {
+                                if (!isCurrent()) return@withLock null
+                                repository.playbackDevices(session).firstOrNull {
+                                    it.id == target && session.allowsRemoteDevice(it)
+                                }
+                            }
+                        } ?: return@launch
+                    } else original
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    if (isCurrent()) failTransfer(target)
+                    return@launch
+                }
+                if (!isCurrent()) return@launch
+                if (wasCurrent &&
+                    (!sameTrack(fresh.audioItem?.id) ||
+                        (expectedEntry != null && fresh.playingEntryId != expectedEntry))
+                ) return@launch
+                val current = sameTrack(fresh.audioItem?.id)
+                val condition = {
+                    val latest = mutable.value
+                    val localSamplePredatesRequest = latest.sampledAt <= originalSampledAt
+                    val live = latest.devices.firstOrNull { it.id == target }
+                    isCurrent() && (localSamplePredatesRequest || live != null &&
+                        if (current)
+                            sameTrack(live.audioItem?.id) &&
+                                (fresh.playingEntryId == null || live.playingEntryId == fresh.playingEntryId)
+                        else !sameTrack(live.audioItem?.id))
+                }
+                if (!current) {
+                    playOnTarget(target, route.explicit, items, 0, 0, RemoteQueueMode.PlayNow,
+                        condition = condition)
+                    return@launch
+                }
+                val upcoming = items.filter { !sameTrack(it.id) }.distinctBy {
+                    if (session.protocol == ServerProtocol.Jellyfin) it.id.normalizedPlaybackItemId()
+                    else it.id
+                }
+                if (upcoming.isEmpty()) return@launch
+                val mode = if (session.protocol == ServerProtocol.Subsonic) RemoteQueueMode.PlayLast
+                    else RemoteQueueMode.PlayNext
+                playOnTarget(target, route.explicit, upcoming, 0, 0, mode, condition = condition)
+            }
+        }
+    }
+
+    private fun Session.samePlaybackItemId(first: String, second: String): Boolean =
+        if (protocol == ServerProtocol.Jellyfin)
+            first.normalizedPlaybackItemId() == second.normalizedPlaybackItemId()
+        else first == second
+
+    private fun Session.canSendPlaybackItem(item: Item): Boolean =
+        item.type == "Audio" && item.id.isNotBlank() &&
+            when (protocol) {
+                ServerProtocol.Jellyfin -> jellyfinId.matches(item.id)
+                ServerProtocol.Emby -> item.id.none { it == ',' || it.isISOControl() }
+                ServerProtocol.Plex, ServerProtocol.Subsonic -> item.id.none { it.isISOControl() }
+            }
 
     fun playQueue(deviceId: String, items: List<Item>, index: Int, entryId: String?) {
         if (effectiveTargetId() != deviceId || mutable.value.transfer?.buffering == true) return
@@ -834,13 +1332,13 @@ class RemotePlaybackController(
         mode: RemoteQueueMode,
         transfer: OutgoingHandoff? = null,
         preview: TrackPreview? = null,
+        condition: (() -> Boolean)? = null,
     ): Boolean {
-        val device = mutable.value.devices.firstOrNull { it.id == target } ?: return false
+        val session = sessions.current.value ?: return false
+        val device = mutable.value.devices.firstOrNull { it.id == target && session.allowsRemoteDevice(it) }
+            ?: return false
         if (!canControl()) return false
-        val playable =
-            items.withIndex().filter { (_, item) ->
-                item.type == "Audio" && jellyfinId.matches(item.id)
-            }
+        val playable = items.withIndex().filter { (_, item) -> session.canSendPlaybackItem(item) }
         val start = playable.indexOfFirst { it.index >= index }
         if (start < 0) {
             failTransfer(target)
@@ -851,7 +1349,7 @@ class RemotePlaybackController(
                 (start - 20).coerceAtLeast(0)
             else start
         val ids = playable.drop(firstIndex).map { it.value.id }
-        dispatch(target, explicit, preview) { session ->
+        dispatch(target, explicit, preview, stillCurrent = condition) { session ->
             if (transfer != null) {
                 repository.handoff(
                     session,
@@ -912,7 +1410,7 @@ class RemotePlaybackController(
                     else -> batches
                 }
             for ((batchIndex, batch) in orderedBatches.withIndex()) {
-                if (!stillSelected(session, target, explicit)) return@dispatch
+                if (!stillSelected(session, target, explicit) || condition?.invoke() == false) return@dispatch
                 val batchMode =
                     if (batchIndex > 0 && mode == RemoteQueueMode.PlayNow) RemoteQueueMode.PlayLast
                     else mode
@@ -985,12 +1483,86 @@ class RemotePlaybackController(
         }
     }
 
+    internal fun systemMediaState(remote: RemotePlaybackState): PlaybackServiceState? {
+        val session = sessions.current.value ?: return null
+        val account = remote.accountScope?.takeIf { it.matches(session) } ?: return null
+        val device = remote.target?.takeIf { session.allowsRemoteDevice(it) && it.id == effectiveTargetId() }
+            ?: return null
+        val player = remote.playerDevice() ?: return null
+        val item = player.item
+        val duration = item?.durationMs?.coerceAtLeast(0L) ?: 0L
+        val now = monotonicMillis()
+        val source = remote.transfer?.source?.takeIf { player.showSourceTrack }
+        val status = device.playback
+        val sampledAt = remote.positionSampledAt(device)
+        val seek = remote.seek?.takeIf {
+            it.deviceId == device.id && it.itemId == item?.id && remote.hasFreshSeek(device.id, now)
+        }
+        val base = when {
+            item == null -> 0L
+            source != null -> source.positionMs
+            seek != null -> seek.positionMs
+            else -> (status?.ticks ?: 0L) / 10_000L
+        }
+        val elapsed = if (item == null || status?.ticks == null || player.paused || player.buffering) 0L
+            else (now - (seek?.requestedAt ?: sampledAt)).coerceIn(0L, 12_000L)
+        return PlaybackServiceState(
+            current = item,
+            sessionAvailable = true,
+            buffering = player.buffering,
+            audio = AudioSnapshot(
+                positionMs = (base.coerceAtLeast(0L) + elapsed)
+                    .coerceAtMost(duration.takeIf { it > 0L } ?: Long.MAX_VALUE),
+                durationMs = duration,
+                paused = player.paused || (status == null && source == null),
+                sampledAt = now,
+                revision = seek?.requestedAt ?: 0L,
+                buffering = player.buffering,
+            ),
+            remoteTarget = SystemMediaRemoteTarget(account, device.id),
+            remoteEntryId = player.playingEntryId,
+            canSeek = player.canSeek && duration > 0,
+        )
+    }
+
+    internal fun systemMediaTargetId(): String? = effectiveTargetId()
+
+    internal fun transportSystemMedia(
+        expected: PlaybackServiceState,
+        action: RemoteTransport,
+        positionMs: Long?,
+    ): Boolean {
+        val target = expected.remoteTarget ?: return false
+        val item = expected.current ?: return false
+        val session = sessions.current.value ?: return false
+        fun isCurrent(): Boolean {
+            if (!target.account.matches(sessions.current.value) || effectiveTargetId() != target.deviceId)
+                return false
+            val player = mutable.value.copy(selectedId = target.deviceId).playerDevice() ?: return false
+            return player.item?.id == item.id && player.playingEntryId == expected.remoteEntryId
+        }
+        if (!isCurrent()) return false
+        return transport(action, positionMs, expectedTarget = target.deviceId) {
+            sessions.current.value == session && isCurrent()
+        }
+    }
+
     fun transport(
         action: RemoteTransport,
         positionMs: Long? = null,
         knownTracks: List<Item> = emptyList(),
+    ): Boolean = transport(action, positionMs, knownTracks, null, null)
+
+    private fun transport(
+        action: RemoteTransport,
+        positionMs: Long?,
+        knownTracks: List<Item> = emptyList(),
+        expectedTarget: String?,
+        stillCurrent: (() -> Boolean)?,
     ): Boolean {
         val target = effectiveTargetId() ?: return false
+        if (expectedTarget != null && (target != expectedTarget || stillCurrent?.invoke() != true))
+            return false
         val device = mutable.value.devices.firstOrNull { it.id == target }
         if (
             action == RemoteTransport.Seek &&
@@ -998,7 +1570,7 @@ class RemotePlaybackController(
         )
             return true
         val preview = device?.let { previewAdjacentTrack(it, action, knownTracks) }
-        dispatch(target, preview = preview) { session ->
+        dispatch(target, preview = preview, stillCurrent = stillCurrent) { session ->
             repository.controlDevice(
                 session,
                 target,
@@ -1057,7 +1629,7 @@ class RemotePlaybackController(
         val id = entry.id.normalizedPlaybackItemId()
         val item =
             target.queueItems[id]
-                ?: resolvedQueueItems.value[id]
+                ?: queueItemsFor(sessions.current.value, device.id)[id]
                 ?: knownTracks.firstOrNull { it.id.normalizedPlaybackItemId() == id }
                 ?: return null
         return showTrackPreview(
@@ -1074,7 +1646,7 @@ class RemotePlaybackController(
         item: Item,
         matchEntryId: Boolean,
     ): TrackPreview {
-        val preview = TrackPreview(deviceId, entry, item, matchEntryId)
+        val preview = TrackPreview(mutable.value.accountScope, deviceId, entry, item, matchEntryId)
         trackPreview.value = preview
         trackPreviewTimeout?.cancel()
         trackPreviewTimeout = scope.launch {
@@ -1102,14 +1674,30 @@ class RemotePlaybackController(
 
     private fun canControl() = !listening.value.active && !listening.value.busy
 
+    private fun queueItemsFor(session: Session?, deviceId: String): Map<String, Item> =
+        resolvedQueueItems.value?.takeIf {
+            it.accountScope.matches(session) && it.targetId == deviceId
+        }?.items.orEmpty()
+
+    private fun Session.allowsRemoteDevice(device: RemotePlaybackDevice): Boolean =
+        when (protocol) {
+            ServerProtocol.Jellyfin, ServerProtocol.Emby -> sameRemotePlaybackOwner(user.id, device.ownerUserId)
+            // Their native adapters expose shared outputs, not user-owned media sessions.
+            ServerProtocol.Plex, ServerProtocol.Subsonic -> true
+        }
+
     private fun effectiveTargetId(): String? {
+        val active = sessions.current.value ?: return null
+        val remote = mutable.value.takeIf { it.belongsTo(active) } ?: return null
         if (!canControl()) return null
         val localIdle = runtime.playback.value.paused && !playback.state.value.buffering
-        return mutable.value.copy(followRemote = localIdle).targetId
+        return remote.copy(followRemote = localIdle).target?.takeIf { active.allowsRemoteDevice(it) }?.id
     }
 
     private fun stillSelected(session: Session, target: String, explicit: Boolean) =
         sessions.current.value == session &&
+            mutable.value.belongsTo(session) &&
+            mutable.value.devices.any { it.id == target && session.allowsRemoteDevice(it) } &&
             canControl() &&
             (if (explicit) mutable.value.selectedId else effectiveTargetId()) == target
 
@@ -1117,12 +1705,13 @@ class RemotePlaybackController(
         target: String,
         explicit: Boolean = false,
         preview: TrackPreview? = null,
+        stillCurrent: (() -> Boolean)? = null,
         send: suspend (Session) -> Unit,
     ) {
         val session = sessions.current.value ?: return
         scope.launch {
             commands.withLock {
-                if (!stillSelected(session, target, explicit)) {
+                if (!stillSelected(session, target, explicit) || stillCurrent?.invoke() == false) {
                     if (preview != null) trackPreview.compareAndSet(preview, null)
                     return@withLock
                 }
@@ -1143,11 +1732,20 @@ class RemotePlaybackController(
 
     suspend fun receive(session: Session, command: RemotePlaybackCommand) {
         if (sessions.current.value != session) return
+        if (command is RemotePlaybackCommand.Overlap) {
+            overlapRelay.receive(session, command)
+            return
+        }
+        if (command is RemotePlaybackCommand.FollowHandoff) {
+            receiveFollowHandoff(session, command)
+            return
+        }
         if (command is RemotePlaybackCommand.SetVolume) {
             deviceVolume?.set(command.percent / 100f)
             if (deviceVolume != null) reportVolume()
             return
         }
+        if (command is RemotePlaybackCommand.Handoff && command.follow != null && !canControl()) return
         if (listening.value.busy) return
         if (listening.value.active) {
             val handoff = command is RemotePlaybackCommand.Handoff && !command.restore
@@ -1156,7 +1754,7 @@ class RemotePlaybackController(
             if (sessions.current.value != session || !canControl()) return
         }
         when (command) {
-            RemotePlaybackCommand.SelectOutput -> Unit
+            RemotePlaybackCommand.SelectOutput, is RemotePlaybackCommand.Overlap, is RemotePlaybackCommand.FollowHandoff -> Unit
             is RemotePlaybackCommand.JumpToQueueEntry -> {
                 val key =
                     (localHandoffId?.let { command.entryId.removePrefix("$it/") }
@@ -1166,21 +1764,36 @@ class RemotePlaybackController(
                 val index = local.keys.indexOf(key)
                 if (index >= 0) {
                     mutable.update { it.copy(selectedId = null, failed = false) }
-                    playback.play(local.items, index)
+                    playback.playOwnedQueue(local.items, index)
                 }
             }
             is RemotePlaybackCommand.SetVolume -> Unit
             is RemotePlaybackCommand.Handoff -> {
                 if (command.restore) {
                     val previous = incoming?.takeIf { it.id == command.id } ?: return
+                    if (previous.privateFollow && (previous.privateRevision != playback.revision ||
+                            monotonicMillis() > (previous.privateExpiresAt ?: 0L))
+                    ) return
                     incoming = null
+                    if (readyOutput?.body?.proof == command.id) readyOutput = null
+                    prepareOutputJob?.cancel()
                     mutable.update {
-                        it.copy(selectedId = null, preferLocal = true, failed = false)
+                        it.copy(selectedId = null, handoffFollowId = null, preferLocal = true, failed = false)
                     }
                     restoreLocal(previous.checkpoint, previous.lyrics, previous.paused)
                     if (previous.checkpoint == null) playback.restoreSession(previous.state)
                 } else if (incoming == null) {
                     val commandPlay = command.play ?: return
+                    val follow = command.follow
+                    if (follow != null) {
+                        val offer = outputProbe ?: return
+                        if (session.protocol != ServerProtocol.Jellyfin || !canControl() ||
+                            offer.session != session || offer.body != follow || offer.revision != playback.revision ||
+                            offer.entryKey != currentQueueKey() || monotonicMillis() > offer.expiresAt ||
+                            commandPlay.ids.getOrNull(commandPlay.index)?.normalizedPlaybackItemId() != follow.itemId.normalizedPlaybackItemId()
+                        ) return
+                        outputProbe = null
+                    }
                     val projection = playback.state.value
                     val audio = runtime.playback.value
                     incoming =
@@ -1190,6 +1803,8 @@ class RemotePlaybackController(
                             projection.lyrics,
                             audio.paused,
                             projection,
+                            privateFollow = follow != null,
+                            privateExpiresAt = follow?.let { monotonicMillis() + 35_000 },
                         )
                     command.options?.let {
                         playback.restoreSession(
@@ -1201,6 +1816,22 @@ class RemotePlaybackController(
                         )
                     }
                     receive(session, commandPlay)
+                    if (follow != null) {
+                        val revision = playback.revision
+                        incoming = incoming?.takeIf { it.id == command.id }?.copy(privateRevision = revision)
+                        prepareOutputJob?.cancel()
+                        prepareOutputJob = scope.launch {
+                            try {
+                                if (awaitLocalOutput(revision, commandPlay.positionMs) &&
+                                    incoming?.id == follow.proof && rememberReadyOutput(session, follow, revision)
+                                ) repository.followHandoff(session, RemoteFollowSignal(Phase.Ready, follow))
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                // The controller never pauses the source without readiness.
+                            }
+                        }
+                    }
                 }
             }
             is RemotePlaybackCommand.Play -> {
@@ -1219,13 +1850,20 @@ class RemotePlaybackController(
                         IndexedValue(it.index, item)
                     }
                 if (ordered.isEmpty()) return
-                mutable.update { it.copy(selectedId = null, failed = false) }
+                followJob?.cancel()
+                sourceReservation = null
+                mutable.update {
+                    it.copy(
+                        selectedId = null, handoffFollowId = null, failed = false,
+                        preferLocal = it.preferLocal || command.mode == RemoteQueueMode.PlayNow,
+                    )
+                }
                 val items = ordered.map { it.value }
                 when (command.mode) {
                     RemoteQueueMode.PlayNow -> {
                         val index =
                             ordered.indexOfFirst { it.index >= command.index }.coerceAtLeast(0)
-                        playback.play(
+                        playback.playOwnedQueue(
                             items,
                             index,
                             command.positionMs.takeIf {
@@ -1233,12 +1871,30 @@ class RemotePlaybackController(
                             } ?: 0,
                         )
                     }
-                    RemoteQueueMode.PlayNext -> queue.enqueue(items, next = true)
-                    RemoteQueueMode.PlayLast -> queue.enqueue(items)
+                    RemoteQueueMode.PlayNext -> queue.enqueueLocally(items, next = true)
+                    RemoteQueueMode.PlayLast -> queue.enqueueLocally(items)
                 }
             }
             is RemotePlaybackCommand.Transport -> {
-                mutable.update { it.copy(selectedId = null, failed = false) }
+                // Any transport action invalidates this endpoint's readiness to take over.
+                // A legacy Pause does not revoke an already proved follow target.
+                readyOutput = null
+                if (command.action != RemoteTransport.Pause) {
+                    followJob?.cancel()
+                    sourceReservation = null
+                    outputProbe = null
+                    if (incoming?.privateFollow == true) {
+                        incoming = null
+                        prepareOutputJob?.cancel()
+                    }
+                }
+                mutable.update {
+                    it.copy(
+                        selectedId = null, failed = false,
+                        handoffFollowId = it.handoffFollowId?.takeIf { command.action == RemoteTransport.Pause },
+                        preferLocal = it.preferLocal || (command.action == RemoteTransport.Stop && it.handoffFollowId != null),
+                    )
+                }
                 when (command.action) {
                     RemoteTransport.Pause -> playback.setPaused(true)
                     RemoteTransport.Unpause -> playback.setPaused(false)

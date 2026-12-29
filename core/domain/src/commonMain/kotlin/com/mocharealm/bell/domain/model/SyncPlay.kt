@@ -28,6 +28,9 @@ data class ListeningState(
     val busy: Boolean = false,
     val shuffle: Boolean = false,
     val repeatMode: SyncPlayRepeatMode = SyncPlayRepeatMode.RepeatNone,
+    // Zero until this socket has confirmed membership. Every subsequent Joined has a distinct value.
+    val confirmationEpoch: Long = 0L,
+    val hasConfirmedQueue: Boolean = false,
 ) {
     val active
         get() = group != null
@@ -137,6 +140,8 @@ data class SyncPlayCommandEvent(
 
 sealed interface SyncPlayEvent {
     data object Connected : SyncPlayEvent
+
+    data object PlaybackDevicesChanged : SyncPlayEvent
 
     data object LibraryChanged : SyncPlayEvent
 

@@ -13,10 +13,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.MusicAccent
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.LocalGroupedListBackgroundAlpha
 import io.github.neoruaa.glasmio.core.defaultGlassColors
+import io.github.neoruaa.glasmio.icons.LocalSfComposeMediumSymbols
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec as NativeAlertButton
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
@@ -26,6 +28,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
+import io.github.neoruaa.glasmio.ui.LocalGlasmioPreferCompactOwnedSelector
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
 import io.github.neoruaa.glasmio.ui.GlasmioSwitch
 import io.github.neoruaa.glasmio.ui.glasmioGroupedListClip
@@ -35,7 +38,9 @@ import io.github.neoruaa.glasmio.ui.glasmioGroupedListRowBackground
 actual fun SettingsAppearance(dark: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalGlassColors provides defaultGlassColors(dark, MusicAccent),
+        LocalMusicDark provides dark,
         LocalGroupedListBackgroundAlpha provides 1f,
+        LocalSfComposeMediumSymbols provides true,
         content = content,
     )
 }
@@ -188,12 +193,18 @@ internal actual fun SettingsAddressInput(
 internal actual fun SettingsPopupSelector(
     selected: String,
     options: Map<String, String>,
+    compactOwnedWindow: Boolean,
     onSelected: (String) -> Unit,
 ) {
-    GlasmioPopUpButton(
-        selected = selected,
-        items = options.keys.toList(),
-        onSelected = onSelected,
-        label = { options[it] ?: it },
-    )
+    val selector: @Composable () -> Unit = {
+        GlasmioPopUpButton(
+            selected = selected,
+            items = options.keys.toList(),
+            onSelected = onSelected,
+            label = { options[it] ?: it },
+        )
+    }
+    if (compactOwnedWindow) {
+        CompositionLocalProvider(LocalGlasmioPreferCompactOwnedSelector provides true, content = selector)
+    } else selector()
 }

@@ -142,7 +142,7 @@ internal fun AboutSettings(
                 SettingsGroup(groupColor) {
                     SettingsAboutRow(
                         licenses,
-                        "doc.text",
+                        "text.document.fill",
                         Color(0xFF8E8E93),
                         showTopSeparator = false,
                         onClick = { navigate(Routes.SettingsLicenses) },

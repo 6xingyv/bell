@@ -28,10 +28,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.copy
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mocharealm.bell.ui.composables.MusicListInsetContent
+import com.mocharealm.bell.ui.composables.MusicListInset
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.browse_music
@@ -67,6 +72,21 @@ private val GenreTileColors = listOf(
     Color(0xFFD72A6B), Color(0xFF4979D8), Color(0xFFA78A0B), Color(0xFF7041B5), Color(0xFFE45638),
 )
 
+private fun genreArtworkFilter(color: Color): ColorFilter {
+    val shadow = lerp(Color.Black, color, .26f)
+    val highlight = lerp(color, Color.White, .51f)
+    val rangeR = highlight.red - shadow.red
+    val rangeG = highlight.green - shadow.green
+    val rangeB = highlight.blue - shadow.blue
+    // Map only monochrome luminance to the tile's tint, leaving the source alpha intact.
+    return ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+        .2126f * rangeR, .7152f * rangeR, .0722f * rangeR, 0f, shadow.red * 255f,
+        .2126f * rangeG, .7152f * rangeG, .0722f * rangeG, 0f, shadow.green * 255f,
+        .2126f * rangeB, .7152f * rangeB, .0722f * rangeB, 0f, shadow.blue * 255f,
+        0f, 0f, 0f, 1f, 0f,
+    )))
+}
+
 @Composable
 internal fun SearchScreen(viewModel: SearchViewModel) {
     val text_clear = stringResource(Res.string.clear)
@@ -77,6 +97,7 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
     val text_search = stringResource(Res.string.search)
     val text_search_placeholder = stringResource(Res.string.search_placeholder)
     val gridColumns = LocalMusicGridColumns.current
+    val browseColumns = if (gridColumns >= 4) gridColumns - 1 else gridColumns
     val screenState by viewModel.state.collectAsState()
     val artworkState = screenState.toMusicArtworkState()
     val loadArtwork = remember(viewModel) { viewModel::loadArtwork }
@@ -88,8 +109,8 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
     val onSearchFocusChanged = LocalMusicSearchFocusChange.current
     LaunchedEffect(viewModel) { viewModel.accept(SearchIntent.RefreshHome) }
     val focused = LocalMusicSearchFocused.current
-    val genreRows = remember(screenState.genres, gridColumns) {
-        screenState.genres.chunked(gridColumns)
+    val genreRows = remember(screenState.genres, browseColumns) {
+        screenState.genres.chunked(browseColumns)
     }
     val genreArtwork = if (!focused && query.isBlank()) {
         key(screenState.sessionRevision) {
@@ -113,21 +134,23 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
             }.value
         }
     } else null
-    MusicPage(text_search, largeTitle = !focused && !tabletMode) {
+    MusicPage(text_search, largeTitle = !focused && !tabletMode, horizontalInset = 0.dp) {
         if (!nativeSearch && !tabletMode)
             item(key = "search-field") {
-                MusicSearchFieldGroup {
-                    BellGroup {
-                        BellField(
-                            query,
-                            {
-                                localQuery = it
-                                viewModel.accept(SearchIntent.Search(it))
-                            },
-                            text_search_placeholder,
-                            onFocusChanged = onSearchFocusChanged,
-                            onDone = { viewModel.accept(SearchIntent.Search(query)) },
-                        )
+                MusicListInsetContent {
+                    MusicSearchFieldGroup {
+                        BellGroup {
+                            BellField(
+                                query,
+                                {
+                                    localQuery = it
+                                    viewModel.accept(SearchIntent.Search(it))
+                                },
+                                text_search_placeholder,
+                                onFocusChanged = onSearchFocusChanged,
+                                onDone = { viewModel.accept(SearchIntent.Search(query)) },
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -135,7 +158,7 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
         if (focused && query.isBlank()) {
             item {
                 Row(
-                    Modifier.fillMaxWidth().height(52.dp),
+                    Modifier.fillMaxWidth().height(52.dp).padding(horizontal = MusicListInset),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     MusicText(
@@ -166,23 +189,25 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
                     },
                     onFavorite = { viewModel.accept(SearchIntent.Favorite(item)) },
                     onEnqueue = { viewModel.accept(SearchIntent.Enqueue(item)) },
+                    contentInset = MusicListInset,
                 )
             }
             if (screenState.searchHistory.isEmpty())
-                item { EmptyMusic(text_recent_searches, text_search_history_empty) }
+                item { MusicListInsetContent { EmptyMusic(text_recent_searches, text_search_history_empty) } }
         } else if (query.isBlank()) {
             items(genreRows, key = { it.first().id }, contentType = { "genre-grid-row" }) { row ->
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    Modifier.fillMaxWidth().padding(start = MusicListInset, end = MusicListInset, bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     row.forEach { genre ->
                         val color =
                             GenreTileColors[(genre.name.hashCode() and Int.MAX_VALUE) % GenreTileColors.size]
                         val art = genreArtwork?.let { it[genre.name.lowercase()] ?: genre }
+                        val tintArtwork = remember(color) { genreArtworkFilter(color) }
                         Box(
                             Modifier.weight(1f)
-                                .aspectRatio(1.78f)
+                                .aspectRatio(1.38f)
                                 .clip(musicShape(14.dp))
                                 .background(color)
                                 .clickable { viewModel.accept(SearchIntent.OpenItem(genre)) }
@@ -194,21 +219,23 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
                                 loadArtwork = loadArtwork,
                                 radius = 14.dp,
                                 contentScale = ContentScale.Crop,
+                                showBorder = false,
+                                imageColorFilter = tintArtwork,
                             )
                             Box(
                                 Modifier.fillMaxSize()
                                     .background(
                                         Brush.verticalGradient(
                                             listOf(
-                                                color.copy(alpha = .25f),
-                                                color.copy(alpha = .85f),
+                                                Color.Transparent,
+                                                Color.Black.copy(alpha = .52f),
                                             )
                                         )
                                     )
                             )
                             MusicText(
                                 genre.name,
-                                18,
+                                20,
                                 Color.White,
                                 FontWeight.Bold,
                                 Modifier.align(Alignment.BottomStart).padding(12.dp),
@@ -216,11 +243,11 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
                             )
                         }
                     }
-                    repeat(gridColumns - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(browseColumns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
             if (screenState.genres.isEmpty())
-                item { EmptyMusic(text_browse_music, text_genres_empty_description) }
+                item { MusicListInsetContent { EmptyMusic(text_browse_music, text_genres_empty_description) } }
         }
         if (!nativeSearch && query.isNotBlank())
             items(screenState.results, key = { it.id }) { item ->
@@ -234,6 +261,7 @@ internal fun SearchScreen(viewModel: SearchViewModel) {
                     },
                     onFavorite = { viewModel.accept(SearchIntent.Favorite(item)) },
                     onEnqueue = { viewModel.accept(SearchIntent.Enqueue(item)) },
+                    contentInset = MusicListInset,
                 )
             }
     }

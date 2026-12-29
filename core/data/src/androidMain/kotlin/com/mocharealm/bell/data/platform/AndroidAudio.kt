@@ -5,13 +5,17 @@ import android.content.Context
 import com.mocharealm.bell.data.playback.AndroidStemInference
 import com.mocharealm.bell.data.playback.HttpAudioSource
 import com.mocharealm.bell.data.playback.NativePlaybackTransitions
+import com.mocharealm.bell.data.playback.SEPARATED_GRAPH_LATENCY_MS
 import com.mocharealm.bell.data.playback.StreamingAudioCache
 import com.mocharealm.bell.data.playback.toFoundationSettings
 import com.mocharealm.bell.domain.model.Equalizer
 import com.mocharealm.bell.domain.model.PlaybackSource
+import com.mocharealm.bell.domain.playback.AudioOutputInfo
 import com.mocharealm.bell.domain.playback.AudioPlayer
 import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.domain.playback.AutoMixHints
+import com.mocharealm.bell.domain.playback.OutputLayout
+import com.mocharealm.bell.domain.playback.PresentedOverlap
 import com.mocharealm.bell.domain.playback.SongTransition
 import com.mocharealm.bell.domain.repository.DiagnosticCode
 import com.mocharealm.bell.domain.repository.DiagnosticReporter
@@ -22,10 +26,13 @@ import io.ktor.client.HttpClient
 import java.io.File
 import java.net.URI
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -43,16 +50,26 @@ class AndroidAudio(
 ) : AudioPlayer {
     private val lock = Mutex()
     private val controlScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val spatial = AndroidSpatialOutput(context, ::onSpatialRouteChanged)
+    private val spatialRefreshLock = Any()
+    private var spatialRefresh: Job? = null
+    @Volatile private var spatialPlaying = false
     private val playGeneration = java.util.concurrent.atomic.AtomicLong(0)
     private var activeSource: PlaybackSource? = null
     @Volatile private var desiredTransition = 0 to false
     private var appliedTransition = 0 to false
-    private var separatorsReady = false
+    @Volatile private var separatorsReady = false
     private var singing = false
     @Volatile private var desiredSoundCheck = false
+    private var desiredAlbumGain = false
+    private var desiredEqualizer = 0
+    private var desiredRoomStrength: Float? = null
+    @Volatile private var nativeInitialized = false
     private val transitionLock = Any()
     @Volatile private var generation = 0L
     private val transitions = NativePlaybackTransitions()
+    private val overlapBytes by lazy { ByteBuffer.allocateDirect(72).order(ByteOrder.LITTLE_ENDIAN) }
+    private var overlapAbiAvailable = true
     private var transitionCount = 0L
     private var nativeEntryKey: Long? = null
     private var lastAdvanceAt = 0L
@@ -64,8 +81,74 @@ class AndroidAudio(
     @Volatile private var explicitlyPaused = true
     @Volatile private var lastSample = AudioSnapshot()
 
-    init {
+    // Mixer settings can be collected for a remote-only session or a
+    // maintenance wake. Open native output only for real local demand.
+    // Called with lock held.
+    private fun ensureLocalEngine() {
+        if (nativeInitialized) return
         AudioEngine.init(context)
+        nativeInitialized = true
+        AudioEngine.setAlbumReplayGain(desiredAlbumGain)
+        AudioEngine.setEbuR128Enabled(desiredSoundCheck)
+        AudioEngine.setEqualizer(desiredEqualizer)
+        desiredRoomStrength?.let(AudioEngine::setRoomTailStrength)
+        applySongTransition()
+    }
+
+    override suspend fun outputInfo(): AudioOutputInfo? =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                ensureLocalEngine()
+                androidOutputInfo(context)
+            }
+        }
+
+    override suspend fun setOutputLayout(layout: OutputLayout): Boolean =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                ensureLocalEngine()
+                val accepted = AudioEngine.setOutputLayout(layout.androidLayout())
+                // Even a failed device start can invalidate the old headset authorization.
+                onSpatialRouteChanged()
+                accepted
+            }
+        }
+
+    private fun onSpatialRouteChanged() {
+        synchronized(spatialRefreshLock) {
+            spatialRefresh?.cancel()
+            spatialRefresh = controlScope.launch {
+                lock.withLock {
+                    spatial.setPlaying(spatialPlaying)
+                    if (spatialPlaying) spatial.refresh()
+                }
+                if (!spatialPlaying) return@launch
+                // AAudio may not know the output ID before its first start.
+                // Coalesce device notifications into one bounded retry chain.
+                for (waitMs in listOf(150L, 350L)) {
+                    delay(waitMs)
+                    lock.withLock { if (spatialPlaying) spatial.refresh() }
+                }
+            }
+        }
+    }
+
+    private fun setSpatialPlaying(playing: Boolean) {
+        if (spatialPlaying == playing) return
+        spatialPlaying = playing
+        onSpatialRouteChanged()
+    }
+
+    override suspend fun setSpatialAudio(enabled: Boolean, headTracking: Boolean) =
+        withContext(Dispatchers.IO) { lock.withLock { spatial.setPreference(enabled, headTracking) } }
+
+    override suspend fun setRoomTailStrength(strength: Float) {
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                desiredRoomStrength = strength
+                if (nativeInitialized) AudioEngine.setRoomTailStrength(strength)
+            }
+        }
     }
 
     override suspend fun play(url: String, durationMs: Long) =
@@ -92,18 +175,27 @@ class AndroidAudio(
             lock.withLock {
                 ensureActive()
                 if (expected != playGeneration.get()) return@withLock
+                ensureLocalEngine()
                 started = false
                 explicitlyPaused = true
+                setSpatialPlaying(false)
                 lastSample = AudioSnapshot()
                 nativePosition = -1
                 lastAdvanceAt = monotonicMillis()
                 wasBuffering = false
                 failureLogged = false
                 AudioEngine.stop()
+                runCatching { spatial.prepareTrack() }.onFailure { runCatching { spatial.stop() } }
+                // Separator topology changes the graph's presentation latency.
+                // Install/remove it at a fresh play boundary, not a mode toggle
+                // or SyncPlay's in-place seek/reopen.
+                applySongTransition()
+                configureSeparators(appliedTransition.second || singing)
                 cache.prioritize(source)
                 duration = durationMs
                 activeSource = null
                 try {
+                    if (!paused) onStart()
                     val accepted =
                         if (source.url.startsWith("file:"))
                             AudioEngine.playPath(File(URI(source.url)).absolutePath, paused)
@@ -118,9 +210,10 @@ class AndroidAudio(
                     activeSource = source
                     explicitlyPaused = paused
                     started = true
-                    onStart()
+                    setSpatialPlaying(!paused)
                 } catch (e: Exception) {
                     AudioEngine.stop()
+                    runCatching { spatial.stop() }
                     cache.stopPlayback()
                     throw e
                 }
@@ -132,7 +225,7 @@ class AndroidAudio(
         var accepted = false
         try {
             accepted =
-                AudioEngine.playSource(
+                AudioEngine.playRetainedSource(
                     input.asNativeSource(),
                     input.seekable,
                     input.positionMs,
@@ -142,7 +235,7 @@ class AndroidAudio(
                 )
             return accepted
         } finally {
-            if (!accepted) input.close()
+            if (!accepted) input.closeRejected()
         }
     }
 
@@ -159,6 +252,7 @@ class AndroidAudio(
         }
 
     private fun acceptNativeTransition() {
+        if (!started) return
         val target = transitions.acceptPresented(AudioEngine.getPresentedTransition()) ?: return
         target.plan?.let(diagnostics::recordPresentedMix)
         nativeEntryKey = target.key
@@ -191,7 +285,7 @@ class AndroidAudio(
                             var prepared = false
                             try {
                                 prepared =
-                                    AudioEngine.prepareTransitionSource(
+                                    AudioEngine.prepareRetainedTransitionSource(
                                         input.asNativeSource(),
                                         input.seekable,
                                         durationMs,
@@ -200,7 +294,7 @@ class AndroidAudio(
                                     )
                                 prepared
                             } finally {
-                                if (!prepared) input.close()
+                                if (!prepared) input.closeRejected()
                             }
                         }
                     if (accepted) transitions.prepared(target)
@@ -221,25 +315,40 @@ class AndroidAudio(
         }
     }
 
-    private fun cancelPrepared(id: Long) {
-        if (AudioEngine.cancelPreparedTransition(id)) transitions.cancelled(id)
+    override suspend fun withdrawTransitionForQueueEdit(): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            synchronized(transitionLock) {
+                generation++
+                acceptNativeTransition()
+                transitions.detachQueued()
+                var withdrawn = true
+                for (id in transitions.pendingIds()) if (!cancelPrepared(id)) withdrawn = false
+                acceptNativeTransition()
+                withdrawn
+            }
+        }
+    }
+
+    private fun cancelPrepared(id: Long): Boolean {
+        if (!AudioEngine.cancelPreparedTransition(id)) return false
+        transitions.cancelled(id)
+        return true
     }
 
     override fun setSongTransition(style: SongTransition, crossfadeSeconds: Int) {
         desiredTransition = style.durationMs(crossfadeSeconds) to (style == SongTransition.AutoMix)
         controlScope.launch {
-            lock.withLock {
-                val requested = desiredTransition
-                if (requested == appliedTransition) return@withLock
-                val (duration, autoMix) = requested
-                if (!AudioEngine.setCrossfadeDuration(duration)) return@withLock
-                if (autoMix != appliedTransition.second) {
-                    AudioEngine.setSoundstageCrossfade(autoMix)
-                    configureSeparators(autoMix || singing)
-                }
-                appliedTransition = requested
-            }
+            lock.withLock { if (nativeInitialized) applySongTransition() }
         }
+    }
+
+    private fun applySongTransition() {
+        val requested = desiredTransition
+        if (requested == appliedTransition) return
+        val (duration, autoMix) = requested
+        if (!AudioEngine.setCrossfadeDuration(duration)) return
+        if (autoMix != appliedTransition.second) AudioEngine.setSoundstageCrossfade(autoMix)
+        appliedTransition = requested
     }
 
     private fun configureSeparators(enabled: Boolean) {
@@ -271,31 +380,47 @@ class AndroidAudio(
     override suspend fun setSinging(gain: Float?, semitones: Int): Boolean =
         withContext(Dispatchers.IO) {
             lock.withLock {
-                if (gain != null) {
+                if (!nativeInitialized && gain == null) return@withLock true
+                ensureLocalEngine()
+                val needsVoice = gain != null && gain != 1f
+                if (needsVoice) {
                     configureSeparators(true)
                     if (!separatorsReady) return@withLock false
                 }
                 val accepted =
                     AudioEngine.setSingPitch(if (gain == null) 0 else semitones) &&
                         AudioEngine.setStemGain(0, gain ?: 1f)
-                singing = accepted && gain != null
-                if (!singing && !appliedTransition.second) configureSeparators(false)
+                if (accepted) singing = needsVoice
+                // The live graph still owns delayed dry PCM. Retire its
+                // model only at a stopped/fresh program boundary.
                 accepted
             }
         }
 
     override fun setAlbumReplayGain(album: Boolean) {
-        controlScope.launch { lock.withLock { AudioEngine.setAlbumReplayGain(album) } }
+        controlScope.launch {
+            lock.withLock {
+                desiredAlbumGain = album
+                if (nativeInitialized) AudioEngine.setAlbumReplayGain(album)
+            }
+        }
     }
 
     override fun setEqualizer(settings: Equalizer?) {
         val packed = settings.toFoundationSettings()
-        controlScope.launch { lock.withLock { AudioEngine.setEqualizer(packed) } }
+        controlScope.launch {
+            lock.withLock {
+                desiredEqualizer = packed
+                if (nativeInitialized) AudioEngine.setEqualizer(packed)
+            }
+        }
     }
 
     suspend fun setStemSeparator(model: File?): Boolean =
         withContext(Dispatchers.IO) {
             lock.withLock {
+                if (!nativeInitialized && model == null) return@withLock true
+                ensureLocalEngine()
                 val inference = model?.let(AndroidStemInference::open)
                 var accepted = false
                 try {
@@ -307,20 +432,39 @@ class AndroidAudio(
             }
         }
 
-    fun setStemGain(stem: Int, gain: Float): Boolean = AudioEngine.setStemGain(stem, gain)
+    fun setStemGain(stem: Int, gain: Float): Boolean =
+        nativeInitialized && AudioEngine.setStemGain(stem, gain)
 
     override fun setSoundCheck(enabled: Boolean) {
         desiredSoundCheck = enabled
         controlScope.launch {
-            lock.withLock { AudioEngine.setEbuR128Enabled(desiredSoundCheck) }
+            lock.withLock {
+                if (nativeInitialized) AudioEngine.setEbuR128Enabled(desiredSoundCheck)
+            }
         }
     }
 
-    override fun pause(paused: Boolean) =
+    override fun pause(paused: Boolean) {
         synchronized(transitionLock) {
+            if (!started) return
+            // The service may no longer be foreground after a long soft pause.
+            // If Android denies promotion, keep the same source parked.
+            if (explicitlyPaused && !paused) {
+                try {
+                    onStart()
+                } catch (error: IllegalStateException) {
+                    diagnostics.record(DiagnosticCode.PlaybackStartFailure, error::class.simpleName)
+                    return
+                } catch (error: SecurityException) {
+                    diagnostics.record(DiagnosticCode.PlaybackStartFailure, error::class.simpleName)
+                    return
+                }
+            }
             explicitlyPaused = paused
             if (paused) AudioEngine.pause() else AudioEngine.resume()
+            setSpatialPlaying(!paused)
         }
+    }
 
     override fun seek(positionMs: Long) = runBlocking { seekTo(positionMs) }
 
@@ -357,11 +501,41 @@ class AndroidAudio(
         return AudioEngine.readVisualSpectrum(output)
     }
 
+    private fun readPresentedOverlap(): PresentedOverlap? {
+        val target = transitions.queued ?: return null
+        if (!overlapAbiAvailable) return null
+        val out = overlapBytes
+        val before = monotonicMillis()
+        try {
+            if (!AudioEngine.getPresentedOverlapV1(out)) return null
+        } catch (_: UnsatisfiedLinkError) {
+            overlapAbiAvailable = false
+            return null
+        }
+        val after = monotonicMillis()
+        if (out.getInt(64) != 1 || out.getLong(48) != target.id || after - before > 20) return null
+        val deltaNs = out.getLong(24) - out.getLong(32)
+        if (deltaNs !in -200_000_000L..250_000_000L) return null
+        val mode = when (out.getInt(60)) {
+            1 -> SongTransition.Crossfade
+            2 -> SongTransition.AutoMix
+            else -> return null
+        }
+        val progress = out.getFloat(56)
+        if (progress <= 0f || progress > 1f || !progress.isFinite()) return null
+        return PresentedOverlap(
+            target.key, out.getLong(40), mode, out.getLong(0) / 1000, out.getLong(8) / 1000,
+            progress, before + (after - before) / 2 + deltaNs / 1_000_000L,
+        )
+    }
+
     override fun snapshot(): AudioSnapshot =
         synchronized(transitionLock) {
             acceptNativeTransition()
+            if (!started) return@synchronized lastSample
             val status = AudioEngine.getPlaybackStatus()
             if (status != null) {
+                setSpatialPlaying(!status.isPaused && !explicitlyPaused)
                 val now = monotonicMillis()
                 if (status.currentMs != nativePosition || status.isPaused) {
                     nativePosition = status.currentMs
@@ -379,12 +553,15 @@ class AndroidAudio(
                         transitionCount = transitionCount,
                         nativeEntryKey = nativeEntryKey,
                         buffering = stalled,
+                        processingLatencyMs = if (separatorsReady) SEPARATED_GRAPH_LATENCY_MS else 0,
                         mix = transitions.mixingAt(status.currentMs, duration),
+                        presentedOverlap = if (!status.isPaused && !stalled) readPresentedOverlap() else null,
                     )
                     .also { lastSample = it }
             }
             // foundation.audio's JNI returns null for State.stopped, including a fully drained EOF.
             // Only an explicit app stop clears ownership; a natural EOF is a completion event.
+            setSpatialPlaying(false)
             val total = lastSample.durationMs.takeIf { it > 0 } ?: duration
             if (
                 started &&
@@ -400,6 +577,7 @@ class AndroidAudio(
                     buffering = !explicitlyPaused,
                     failed = true,
                     ended = false,
+                    presentedOverlap = null,
                     sampledAt = monotonicMillis(),
                     transitionCount = transitionCount,
                     nativeEntryKey = nativeEntryKey,
@@ -413,6 +591,7 @@ class AndroidAudio(
                     sampledAt = monotonicMillis(),
                     ended = !explicitlyPaused,
                     buffering = false,
+                    presentedOverlap = null,
                     transitionCount = transitionCount,
                     nativeEntryKey = nativeEntryKey,
                 )
@@ -426,12 +605,17 @@ class AndroidAudio(
             transitions.reset()
             started = false
             explicitlyPaused = true
+            setSpatialPlaying(false)
             lastSample = AudioSnapshot()
         }
         controlScope.launch {
             lock.withLock {
                 if (expected == playGeneration.get()) {
-                    AudioEngine.stop()
+                    if (nativeInitialized) {
+                        AudioEngine.stop()
+                        configureSeparators(false)
+                    }
+                    spatial.stop()
                     activeSource = null
                     cache.stopPlayback()
                 }
@@ -444,10 +628,13 @@ class AndroidAudio(
         controlScope
             .launch {
                 lock.withLock {
-                    AudioEngine.stop()
-                    AudioEngine.setSingPitch(0)
-                    AudioEngine.setStemGain(0, 1f)
-                    configureSeparators(false)
+                    if (nativeInitialized) {
+                        AudioEngine.stop()
+                        AudioEngine.setSingPitch(0)
+                        AudioEngine.setStemGain(0, 1f)
+                        configureSeparators(false)
+                    }
+                    spatial.stop()
                     activeSource = null
                     cache.stopPlayback()
                 }

@@ -26,14 +26,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.mocharealm.accompanist.lyrics.ui.composable.list.rememberLyricsLazyListState
-import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.KaraokeLyricsView
+import com.mocharealm.bell.ui.screen.player.composables.BellTimedLyrics
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsAnchor
 import com.mocharealm.accompanist.lyrics.ui.composable.lyrics.LyricsFade
 import com.mocharealm.bell.domain.model.Item
@@ -191,18 +190,14 @@ private fun LyricsStylePreview(
             )
         }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .28f)))
-        KaraokeLyricsView(
+        BellTimedLyrics(
             listState = lyricsList,
             lyrics = previewLyrics,
             currentPosition = { 3_000 },
             onLineClicked = {},
             onLinePressed = {},
             modifier = Modifier.fillMaxSize().musicPlus(),
-            normalLineTextStyle = typography.normal,
-            translationTextStyle = typography.translation,
-            accompanimentLineTextStyle = typography.accompaniment,
-            phoneticTextStyle = typography.phonetic,
-            blendMode = BlendMode.SrcOver,
+            typography = typography,
             useBlurEffect = preferences["lyrics.blurEffect"] != "false",
             anchor = LyricsAnchor.Fixed(64.dp),
             bottomFade = LyricsFade.Fraction(.5f),

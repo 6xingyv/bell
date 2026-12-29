@@ -10,7 +10,6 @@ import com.mocharealm.bell.domain.playback.SingingController
 import com.mocharealm.bell.domain.playback.RemotePlaybackController
 import com.mocharealm.bell.domain.playback.RemotePlayerTarget
 import com.mocharealm.bell.domain.playback.normalizedPlaybackItemId
-import com.mocharealm.bell.domain.repository.RemoteQueueMode
 import com.mocharealm.bell.domain.repository.RemoteTransport
 import com.mocharealm.bell.ui.composables.MusicArtworkState
 import com.mocharealm.bell.ui.mvi.FeatureViewModel
@@ -344,18 +343,8 @@ internal constructor(
             PlayerIntent.Shuffle -> actions.shuffle()
             PlayerIntent.Repeat -> actions.repeat()
             is PlayerIntent.Remove -> actions.remove(intent.index)
-            is PlayerIntent.Enqueue ->
-                if (
-                    remotePlayback?.play(listOf(intent.item), mode = RemoteQueueMode.PlayLast) !=
-                        true
-                )
-                    actions.enqueue(intent.item)
-            is PlayerIntent.PlayNext ->
-                if (
-                    remotePlayback?.play(listOf(intent.item), mode = RemoteQueueMode.PlayNext) !=
-                        true
-                )
-                    actions.playNext(intent.item)
+            is PlayerIntent.Enqueue -> actions.enqueue(intent.item)
+            is PlayerIntent.PlayNext -> actions.playNext(intent.item)
             else -> Unit
         }
     }

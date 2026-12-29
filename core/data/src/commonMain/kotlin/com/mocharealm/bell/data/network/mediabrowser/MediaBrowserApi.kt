@@ -32,10 +32,15 @@ import com.mocharealm.bell.domain.model.UserProfile
 import com.mocharealm.bell.domain.model.musicRequire
 import com.mocharealm.bell.domain.repository.PlaybackQueueEntry
 import com.mocharealm.bell.domain.repository.RemoteHandoffOptions
+import com.mocharealm.bell.domain.repository.RemoteOverlapMessage
+import com.mocharealm.bell.domain.repository.RemoteOutputFollow
+import com.mocharealm.bell.domain.repository.RemoteFollowSignal
 import com.mocharealm.bell.domain.repository.RemotePlaybackCommand
 import com.mocharealm.bell.domain.repository.RemotePlaybackDevice
 import com.mocharealm.bell.domain.repository.RemoteQueueMode
 import com.mocharealm.bell.domain.repository.RemoteTransport
+import com.mocharealm.bell.domain.repository.sameRemotePlaybackOwner
+import com.mocharealm.bell.domain.time.monotonicMillis
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
@@ -61,7 +66,24 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlin.io.encoding.Base64
 import kotlin.time.Instant
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -82,6 +104,9 @@ open class MediaBrowserApi(
     private val deviceName: () -> String = { "Bell" },
     private val supportsVolumeControl: Boolean = false,
     private val dialect: MediaBrowserDialect = AutoMediaBrowserDialect,
+    private val deviceIconUrls: Flow<String> = emptyFlow(),
+    private val supportsBellHandoff: () -> Boolean = { true },
+    private val handoffState: Flow<Boolean>? = null,
 ) : ServerApi {
     override suspend fun analysisDocument(session: Session, itemId: String): String? {
         if (session.protocol != ServerProtocol.Jellyfin ||
@@ -164,8 +189,11 @@ open class MediaBrowserApi(
         return SyncPlayResponse(group)
     }
 
-    override fun events(s: Session) = flow {
-        if (!supports(s, MediaBrowserFeature.SyncPlay)) return@flow
+    // Ktor 3.6.1 HttpStatement.body switches to the engine dispatcher on Native.
+    // A regular flow collector may only emit from its collecting context.
+    // Keep websocket IO on the engine and deliver events through a structured channel.
+    override fun events(s: Session) = channelFlow<SyncPlayEvent> {
+        if (!supports(s, MediaBrowserFeature.SyncPlay)) return@channelFlow
         val url =
             URLBuilder(s.server)
                 .apply {
@@ -176,35 +204,166 @@ open class MediaBrowserApi(
                 }
                 .buildString()
         client.webSocket(urlString = url, request = { authenticate(s) }) {
-            try {
-                registerPlaybackCapabilities(s)
-            } catch (error: kotlinx.coroutines.CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                // SyncPlay and library events remain available if capability registration fails.
-            }
-            emit(SyncPlayEvent.Connected)
-            for (frame in incoming) if (frame is Frame.Text) {
-                val message = wireJson.parseToJsonElement(frame.readText()).jsonObject
-                when (message["MessageType"]?.jsonPrimitive?.contentOrNull) {
-                    "ForceKeepAlive" -> send(Frame.Text("{\"MessageType\":\"KeepAlive\"}"))
-                    "LibraryChanged" -> emit(SyncPlayEvent.LibraryChanged)
-                    "UserDataChanged" -> emit(SyncPlayEvent.UserDataChanged)
-                    "SyncPlayGroupUpdate" -> decodeGroupEvent(message)?.let { emit(it) }
-                    "SyncPlayCommand" -> decodeCommandEvent(message)?.let { emit(it) }
-                    "Play",
-                    "Playstate",
-                    "PlayState",
-                    "GeneralCommand" ->
-                        decodeRemotePlayback(message)?.let {
-                            emit(SyncPlayEvent.RemotePlayback(it))
+            coroutineScope {
+                val initialCapabilities = CompletableDeferred<Unit>()
+                val span = launch { publishPlaybackCapabilities(s, initialCapabilities) }
+                try {
+                    initialCapabilities.await()
+                    this@channelFlow.send(SyncPlayEvent.Connected)
+                    for (frame in incoming) if (frame is Frame.Text) {
+                        val message = wireJson.parseToJsonElement(frame.readText()).jsonObject
+                        when (message["MessageType"]?.jsonPrimitive?.contentOrNull) {
+                            "ForceKeepAlive" -> this@webSocket.send(Frame.Text("{\"MessageType\":\"KeepAlive\"}"))
+                            // Some servers broadcast these events; discovery also has a timed fallback.
+                            "Sessions", "SessionEnded", "PlaybackStart", "PlaybackStopped" ->
+                                this@channelFlow.send(SyncPlayEvent.PlaybackDevicesChanged)
+                            "LibraryChanged" -> this@channelFlow.send(SyncPlayEvent.LibraryChanged)
+                            "UserDataChanged" -> this@channelFlow.send(SyncPlayEvent.UserDataChanged)
+                            "SyncPlayGroupUpdate" -> decodeGroupEvent(message)?.let { this@channelFlow.send(it) }
+                            "SyncPlayCommand" -> decodeCommandEvent(message)?.let { this@channelFlow.send(it) }
+                            "Play",
+                            "Playstate",
+                            "PlayState",
+                            "GeneralCommand" -> {
+                                // This is the server-authenticated sender, not a sender supplied inside Arguments.
+                                val data = message["Data"] as? JsonObject
+                                val sender = (data?.get("ControllingUserId") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                                if (sameRemotePlaybackOwner(s.user.id, sender)) {
+                                    decodeRemotePlayback(message)?.let { this@channelFlow.send(SyncPlayEvent.RemotePlayback(it)) }
+                                }
+                            }
                         }
+                    }
+                } finally {
+                    span.cancel()
                 }
             }
         }
     }
 
-    private suspend fun registerPlaybackCapabilities(session: Session) {
+    private data class CapabilityAdvertisement(val iconUrl: String?, val handoff: Boolean)
+    private class PlaybackCapabilityRegistrationFailed : IllegalStateException()
+
+    internal suspend fun publishPlaybackCapabilities(session: Session, initialDone: CompletableDeferred<Unit>) = coroutineScope {
+        suspend fun publish(ad: CapabilityAdvertisement): Boolean = try {
+            withTimeoutOrNull(5_000) {
+                registerPlaybackCapabilities(session, ad.iconUrl, ad.handoff)
+                true
+            } == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false // Optional icon/connection failures must never leak the URL/token.
+        }
+        suspend fun publishRetry(ad: CapabilityAdvertisement): Boolean {
+            for (pause in listOf(0L, 250L, 750L)) {
+                if (pause != 0L) delay(pause)
+                if (publish(ad)) return true
+            }
+            return false
+        }
+        if (session.protocol != ServerProtocol.Jellyfin) {
+            if (!publishRetry(CapabilityAdvertisement(null, supportsBellHandoff())))
+                throw PlaybackCapabilityRegistrationFailed()
+            initialDone.complete(Unit)
+            return@coroutineScope
+        }
+
+        // The optional appearance and native action availability can change
+        // independently while the same socket remains connected. Only a
+        // confirmed advertisement suppresses a later identical update.
+        val updates = Channel<CapabilityAdvertisement>(Channel.CONFLATED)
+        val producer = launch {
+            try {
+                val appearances = deviceIconUrls.map<String, String?> { it }
+                    .onStart { emit(null) }
+                    .catch { e -> if (e is CancellationException) throw e }
+                val availability = handoffState ?: flowOf(supportsBellHandoff())
+                combine(appearances, availability) { icon, handoff -> CapabilityAdvertisement(icon, handoff) }
+                    .distinctUntilChanged().collect { updates.send(it) }
+            } finally {
+                updates.close()
+            }
+        }
+        try {
+            val first = withTimeoutOrNull(650) { updates.receiveCatching().getOrNull() }
+                ?: CapabilityAdvertisement(null, supportsBellHandoff())
+            val plain = first.copy(iconUrl = null)
+            var confirmed =
+                if (publish(first)) first
+                else if (publishRetry(plain)) plain
+                else throw PlaybackCapabilityRegistrationFailed()
+
+            // "Connected" requires a successful capability POST. A connection
+            // whose advertisement failed is retried by ListeningSession's
+            // existing backoff rather than pretending it is controllable.
+            initialDone.complete(Unit)
+            // A rejected optional update may be retried even when the pose
+            // stays fixed. At most three later single attempts, at increasing
+            // intervals; a newer conflated state supersedes the old candidate.
+            // After exhaustion a future state change or socket reconnect
+            // starts a new attempt, with no permanent polling on success.
+            var pending = first.takeIf { it != confirmed }
+            var failureRounds = if (pending != null) 1 else 0
+            var inputClosed = false
+            val retryDelays = longArrayOf(15_000L, 30_000L, 60_000L)
+            while (true) {
+                val waiting = pending
+                val ad =
+                    if (waiting == null) {
+                        if (inputClosed) break
+                        updates.receiveCatching().getOrNull() ?: break
+                    } else {
+                        val wait = retryDelays[(failureRounds - 1).coerceIn(retryDelays.indices)]
+                        val next = if (inputClosed) {
+                            delay(wait)
+                            null
+                        } else withTimeoutOrNull(wait) { updates.receiveCatching() }
+                        when {
+                            next == null -> waiting
+                            next.isClosed -> {
+                                inputClosed = true
+                                delay(wait)
+                                waiting
+                            }
+                            else -> next.getOrThrow()
+                        }
+                    }
+                val retrying = waiting == ad
+                if (!retrying) failureRounds = 0
+                pending = null
+                if (ad == confirmed) {
+                    failureRounds = 0
+                    continue
+                }
+                if (if (retrying) publish(ad) else publishRetry(ad)) {
+                    confirmed = ad
+                    failureRounds = 0
+                    continue
+                }
+                if (ad.handoff != confirmed.handoff) {
+                    // Native action support is not optional. Preserve the old
+                    // valid icon when possible, but never silently retain a
+                    // stale command advertisement.
+                    val oldIcon = ad.copy(iconUrl = confirmed.iconUrl)
+                    val safe = ad.copy(iconUrl = null)
+                    confirmed = when {
+                        oldIcon != ad && publishRetry(oldIcon) -> oldIcon
+                        safe != ad && safe != oldIcon && publishRetry(safe) -> safe
+                        else -> throw PlaybackCapabilityRegistrationFailed()
+                    }
+                }
+                // A failed icon-only update leaves confirmed fields untouched.
+                if (ad != confirmed && ++failureRounds <= retryDelays.size) {
+                    pending = ad
+                } else failureRounds = 0
+            }
+        } finally {
+            producer.cancel()
+        }
+    }
+
+    private suspend fun registerPlaybackCapabilities(session: Session, iconUrl: String?, handoff: Boolean) {
         client.post("${session.server}/Sessions/Capabilities/Full") {
             authenticate(session)
             contentType(ContentType.Application.Json)
@@ -217,11 +376,14 @@ open class MediaBrowserApi(
                         ),
                     )
                     put("SupportsMediaControl", true)
+                    put("SupportsPersistentIdentifier", true)
+                    iconUrl?.let { put("IconUrl", it) }
                     put(
                         "SupportedCommands",
                         kotlinx.serialization.json.JsonArray(
                             buildList {
-                                add(kotlinx.serialization.json.JsonPrimitive("PlayMediaSource"))
+                                if (handoff)
+                                    add(kotlinx.serialization.json.JsonPrimitive("PlayMediaSource"))
                                 if (supportsVolumeControl)
                                     add(kotlinx.serialization.json.JsonPrimitive("SetVolume"))
                             }
@@ -796,6 +958,39 @@ open class MediaBrowserApi(
 
     override suspend fun itemDocument(s: Session, id: String): JsonObject = itemResponse(s, id).body()
 
+    override suspend fun itemDocuments(s: Session, ids: List<String>): Map<String, JsonObject> {
+        val requested = ids.filter { !it.startsWith("jellify-") }.toSet()
+        if (requested.isEmpty()) return emptyMap()
+        require(requested.size <= 32)
+        val page = try {
+            client.get("${s.server}/Items") {
+                authenticate(s)
+                parameter("UserId", s.user.id)
+                parameter("Recursive", true)
+                parameter("EnableUserData", true)
+                parameter("Ids", requested.joinToString(","))
+                parameter("Limit", requested.size)
+                parameter("Fields", offlineItemFields)
+            }.body<JsonObject>()
+        } catch (e: ClientRequestException) {
+            if (e.response.status == HttpStatusCode.BadRequest ||
+                e.response.status == HttpStatusCode.NotFound
+            ) return emptyMap()
+            throw e
+        }
+        val items = page["Items"] as? JsonArray ?: return emptyMap()
+        return buildMap {
+            for (element in items) {
+                val item = element as? JsonObject ?: continue
+                val id = (item["Id"] as? JsonPrimitive)?.contentOrNull ?: continue
+                if (id in requested) put(id, item)
+            }
+        }
+    }
+
+    private val offlineItemFields =
+        "People,Genres,CanDelete,DateCreated,SortName,Overview,MediaSources,MediaStreams,ProviderIds,Tags,Studios,ExternalUrls,PrimaryImageAspectRatio"
+
     private suspend fun itemResponse(s: Session, id: String) =
         client
             .get("${s.server}/Items/$id") {
@@ -803,7 +998,7 @@ open class MediaBrowserApi(
                 parameter("UserId", s.user.id)
                 parameter(
                     "Fields",
-                    "People,Genres,CanDelete,DateCreated,SortName,Overview,MediaSources,MediaStreams,ProviderIds,Tags,Studios,ExternalUrls,PrimaryImageAspectRatio",
+                    offlineItemFields,
                 )
             }
 
@@ -994,10 +1189,12 @@ open class MediaBrowserApi(
             .buildString()
 
     override fun image(s: Session, item: Item, width: Int): String {
-        val imageItem =
-            if (item.type == "Audio" && item.imageTags["Primary"] == null) item.albumId ?: item.id
-            else item.id
-        return imageUrl(s, imageItem, "Primary", width)
+        val primaryTag = item.imageTags["Primary"]?.takeIf(String::isNotBlank)
+        val inheritedAlbum = item.albumId.takeIf { item.type == "Audio" && primaryTag == null }
+        return imageUrl(
+            s, inheritedAlbum ?: item.id, "Primary", width,
+            tag = if (inheritedAlbum == null) primaryTag else item.albumPrimaryImageTag?.takeIf(String::isNotBlank),
+        )
     }
 
     override fun image(s: Session, item: Item, type: ArtworkImageType, width: Int): String? {
@@ -1069,22 +1266,103 @@ open class MediaBrowserApi(
         }
     }
 
-    override suspend fun playbackDevices(session: Session): List<RemotePlaybackDevice> =
-        client
-            .get("${session.server}/Sessions") {
-                authenticate(session)
-                parameter("controllableByUserId", session.user.id)
+    private data class RemoteTargets(val account: Session, val ids: Set<String>, val checkedAt: Long)
+
+    private val remoteTargets = MutableStateFlow<RemoteTargets?>(null)
+
+    private fun JsonObject.stringValue(key: String): String? =
+        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+
+    private fun primaryRemoteOwner(session: Session, row: JsonObject): String? {
+        val owner = row["UserId"] as? JsonPrimitive ?: return null
+        val id = owner.contentOrNull ?: return null
+        // Emby can express IDs in numeric form. Compare only the exact decimal
+        // representation; do not accept a user name or a secondary session user.
+        if (!owner.isString &&
+            (session.protocol != ServerProtocol.Emby || owner.longOrNull?.toString() != id)
+        ) return null
+        return id.takeIf { sameRemotePlaybackOwner(session.user.id, it) }
+    }
+
+    private suspend fun stockPlaybackSessions(session: Session, deviceId: String? = null): JsonArray {
+        if (session.protocol !in setOf(ServerProtocol.Jellyfin, ServerProtocol.Emby) ||
+            !sameRemotePlaybackOwner(session.user.id, session.user.id)
+        ) return JsonArray(emptyList())
+        return client.get("${session.server}/Sessions") {
+            authenticate(session)
+            parameter("controllableByUserId", session.user.id)
+            deviceId?.let { parameter("deviceId", it) }
+        }.body<JsonArray>()
+    }
+
+    override suspend fun playbackDevices(session: Session): List<RemotePlaybackDevice> {
+        val devices = try {
+            // Stock /Sessions can include other users. Inspect only the envelope and
+            // primary owner first; decode playback/queue metadata only for our devices.
+            stockPlaybackSessions(session).mapNotNull { value ->
+                val row = value as? JsonObject ?: return@mapNotNull null
+                val owner = primaryRemoteOwner(session, row) ?: return@mapNotNull null
+                if (row.stringValue("Id").isNullOrBlank() ||
+                    row.stringValue("DeviceId") == session.deviceId
+                ) return@mapNotNull null
+                val device = try {
+                    wireJson.decodeFromJsonElement<RemotePlaybackDeviceDto>(
+                        if (row.stringValue("UserId") != null) row
+                        else JsonObject(row + ("UserId" to JsonPrimitive(owner))),
+                    )
+                } catch (_: SerializationException) {
+                    return@mapNotNull null
+                }
+                val controllable = device.controllable
+                    ?: (session.protocol == ServerProtocol.Emby && device.reachable == true)
+                device.takeIf {
+                    it.active && it.reachable != false && controllable &&
+                        it.mediaTypes.any { type -> type.equals("Audio", ignoreCase = true) }
+                }?.toDomain(controllable = controllable, jellyfinAppearance = session.protocol == ServerProtocol.Jellyfin)
             }
-            .body<List<RemotePlaybackDeviceDto>>()
-            .map { it.toDomain() }
-            .filter {
-                it.id.isNotBlank() &&
-                    it.deviceId != session.deviceId &&
-                    it.active &&
-                    it.reachable &&
-                    it.controllable &&
-                    it.mediaTypes.any { type -> type.equals("Audio", ignoreCase = true) }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            remoteTargets.value?.takeIf { it.account == session }?.let {
+                remoteTargets.compareAndSet(it, null)
             }
+            throw error
+        }
+        remoteTargets.value = RemoteTargets(session, devices.mapTo(mutableSetOf()) { it.id }, monotonicMillis())
+        return devices
+    }
+
+    override suspend fun overlapSelfSessionId(session: Session): String? {
+        if (session.protocol != ServerProtocol.Jellyfin || session.deviceId.isBlank()) return null
+        return stockPlaybackSessions(session, deviceId = session.deviceId).mapNotNull { value ->
+            val row = value as? JsonObject ?: return@mapNotNull null
+            if (primaryRemoteOwner(session, row) == null || row.stringValue("DeviceId") != session.deviceId)
+                return@mapNotNull null
+            row.stringValue("Id")?.takeIf(String::isNotBlank)
+        }.distinct().singleOrNull()
+    }
+
+    private suspend fun ownedPlaybackUrl(session: Session, targetSessionId: String, vararg path: String): String {
+        require(targetSessionId.isNotBlank())
+        val confirmedTargets = remoteTargets.value?.takeIf {
+            it.account == session && monotonicMillis() - it.checkedAt in 0L..5_000L
+        }?.ids ?: playbackDevices(session).mapTo(mutableSetOf()) { it.id }
+        check(targetSessionId in confirmedTargets) { "Remote playback target is not owned by this account" }
+        return URLBuilder(session.server).apply {
+            appendPathSegments("Sessions", targetSessionId, *path)
+        }.buildString()
+    }
+
+    override suspend fun sendOverlap(session: Session, deviceId: String, message: RemoteOverlapMessage) {
+        require(session.protocol == ServerProtocol.Jellyfin && message.isWellFormed())
+        require(deviceId == if (message.kind in setOf(
+                RemoteOverlapMessage.Kind.Request, RemoteOverlapMessage.Kind.Accept, RemoteOverlapMessage.Kind.Leave,
+            )) message.source else message.receiver)
+        generalPlaybackCommand(
+            session, deviceId, "PlayMediaSource",
+            buildJsonObject { put("BellOverlapV1", wireJson.encodeToString(message)) },
+        )
+    }
 
     override suspend fun playOnDevice(
         session: Session,
@@ -1092,11 +1370,7 @@ open class MediaBrowserApi(
         command: RemotePlaybackCommand.Play,
     ) {
         client.post(
-            URLBuilder(session.server)
-                .apply {
-                    appendPathSegments("Sessions", deviceId, "Playing")
-                }
-                .buildString()
+            ownedPlaybackUrl(session, deviceId, "Playing")
         ) {
             authenticate(session)
             parameter("playCommand", command.mode.name)
@@ -1114,11 +1388,7 @@ open class MediaBrowserApi(
         command: RemotePlaybackCommand.Transport,
     ) {
         client.post(
-            URLBuilder(session.server)
-                .apply {
-                    appendPathSegments("Sessions", deviceId, "Playing", command.action.name)
-                }
-                .buildString()
+            ownedPlaybackUrl(session, deviceId, "Playing", command.action.name)
         ) {
             authenticate(session)
             command.positionMs?.let { parameter("seekPositionTicks", it.toRemoteTicks()) }
@@ -1137,6 +1407,10 @@ open class MediaBrowserApi(
             buildJsonObject {
                 put("BellHandoffId", command.id)
                 put("BellHandoffAction", if (command.restore) "Restore" else "Begin")
+                command.follow?.let {
+                    require(!command.restore && it.isWellFormed() && it.proof == command.id && it.to == deviceId)
+                    put("BellFollowPrepareV1", wireJson.encodeToString(it))
+                }
                 command.play?.let {
                     put("BellQueue", it.ids.joinToString(","))
                     put("BellIndex", it.index.toString())
@@ -1184,6 +1458,14 @@ open class MediaBrowserApi(
         )
     }
 
+    override suspend fun followHandoff(session: Session, signal: RemoteFollowSignal) {
+        require(session.protocol == ServerProtocol.Jellyfin && signal.isWellFormed())
+        generalPlaybackCommand(
+            session, signal.recipient, "PlayMediaSource",
+            buildJsonObject { put("BellFollowHandoffV1", wireJson.encodeToString(signal)) },
+        )
+    }
+
     private suspend fun generalPlaybackCommand(
         session: Session,
         deviceId: String,
@@ -1191,11 +1473,7 @@ open class MediaBrowserApi(
         args: JsonObject,
     ) {
         client.post(
-            URLBuilder(session.server)
-                .apply {
-                    appendPathSegments("Sessions", deviceId, "Command")
-                }
-                .buildString()
+            ownedPlaybackUrl(session, deviceId, "Command")
         ) {
             authenticate(session)
             contentType(ContentType.Application.Json)
@@ -1226,6 +1504,22 @@ internal fun decodeRemotePlayback(message: JsonObject): RemotePlaybackCommand? {
                     ?.let { RemotePlaybackCommand.SetVolume(it) }
             }
             if (text("Name") != "PlayMediaSource") return null
+            if ("BellFollowHandoffV1" in args) {
+                val user = text("ControllingUserId")?.takeIf { it.length in 1..80 } ?: return null
+                val encoded = (args["BellFollowHandoffV1"] as? JsonPrimitive)?.takeIf { it.isString }
+                    ?.contentOrNull?.takeIf { it.length in 2..1024 } ?: return null
+                return runCatching { wireJson.decodeFromString<RemoteFollowSignal>(encoded) }
+                    .getOrNull()?.takeIf(RemoteFollowSignal::isWellFormed)
+                    ?.let { RemotePlaybackCommand.FollowHandoff(user, it) }
+            }
+            if ("BellOverlapV1" in args) {
+                val user = text("ControllingUserId")?.takeIf { it.length in 1..80 } ?: return null
+                val encoded = (args["BellOverlapV1"] as? JsonPrimitive)?.contentOrNull
+                    ?.takeIf { it.length in 2..2048 } ?: return null
+                return runCatching { wireJson.decodeFromString<RemoteOverlapMessage>(encoded) }
+                    .getOrNull()?.takeIf(RemoteOverlapMessage::isWellFormed)
+                    ?.let { RemotePlaybackCommand.Overlap(user, it) }
+            }
             if ((args["BellSelectOutput"] as? JsonPrimitive)?.contentOrNull == "true")
                 return RemotePlaybackCommand.SelectOutput
             (args["BellQueueEntryId"] as? JsonPrimitive)
@@ -1238,6 +1532,9 @@ internal fun decodeRemotePlayback(message: JsonObject): RemotePlaybackCommand? {
                 (args["BellHandoffId"] as? JsonPrimitive)?.contentOrNull?.takeIf {
                     it.length in 1..64
                 } ?: return null
+            // Only the server's outer envelope identifies the caller. Never trust an argument or infer the current user.
+            val sender = (data["ControllingUserId"] as? JsonPrimitive)?.takeIf { it.isString }
+                ?.contentOrNull?.takeIf { it.length in 1..80 && it.isNotBlank() } ?: return null
             when ((args["BellHandoffAction"] as? JsonPrimitive)?.contentOrNull) {
                 "Begin" -> {
                     val ids =
@@ -1251,10 +1548,18 @@ internal fun decodeRemotePlayback(message: JsonObject): RemotePlaybackCommand? {
                     val position =
                         (args["BellPositionMs"] as? JsonPrimitive)?.longOrNull?.coerceAtLeast(0L)
                             ?: 0L
+                    val follow = if ("BellFollowPrepareV1" in args) {
+                        val encoded = (args["BellFollowPrepareV1"] as? JsonPrimitive)?.takeIf { it.isString }
+                            ?.contentOrNull?.takeIf { it.length in 2..1024 } ?: return null
+                        runCatching { wireJson.decodeFromString<RemoteOutputFollow>(encoded) }
+                            .getOrNull()?.takeIf { it.isWellFormed() && it.proof == id } ?: return null
+                    } else null
                     RemotePlaybackCommand.Handoff(
                         id,
                         restore = false,
                         RemotePlaybackCommand.Play(ids, RemoteQueueMode.PlayNow, index, position),
+                        follow = follow,
+                        controllingUserId = sender,
                         options =
                             (args["BellAutoPlay"] as? JsonPrimitive)?.booleanOrNull?.let { autoPlay
                                 ->
@@ -1267,7 +1572,7 @@ internal fun decodeRemotePlayback(message: JsonObject): RemotePlaybackCommand? {
                             },
                     )
                 }
-                "Restore" -> RemotePlaybackCommand.Handoff(id, restore = true)
+                "Restore" -> RemotePlaybackCommand.Handoff(id, restore = true, controllingUserId = sender)
                 else -> null
             }
         }

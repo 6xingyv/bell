@@ -1,0 +1,80 @@
+diff --git a/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/ComposeContainer.desktop.kt b/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/ComposeContainer.desktop.kt
+--- a/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/ComposeContainer.desktop.kt
++++ b/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/ComposeContainer.desktop.kt
+@@ -113,6 +113,10 @@
+      */
+     private val layers = mutableListOf<DesktopComposeSceneLayer>()
+ 
++    private val liveResizeFullClient =
++        isWindowLevel && window is java.awt.Frame &&
++            System.getProperty("skiko.rendering.windows.direct3DSynchronousLiveResize").toBoolean()
++
+     private var _windowContainer: JLayeredPane? = null
+     var windowContainer: JLayeredPane
+         get() = requireNotNull(_windowContainer)
+@@ -444,7 +448,8 @@
+             windowContext = windowContext,
+             renderDelegate = renderDelegate,
+             skiaLayerAnalytics = skiaLayerAnalytics,
+-            renderSettings = renderSettings
++            renderSettings = renderSettings,
++            liveResizeFullClient = liveResizeFullClient
+         )
+     }
+ 
+diff --git a/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/ComposeSceneMediator.desktop.kt b/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/ComposeSceneMediator.desktop.kt
+--- a/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/ComposeSceneMediator.desktop.kt
++++ b/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/ComposeSceneMediator.desktop.kt
+@@ -730,6 +730,13 @@
+         interopContainer.postponingExecutingScheduledUpdates {
+             canvas.withSceneOffset {
+                 with(sceneRenderingScope) {
++                    if (sceneBoundsInPx == null && width > 0 && height > 0 &&
++                        contentComponent.getClientProperty("org.jetbrains.skiko.direct3d.liveResizeFullClient.v1") == true &&
++                        javax.swing.SwingUtilities.getRootPane(contentComponent)
++                            ?.getClientProperty("org.jetbrains.skiko.direct3d.liveResizeAppWindowReady.v1") == windowHandle
++                    ) {
++                        scene.size = IntSize(width, height)
++                    }
+                     scene.render(frameRecomposer, asComposeCanvas(), nanoTime)
+                 }
+             }
+diff --git a/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/skia/SkiaLayerComponent.desktop.kt b/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/skia/SkiaLayerComponent.desktop.kt
+--- a/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/skia/SkiaLayerComponent.desktop.kt
++++ b/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/skia/SkiaLayerComponent.desktop.kt
+@@ -64,6 +64,7 @@
+     renderDelegate: SkikoRenderDelegate,
+     skiaLayerAnalytics: SkiaLayerAnalytics,
+     renderSettings: RenderSettings,
++    liveResizeFullClient: Boolean = false,
+ ): SkiaLayerComponent = when (renderSettings) {
+     is RenderSettings.SwingGraphics -> SwingSkiaLayerComponent(
+         mediator = mediator,
+@@ -75,6 +76,7 @@
+         windowContext = windowContext,
+         renderDelegate = renderDelegate,
+         skiaLayerAnalytics = skiaLayerAnalytics,
+-        renderSettings = renderSettings
++        renderSettings = renderSettings,
++        liveResizeFullClient = liveResizeFullClient
+     )
+ }
+diff --git a/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/skia/SurfaceSkiaLayerComponent.desktop.kt b/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/skia/SurfaceSkiaLayerComponent.desktop.kt
+--- a/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/skia/SurfaceSkiaLayerComponent.desktop.kt
++++ b/compose/ui/ui/src/desktopMain/kotlin/androidx/compose/ui/scene/skia/SurfaceSkiaLayerComponent.desktop.kt
+@@ -47,6 +47,7 @@
+     renderDelegate: SkikoRenderDelegate,
+     skiaLayerAnalytics: SkiaLayerAnalytics,
+     private val renderSettings: RenderSettings.SkiaSurface,
++    liveResizeFullClient: Boolean,
+ ) : SkiaLayerComponent {
+     /**
+      * See also backend layer for swing interop in [SwingSkiaLayerComponent]
+@@ -64,6 +65,7 @@
+     ) {
+ 
+         init {
++            if (liveResizeFullClient) putClientProperty("org.jetbrains.skiko.direct3d.liveResizeFullClient.v1", true)
+             // SkiaLayer never receives focus, only its underlying canvas
+             canvas.addFocusListener(object : FocusListener {
+                 override fun focusGained(e: FocusEvent?) = onFocusEvent()

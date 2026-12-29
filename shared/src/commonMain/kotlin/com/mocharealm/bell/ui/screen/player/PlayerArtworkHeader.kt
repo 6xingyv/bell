@@ -41,6 +41,7 @@ import com.mocharealm.bell.ui.screen.player.composables.MusicPlayerMetadata
 import com.mocharealm.bell.ui.screen.player.composables.PlayerRoundIcon
 import com.mocharealm.bell.ui.screen.player.composables.QueueCurrentHeaderKey
 import com.mocharealm.bell.ui.screen.player.composables.queueHistoryHeaderOffset
+import com.mocharealm.bell.ui.utils.expandedPlayerForegroundFade
 import com.mocharealm.bell.ui.utils.musicBackground
 
 @Composable
@@ -61,7 +62,7 @@ internal fun PlayerArtworkHeader(
     titleY: Dp,
     metadataHeight: Dp,
     width: Dp,
-    leftPaneWidth: Dp,
+    tabletContentWidth: Dp,
     chromeAlpha: () -> Float,
     dragModifier: Modifier,
     favoriteSongsText: String,
@@ -130,12 +131,9 @@ internal fun PlayerArtworkHeader(
                         x = titleX,
                         y = titleY - (metadataHeight - 52.dp) / 2 + 2.dp * compact,
                     )
-                    .width(if (tabletLandscape) leftPaneWidth - 64.dp else width - titleX - 32.dp)
+                    .width(if (tabletLandscape) tabletContentWidth else width - titleX - 32.dp)
                     .height(metadataHeight)
-                    .graphicsLayer {
-                        alpha = chromeAlpha()
-                        outsets = LayerOutsets(8.dp, 4.dp, 8.dp, 4.dp)
-                    },
+                    .expandedPlayerForegroundFade(LayerOutsets(8.dp, 4.dp, 8.dp, 4.dp), chromeAlpha),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {

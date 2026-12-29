@@ -112,6 +112,11 @@ class DesktopDiagnosticReporter(
             setOf(
                 "backend",
                 "state",
+                "app_volume_supported",
+                "stem_separator",
+                "stem_inference_lanes",
+                "stem_lane_0",
+                "stem_lane_1",
                 "queue_index",
                 "position_ms",
                 "duration_ms",

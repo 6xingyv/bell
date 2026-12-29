@@ -9,9 +9,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import com.mocharealm.bell.domain.playback.AudioSnapshot
 import com.mocharealm.bell.domain.playback.RemotePlaybackState
-import com.mocharealm.bell.domain.playback.RemoteSeek
+import com.mocharealm.bell.domain.playback.RemotePlaybackCursor
 import com.mocharealm.bell.domain.time.monotonicMillis
-import kotlin.math.abs
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 
@@ -85,15 +84,19 @@ internal fun rememberRemotePlaybackPosition(
                 state.target?.takeIf { it.id == deviceId && it.item?.id == itemId }
                     ?: return@collectLatest
             val sample = device.playback ?: return@collectLatest
-            val ticks = sample.ticks ?: return@collectLatest
+            val transition = state.overlap?.takeIf {
+                it.matches(device.id, device.item?.id, device.playingEntryId, monotonicMillis())
+            }
+            val reported = sample.ticks?.div(10_000)
+            if (reported == null && transition == null) return@collectLatest
             val seek = state.seek?.takeIf { it.deviceId == deviceId && it.itemId == itemId }
             val sampledAt = state.positionSampledAt(device)
             fun update() {
                 position.intValue =
                     cursor
                         .update(
-                            ticks / 10_000,
-                            sampledAt,
+                            transition?.sample?.outgoingMs ?: reported ?: 0,
+                            transition?.sampledAt ?: sampledAt,
                             sample.paused,
                             seek,
                             monotonicMillis(),
@@ -107,81 +110,4 @@ internal fun rememberRemotePlaybackPosition(
         }
     }
     return position
-}
-
-internal class RemotePlaybackCursor {
-    // Bell sends a native playback report about every ten seconds.
-    private val reportWindowMs = 12_000L
-    private var position = 0.0
-    private var anchorMs = 0L
-    private var anchorAt = 0L
-    private var previousAt: Long? = null
-    private var lastSampleMs: Long? = null
-    private var lastSeekAt: Long? = null
-    private var pendingSeek: RemoteSeek? = null
-    private var paused = true
-
-    fun update(
-        sampleMs: Long,
-        sampledAt: Long,
-        pausedNow: Boolean,
-        seek: RemoteSeek?,
-        now: Long,
-    ): Long {
-        val lastFrame = previousAt
-        previousAt = now
-        if (lastFrame == null) {
-            anchorMs = sampleMs
-            anchorAt = sampledAt
-            position =
-                (sampleMs + if (pausedNow) 0L else (now - sampledAt).coerceIn(0L, reportWindowMs))
-                    .toDouble()
-        }
-        val explicitSeek =
-            seek != null && lastSeekAt != seek.requestedAt && now - seek.requestedAt <= 3_000L
-        if (seek != null) lastSeekAt = seek.requestedAt
-        if (seek != null && explicitSeek) {
-            pendingSeek = seek
-            anchorMs = seek.positionMs
-            anchorAt = seek.requestedAt
-            position = seek.positionMs.toDouble()
-        }
-        val previousSample = lastSampleMs
-        val changed = sampleMs != previousSample
-        lastSampleMs = sampleMs
-        pendingSeek?.let {
-            if (
-                now - it.requestedAt > 3_000L ||
-                    (changed &&
-                        sampledAt >= it.requestedAt &&
-                        abs(sampleMs - it.positionMs) <= 1_500L)
-            )
-                pendingSeek = null
-        }
-        var reanchored = explicitSeek
-        if (pendingSeek == null && (changed || pausedNow != paused)) {
-            anchorMs = sampleMs
-            anchorAt = sampledAt
-            // Small differences in server reports adjust speed without rewinding the lyric clock.
-            if (previousSample != null && sampleMs < previousSample - 2_000L) {
-                position = sampleMs.toDouble()
-                reanchored = true
-            } else if (!pausedNow && changed && !explicitSeek) {
-                val observed = sampleMs + (now - sampledAt).coerceIn(0L, reportWindowMs)
-                if (observed > position + 120.0) {
-                    position = observed.toDouble()
-                    reanchored = true
-                }
-            }
-        }
-        val elapsed =
-            if (lastFrame == null || paused || pausedNow || reanchored) 0L
-            else (now - lastFrame).coerceAtLeast(0L)
-        val target = anchorMs + if (pausedNow) 0L else (now - anchorAt).coerceIn(0L, reportWindowMs)
-        val speed = 1.0 + ((target - position) / 2_000.0).coerceIn(-.05, .05)
-        val cap = anchorMs + if (pausedNow) 0L else reportWindowMs
-        position = maxOf(position, (position + elapsed * speed).coerceAtMost(cap.toDouble()))
-        paused = pausedNow
-        return position.toLong()
-    }
 }

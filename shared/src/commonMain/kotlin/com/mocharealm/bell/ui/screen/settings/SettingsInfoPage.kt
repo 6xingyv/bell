@@ -19,13 +19,10 @@ import com.mocharealm.bell.resources.settings_devices
 import com.mocharealm.bell.resources.settings_devices_hint
 import com.mocharealm.bell.resources.settings_equalizer
 import com.mocharealm.bell.resources.settings_ffmpeg
-import com.mocharealm.bell.resources.settings_native_output
 import com.mocharealm.bell.resources.settings_off
-import com.mocharealm.bell.resources.settings_on
 import com.mocharealm.bell.resources.settings_output
 import com.mocharealm.bell.resources.settings_password_server_hint
 import com.mocharealm.bell.resources.settings_server
-import com.mocharealm.bell.resources.settings_spatial_audio
 import com.mocharealm.bell.ui.composables.LocalMusicDark
 import com.mocharealm.bell.ui.composables.MusicText
 import com.mocharealm.bell.ui.nav.MusicPage
@@ -41,7 +38,6 @@ internal fun settingsInfoTitle(id: String): String =
         "server-address" -> stringResource(Res.string.settings_addresses)
         "equalizer" -> stringResource(Res.string.settings_equalizer)
         "decoder" -> stringResource(Res.string.settings_decoder)
-        "spatial-audio" -> stringResource(Res.string.settings_spatial_audio)
         "output" -> stringResource(Res.string.settings_output)
         else -> ""
     }
@@ -62,8 +58,6 @@ internal fun SettingsInfoSettings(
             "server-address" -> server
             "equalizer" -> stringResource(Res.string.settings_off)
             "decoder" -> stringResource(Res.string.settings_ffmpeg)
-            "spatial-audio" -> stringResource(Res.string.settings_on)
-            "output" -> stringResource(Res.string.settings_native_output)
             else -> ""
         }
     MusicPage(

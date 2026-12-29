@@ -12,17 +12,30 @@ import android.util.Half
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
-internal fun prepareCover(bytes: ByteArray): MeshAlbum? {
-    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-    val bitmap = Bitmap.createScaledBitmap(decoded, 128, 128, true)
+internal actual fun prepareCover(bytes: ByteArray): MeshAlbum? {
+    val side = 128
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    if (options.outWidth <= 0 || options.outHeight <= 0) return null
+    var sample = 1
+    val shortSide = minOf(options.outWidth, options.outHeight)
+    // Decode huge originals at no less than 4x the fixed texture on each
+    // axis before the same filtered rescale; ordinary cover requests stay 1x.
+    while (shortSide / (sample * 2) >= side * 4) sample *= 2
+    options.inSampleSize = sample
+    options.inJustDecodeBounds = false
+    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+    val bitmap = Bitmap.createScaledBitmap(decoded, side, side, true)
     if (decoded !== bitmap) decoded.recycle()
-    val pixels = IntArray(128 * 128)
-    bitmap.getPixels(pixels, 0, 128, 0, 0, 128, 128)
-    return MeshAlbum(SceneShader(bitmap), FengArtwork.analyze(pixels))
+    val pixels = IntArray(side * side)
+    bitmap.getPixels(pixels, 0, side, 0, 0, side, side)
+    return MeshAlbum(SceneShader(bitmap), MeshArtwork.analyze(pixels))
 }
 
 internal fun sceneHalf(value: Float): Short = Half.toHalf(value)
@@ -34,7 +47,7 @@ internal fun sceneTexture(data: ByteBuffer, w: Int, h: Int) =
 
 // Android raster canvases reject RuntimeShader. Use the same affine uniforms with
 // a bitmap shader and a color matrix, keeping the small prepass off the UI thread.
-internal class SceneShader(bitmap: Bitmap) {
+internal actual class SceneShader(bitmap: Bitmap) {
     private val texture = BitmapShader(bitmap, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR)
     private val brush = Paint(Paint.FILTER_BITMAP_FLAG).apply { shader = texture }
     private val matrix = Matrix()
@@ -64,7 +77,7 @@ internal class SceneShader(bitmap: Bitmap) {
         }
     }
 
-    fun draw(
+    actual fun draw(
         canvas: Canvas,
         bounds: Rect,
         transform: CoverTransforms,
@@ -96,5 +109,22 @@ internal class SceneShader(bitmap: Bitmap) {
         layer(0f, 0f, transform.base, 0)
         layer(-.25f, .15f, transform.inset, 2)
         layer(transform.center.x, transform.center.y, transform.orbit, 1)
+    }
+}
+
+internal actual class SceneTexture actual constructor(private val w: Int, private val h: Int) {
+    private val rgba = ByteBuffer.allocate(w * h * 8).order(ByteOrder.nativeOrder())
+    private val half = rgba.asShortBuffer()
+
+    actual fun upload(rgb: FloatArray): ImageBitmap {
+        half.clear()
+        for (i in rgb.indices step 3) {
+            half.put(sceneHalf(rgb[i] / 255f))
+            half.put(sceneHalf(rgb[i + 1] / 255f))
+            half.put(sceneHalf(rgb[i + 2] / 255f))
+            half.put(0x3c00) // 1.0 in binary16
+        }
+        rgba.rewind()
+        return sceneTexture(rgba, w, h)
     }
 }

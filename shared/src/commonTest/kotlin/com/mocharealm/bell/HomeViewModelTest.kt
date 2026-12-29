@@ -43,6 +43,7 @@ class HomeViewModelTest {
                 MutableStateFlow(initialState),
                 HomeActions(
                     openItem = { value, remember -> openedItems += value to remember },
+                    startArtistStation = { _, _ -> error("Unexpected station start") },
                     openMix = { openedMixes += it },
                     refresh = { refreshed = true },
                     loadArtwork = { _, _, _ -> null },

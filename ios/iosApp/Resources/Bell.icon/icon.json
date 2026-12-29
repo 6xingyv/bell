@@ -1,0 +1,204 @@
+{
+  "supported-platforms": {
+    "squares": "shared"
+  },
+  "fill": {
+    "linear-gradient": [
+      "srgb:0.01176,0.18431,0.27451,1",
+      "srgb:0.01176,0.09412,0.12549,1"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0.5,
+        "y": 0
+      },
+      "stop": {
+        "x": 0.5,
+        "y": 1
+      }
+    }
+  },
+  "fill-specializations": [
+    {
+      "appearance": "light",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.01176,0.18431,0.27451,1",
+          "srgb:0.01176,0.09412,0.12549,1"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.5,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.5,
+            "y": 1
+          }
+        }
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Group 1",
+      "opacity": 1,
+      "blend-mode": "normal",
+      "lighting": "combined",
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.6
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "position": {
+        "scale": 1,
+        "translation-in-points": [
+          0,
+          0
+        ]
+      },
+      "is-hidden": false,
+      "layers": [
+        {
+          "name": "4 – Layer",
+          "image-name": "4 – Layer.png",
+          "is-glass": true,
+          "opacity": 1,
+          "blend-mode": "normal",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "is-hidden": false
+        }
+      ]
+    },
+    {
+      "name": "Group 2",
+      "opacity": 1,
+      "blend-mode": "normal",
+      "lighting": "combined",
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.6
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "position": {
+        "scale": 1,
+        "translation-in-points": [
+          0,
+          0
+        ]
+      },
+      "is-hidden": false,
+      "layers": [
+        {
+          "name": "3 – Layer",
+          "image-name": "3 – Layer.svg",
+          "is-glass": true,
+          "opacity": 1,
+          "blend-mode": "normal",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "is-hidden": false
+        }
+      ]
+    },
+    {
+      "name": "Group 3",
+      "opacity": 1,
+      "blend-mode": "normal",
+      "lighting": "combined",
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.6
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "position": {
+        "scale": 1,
+        "translation-in-points": [
+          0,
+          0
+        ]
+      },
+      "is-hidden": false,
+      "layers": [
+        {
+          "name": "2 – Layer",
+          "image-name": "2 – Layer.png",
+          "is-glass": true,
+          "opacity": 1,
+          "blend-mode": "normal",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "is-hidden": false
+        }
+      ]
+    },
+    {
+      "name": "Group 4",
+      "opacity": 1,
+      "blend-mode": "normal",
+      "lighting": "combined",
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0.6
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "position": {
+        "scale": 1,
+        "translation-in-points": [
+          0,
+          0
+        ]
+      },
+      "is-hidden": false,
+      "layers": [
+        {
+          "name": "1 – Layer-2",
+          "image-name": "1 – Layer-2.svg",
+          "is-glass": true,
+          "opacity": 1,
+          "blend-mode": "normal",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          },
+          "is-hidden": false
+        }
+      ]
+    }
+  ]
+}

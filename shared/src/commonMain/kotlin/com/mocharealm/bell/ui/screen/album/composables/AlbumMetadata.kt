@@ -125,10 +125,4 @@ internal fun MusicAlbumOverview(id: String, title: String, overview: String) {
     AlbumOverviewSheet(title, overview, expanded) { expanded = false }
 }
 
-@Composable
-internal expect fun AlbumOverviewSheet(
-    title: String,
-    overview: String,
-    visible: Boolean,
-    dismiss: () -> Unit,
-)
+internal expect fun overviewAnnotatedText(value: String): androidx.compose.ui.text.AnnotatedString

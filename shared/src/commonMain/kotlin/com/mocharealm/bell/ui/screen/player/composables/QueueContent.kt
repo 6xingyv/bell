@@ -230,16 +230,13 @@ internal fun MusicPlayerQueue(
         val endSpace = (maxHeight - contentHeight - 16.dp).coerceAtLeast(0.dp)
         val historyHeight = with(density) { 40.dp.toPx() }
         val historyOffset = queueHistoryHeaderOffset(list, state.history.size, historyHeight)
+        val queueInset = 32.dp
         LazyColumn(
             state = list,
             flingBehavior = fling,
             modifier = Modifier.fillMaxSize().clipToBounds(),
             contentPadding =
-                PaddingValues(
-                    start = 32.dp,
-                    end = 32.dp,
-                    bottom = if (tabletLayout) 88.dp else 16.dp,
-                ),
+                PaddingValues(bottom = if (tabletLayout) 88.dp else 16.dp),
         ) {
             if (state.history.isNotEmpty()) {
                 item(key = "history-heading") { Spacer(Modifier.height(40.dp)) }
@@ -254,6 +251,7 @@ internal fun MusicPlayerQueue(
                             Modifier.animateItem().queueEdgeFade(list, "history:${entry.key}") {
                                 showHistory
                             },
+                            contentInset = queueInset,
                             play = { viewModel.accept(PlayerIntent.PlayHistory(entry.key)) },
                         )
                     else Spacer(Modifier.fillMaxWidth().height(0.dp))
@@ -271,7 +269,7 @@ internal fun MusicPlayerQueue(
                     Row(
                         Modifier.fillMaxWidth()
                             .queueEdgeFade(list, "queue-modes") { showHistory }
-                            .padding(top = if (tabletLayout) 0.dp else 16.dp, bottom = 20.dp),
+                            .padding(start = queueInset, end = queueInset, top = if (tabletLayout) 0.dp else 16.dp, bottom = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         PlayerQueueToggle("shuffle", shuffle, state.shuffle, Modifier.weight(1f)) {
@@ -293,20 +291,22 @@ internal fun MusicPlayerQueue(
                         ) {
                             viewModel.accept(PlayerIntent.AutoPlay)
                         }
-                        PlayerQueueToggle("automix", autoMix, state.autoMix, Modifier.weight(1f)) {
+                        PlayerQueueToggle("private:automix", autoMix, state.autoMix, Modifier.weight(1f)) {
                             viewModel.accept(PlayerIntent.AutoMix)
                         }
                     }
                 }
             if (state.manualQueueCount > 0)
                 stickyHeader(key = "manual-heading") {
-                    QueueHeading(
-                        queueLabel,
-                        clear.takeIf { editable },
-                        onClear = {
-                            viewModel.accept(PlayerIntent.ConfirmClear(QueueConfirmation.Queue))
-                        },
-                    )
+                    Box(Modifier.fillMaxWidth().padding(horizontal = queueInset)) {
+                        QueueHeading(
+                            queueLabel,
+                            clear.takeIf { editable },
+                            onClear = {
+                                viewModel.accept(PlayerIntent.ConfirmClear(QueueConfirmation.Queue))
+                            },
+                        )
+                    }
                 }
             fun LazyListScope.songs(from: Int, to: Int) {
                 items((from until to).toList(), key = { queueSongKey(state.queueKeys[it]) }) { index
@@ -321,6 +321,7 @@ internal fun MusicPlayerQueue(
                             listeningActive = false,
                             loadListeningAvatar = viewModel::listeningAvatar,
                             modifier = Modifier.animateItem(),
+                            contentInset = queueInset,
                             play = { viewModel.accept(PlayerIntent.PlayRemoteQueue(index)) },
                         )
                         return@items
@@ -370,8 +371,9 @@ internal fun MusicPlayerQueue(
                                 placementSpec = spring(dampingRatio = 1f, stiffness = 420f)
                             )
                             .queueEdgeFade(list, queueSongKey(key)) { showHistory }
-                            .drawWithContent { if (drag.key != key) drawContent() }
-                            .pointerInput(key) {
+                            .drawWithContent { if (drag.key != key) drawContent() },
+                        contentInset = queueInset,
+                        reorderGesture = Modifier.pointerInput(key) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { begin(key, item) },
                                     onDragEnd = { release() },
@@ -396,7 +398,8 @@ internal fun MusicPlayerQueue(
                             .queueEdgeFade(list, "queue-add-songs") { showHistory }
                             .clickable {
                                 onAddSongs()
-                            },
+                            }
+                            .padding(horizontal = queueInset),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
@@ -420,6 +423,8 @@ internal fun MusicPlayerQueue(
                             }
                             .queueEdgeFade(list, "continue-heading") { showHistory }
                             .padding(
+                                start = queueInset,
+                                end = queueInset,
                                 top = if (state.manualQueueCount > 0) 18.dp else 0.dp,
                                 bottom = 12.dp,
                             )

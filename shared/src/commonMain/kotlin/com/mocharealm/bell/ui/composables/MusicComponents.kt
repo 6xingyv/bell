@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -234,9 +236,34 @@ internal fun DetailList(
     title: String,
     back: (() -> Unit)?,
     actions: @Composable RowScope.() -> Unit = {},
+    horizontalInset: Dp = MusicListInset,
     content: LazyListScope.() -> Unit,
 ) {
-    MusicPage(title, content = content)
+    MusicPage(title, horizontalInset = horizontalInset, content = content)
+}
+
+// Standalone lists give the row the pane width and move this inset inside
+// the row's clickable surface. Cards and nested shelves keep their own width.
+internal val MusicListInset = 20.dp
+
+// The detail header must fit its cover and action controls in the page, not in the
+// containing desktop window (the sidebar has its own measured share).
+internal fun usesDesktopMusicDetailColumns(paneWidth: Dp): Boolean = paneWidth >= 620.dp
+
+@Composable
+internal fun MusicResponsiveDetailHeader(content: @Composable ColumnScope.(Boolean) -> Unit) {
+    if (!bellUsesMeasuredDesktopViewport) {
+        val tablet = LocalMusicTabletMode.current
+        MusicListInsetContent { content(tablet) }
+    } else BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val expanded = usesDesktopMusicDetailColumns(maxWidth)
+        MusicListInsetContent { content(expanded) }
+    }
+}
+
+@Composable
+internal fun MusicListInsetContent(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = MusicListInset), content = content)
 }
 
 @Composable
@@ -245,9 +272,11 @@ internal fun CoverListRow(
     subtitle: String?,
     cover: @Composable () -> Unit,
     click: () -> Unit,
+    contentInset: Dp = 0.dp,
 ) {
     Row(
-        Modifier.fillMaxWidth().height(80.dp).clickable(onClick = click),
+        Modifier.fillMaxWidth().height(80.dp).clickable(onClick = click)
+            .padding(horizontal = contentInset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         cover()
@@ -258,7 +287,7 @@ internal fun CoverListRow(
         }
         MusicIcon("chevron", Color(0xFFC5C5C7), 20.dp)
     }
-    Box(Modifier.padding(start = 76.dp).fillMaxWidth().height(.5.dp).background(Color(0xFFE4E4E6)))
+    Box(Modifier.padding(start = contentInset + 76.dp, end = contentInset).fillMaxWidth().height(.5.dp).background(Color(0xFFE4E4E6)))
 }
 
 @Composable
@@ -282,6 +311,8 @@ fun MusicTrackRow(
     onPlayLast: (Item) -> Unit = {},
     onDownload: (Item) -> Unit = {},
     onDelete: (Item) -> Unit = {},
+    contentInset: Dp = 0.dp,
+    centerTabularTrackNumber: Boolean = false,
 ) {
     val dark = LocalMusicDark.current
     val primary = if (dark) Color.White else Color.Black
@@ -294,9 +325,11 @@ fun MusicTrackRow(
             numbered = numbered,
             subtitle = subtitle,
             numberLabel = numberLabel,
+            centerTabularTrackNumber = centerTabularTrackNumber,
             primary = primary,
             secondary = secondary,
             hasSubtitle = hasSubtitle,
+            contentInset = contentInset,
             artwork = {
                 MusicArtwork(
                     artworkState,
@@ -317,9 +350,10 @@ fun MusicTrackRow(
             MusicSwipeRowState(downloaded, hasManualQueue, canDelete),
             MusicSwipeRowActions(onPlayNext, onPlayLast, onDownload, onDelete),
             row,
+            contentInset = contentInset,
         )
     else row()
-    MusicTrackDivider(item, index, tracks, numbered, fullWidthDivider, swipeEnabled)
+    MusicTrackDivider(item, index, tracks, numbered, fullWidthDivider, swipeEnabled, contentInset)
 }
 
 @Composable
@@ -329,9 +363,11 @@ private fun MusicTrackRowContent(
     numbered: Boolean,
     subtitle: String?,
     numberLabel: Int?,
+    centerTabularTrackNumber: Boolean,
     primary: Color,
     secondary: Color,
     hasSubtitle: Boolean,
+    contentInset: Dp,
     artwork: @Composable () -> Unit,
     downloadMarker: @Composable () -> Unit,
     onPlay: () -> Unit,
@@ -341,7 +377,7 @@ private fun MusicTrackRowContent(
         Modifier.fillMaxWidth()
             .heightIn(min = if (numbered) 52.dp else 56.dp)
             .clickable(onClick = onPlay)
-            .padding(vertical = if (numbered && hasSubtitle) 10.dp else 0.dp),
+            .padding(horizontal = contentInset, vertical = if (numbered && hasSubtitle) 10.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (numbered)
@@ -350,6 +386,8 @@ private fun MusicTrackRowContent(
                 17,
                 secondary,
                 modifier = Modifier.width(31.dp),
+                align = if (centerTabularTrackNumber) TextAlign.Center else null,
+                tabularNumbers = centerTabularTrackNumber,
             )
         else {
             artwork()
@@ -382,6 +420,7 @@ private fun MusicTrackDivider(
     numbered: Boolean,
     fullWidthDivider: Boolean,
     swipeEnabled: Boolean,
+    contentInset: Dp,
 ) {
     val dark = LocalMusicDark.current
     val primary = if (dark) Color.White else Color.Black
@@ -389,10 +428,11 @@ private fun MusicTrackDivider(
         Modifier.padding(
                 start =
                     when {
-                        fullWidthDivider -> 0.dp
-                        numbered -> 31.dp
-                        else -> MusicMetrics.trackArtworkTextInset
-                    }
+                        fullWidthDivider -> contentInset
+                        numbered -> contentInset + 31.dp
+                        else -> contentInset + MusicMetrics.trackArtworkTextInset
+                    },
+                end = contentInset,
             )
             .fillMaxWidth()
             .height(.5.dp)

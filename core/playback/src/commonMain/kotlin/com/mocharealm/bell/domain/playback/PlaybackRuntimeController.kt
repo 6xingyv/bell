@@ -5,6 +5,8 @@ import com.mocharealm.bell.domain.model.Equalizer
 import com.mocharealm.bell.domain.model.Item
 import com.mocharealm.bell.domain.model.PlaybackSource
 import com.mocharealm.bell.domain.model.Session
+import com.mocharealm.bell.domain.repository.ClientPreferencesRepository
+import com.mocharealm.bell.domain.repository.NoopClientPreferencesRepository
 import com.mocharealm.bell.domain.repository.TrackAnalysisRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -30,7 +32,10 @@ class PlaybackRuntimeController(
     private val persistAction: () -> Job,
     private val artworkAction: (Item, Int, Boolean) -> String?,
     analysis: TrackAnalysisRepository? = null,
+    preferences: ClientPreferencesRepository = NoopClientPreferencesRepository,
+    private val parkLocalAction: () -> Unit = { setPausedAction(true) },
 ) : PlaybackServiceController {
+    val output = AudioOutputController(scope, engine, preferences)
     val singing = SingingController(scope, engine) { id ->
         session.value?.let { analysis?.trackAnalysis(it, id)?.features?.key?.global?.key }
     }
@@ -46,6 +51,7 @@ class PlaybackRuntimeController(
                 audio ->
                 PlaybackServiceState(
                     current = currentQueue.items.getOrNull(currentQueue.currentIndex),
+                    localEntryKey = currentQueue.keys.getOrNull(currentQueue.currentIndex),
                     sessionAvailable = activeSession != null,
                     buffering = isBuffering || audio.buffering,
                     audio = audio,
@@ -56,6 +62,7 @@ class PlaybackRuntimeController(
                 SharingStarted.Eagerly,
                 PlaybackServiceState(
                     current = queue.value.items.getOrNull(queue.value.currentIndex),
+                    localEntryKey = queue.value.keys.getOrNull(queue.value.currentIndex),
                     sessionAvailable = session.value != null,
                     buffering = buffering.value || playback.value.buffering,
                     audio = playback.value,
@@ -68,13 +75,20 @@ class PlaybackRuntimeController(
         mutableAudio.value = snapshot
     }
 
-    suspend fun play(source: PlaybackSource, durationMs: Long, positionMs: Long = 0) =
+    suspend fun play(source: PlaybackSource, durationMs: Long, positionMs: Long = 0) {
+        output.awaitSelection()
         engine.play(source, durationMs, positionMs)
+    }
 
-    suspend fun play(source: PlaybackSource, durationMs: Long, positionMs: Long, paused: Boolean) =
+    suspend fun play(source: PlaybackSource, durationMs: Long, positionMs: Long, paused: Boolean) {
+        output.awaitSelection()
         engine.play(source, durationMs, positionMs, paused)
+    }
 
-    suspend fun play(url: String, durationMs: Long) = engine.play(url, durationMs)
+    suspend fun play(url: String, durationMs: Long) {
+        output.awaitSelection()
+        engine.play(url, durationMs)
+    }
 
     private var configuredTransition = SongTransition.Off
     private var crossfadeSeconds = DEFAULT_TRANSITION_SECONDS
@@ -99,6 +113,11 @@ class PlaybackRuntimeController(
 
     fun setSoundCheck(enabled: Boolean) = engine.setSoundCheck(enabled)
 
+    suspend fun setSpatialAudio(enabled: Boolean, headTracking: Boolean) =
+        engine.setSpatialAudio(enabled, enabled && headTracking)
+
+    suspend fun setRoomTailStrength(strength: Float) = engine.setRoomTailStrength(strength)
+
     fun setEqualizer(settings: Equalizer?) = engine.setEqualizer(settings)
 
     fun setAlbumReplayGain(album: Boolean) = engine.setAlbumReplayGain(album)
@@ -108,17 +127,24 @@ class PlaybackRuntimeController(
 
     fun cancelTransition() = engine.cancelTransition()
 
+    suspend fun withdrawTransitionForQueueEdit(): Boolean = engine.withdrawTransitionForQueueEdit()
+
     fun pauseEngine(paused: Boolean) = engine.pause(paused)
 
     suspend fun seekEngine(positionMs: Long) = engine.seekTo(positionMs)
 
     fun stopEngine() = engine.stop()
 
-    fun closeEngine() = engine.close()
+    fun closeEngine() {
+        output.close()
+        engine.close()
+    }
 
     fun readVisualSpectrum(output: FloatArray): Boolean = engine.readVisualSpectrum(output)
 
     override fun setPaused(paused: Boolean) = setPausedAction(paused)
+
+    override fun pauseLocalOutput() = parkLocalAction()
 
     override fun togglePlayback() = toggleAction()
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="window_minimize">Réduire</string>
+    <string name="window_maximize">Agrandir</string>
+    <string name="window_restore">Restaurer</string>
+</resources>

@@ -52,6 +52,9 @@ internal class NativePlaybackTransitions {
 
     fun detachQueued(): Target? = queued.also { queued = null }
 
+    /** Includes detached requests whose cancellation/presentation may still be in flight. */
+    fun pendingIds(): List<Long> = awaitingPresentation.keys.toList()
+
     fun cancelled(id: Long) {
         awaitingPresentation.remove(id)
         if (queued?.id == id) queued = null

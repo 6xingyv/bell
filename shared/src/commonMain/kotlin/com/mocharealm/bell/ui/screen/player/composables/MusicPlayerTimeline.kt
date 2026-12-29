@@ -22,9 +22,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.copy
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.mocharealm.bell.resources.Res
 import com.mocharealm.bell.resources.buffering
 import com.mocharealm.bell.resources.original_audio
@@ -33,6 +36,18 @@ import com.mocharealm.bell.ui.composables.musicShape
 import com.mocharealm.bell.ui.composables.musicTime
 import com.mocharealm.bell.ui.utils.musicPlus
 import org.jetbrains.compose.resources.stringResource
+
+// The largest ring is 6 × 1.4dp; round up and leave space for antialiasing.
+internal val TabletTimelineGlowOutset = 10.dp
+
+/** Enlarge the offscreen drawing layer without changing its parent's measured slot. */
+internal fun Modifier.tabletTimelineGlowLayer(): Modifier = layout { measurable, constraints ->
+    val margin = TabletTimelineGlowOutset.roundToPx()
+    val layer = measurable.measure(constraints.offset(horizontal = 2 * margin))
+    layout((layer.width - 2 * margin).coerceAtLeast(0), layer.height) {
+        layer.place(-margin, 0)
+    }
+}
 
 private enum class TimelineLabel { Buffering, Remote, Mixing, Sing, Quality }
 
@@ -51,12 +66,14 @@ internal fun MusicPlayerTimeline(
     singing: Boolean,
     mixing: Boolean,
     trackKey: Long?,
+    horizontalPadding: Dp = 32.dp,
+    reserveMixGlowSpace: Boolean = false,
 ) {
     val text_buffering = stringResource(Res.string.buffering)
     val text_original_audio = stringResource(Res.string.original_audio)
 
     val current = position.intValue
-    val showMix = mixing && !buffering && remoteStatus == null && seek == null
+    val showMix = mixing && !buffering && seek == null
     val glow = animateFloatAsState(if (showMix) 1f else 0f, tween(320), label = "mix glow")
     val label = when {
         buffering -> TimelineLabel.Buffering
@@ -65,8 +82,13 @@ internal fun MusicPlayerTimeline(
         singing -> TimelineLabel.Sing
         else -> TimelineLabel.Quality
     }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 32.dp)) {
-        Crossfade(trackKey, animationSpec = tween(240), label = "Track progress") { key ->
+    Box(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
+        Crossfade(
+            trackKey,
+            modifier = if (reserveMixGlowSpace) Modifier.tabletTimelineGlowLayer() else Modifier,
+            animationSpec = tween(240),
+            label = "Track progress",
+        ) { key ->
             val frame = remember { TimelineFrame(current, duration) }
             val active = key == trackKey
             if (active) SideEffect {
@@ -75,7 +97,10 @@ internal fun MusicPlayerTimeline(
             }
             val elapsed = if (active) current else frame.current
             val total = if (active) duration else frame.duration
-            Column {
+            Column(
+                if (reserveMixGlowSpace) Modifier.padding(horizontal = TabletTimelineGlowOutset)
+                else Modifier,
+            ) {
                 MusicProgress(
                     seek?.takeIf { active } ?: (elapsed.toFloat() / total).coerceIn(0f, 1f),
                     change,

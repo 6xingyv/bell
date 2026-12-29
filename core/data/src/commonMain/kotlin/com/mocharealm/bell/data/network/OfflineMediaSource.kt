@@ -26,6 +26,9 @@ interface OfflineMediaSource : StreamRepository, ArtworkRepository, TrackAnalysi
     suspend fun itemDocument(session: Session, id: String): JsonObject =
         wireJson.encodeToJsonElement(Item.serializer(), item(session, id)).jsonObject
 
+    /** Optional backend batch. Missing entries use the existing itemDocument path. */
+    suspend fun itemDocuments(session: Session, ids: List<String>): Map<String, JsonObject> = emptyMap()
+
     suspend fun lyricDocument(session: Session, id: String): JsonObject =
         wireJson.encodeToJsonElement(LyricDocument.serializer(), lyrics(session, id)).jsonObject
 

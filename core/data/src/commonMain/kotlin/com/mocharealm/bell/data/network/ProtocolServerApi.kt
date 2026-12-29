@@ -9,6 +9,8 @@ import com.mocharealm.bell.domain.model.ServerProtocol
 import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.model.SyncPlayRequest
 import com.mocharealm.bell.domain.repository.PlaybackQueueEntry
+import com.mocharealm.bell.domain.repository.RemoteOverlapMessage
+import com.mocharealm.bell.domain.repository.RemoteFollowSignal
 import com.mocharealm.bell.domain.repository.RemotePlaybackCommand
 
 internal class ProtocolServerApi(
@@ -123,6 +125,9 @@ internal class ProtocolServerApi(
     override suspend fun itemDocument(session: Session, id: String) =
         backend(session).itemDocument(session, id)
 
+    override suspend fun itemDocuments(session: Session, ids: List<String>) =
+        backend(session).itemDocuments(session, ids)
+
     override suspend fun artists(session: Session) = backend(session).artists(session)
 
     override fun image(session: Session, item: Item, width: Int) =
@@ -221,6 +226,11 @@ internal class ProtocolServerApi(
     override suspend fun playbackDevices(session: Session) =
         backend(session).playbackDevices(session)
 
+    override suspend fun overlapSelfSessionId(session: Session) = backend(session).overlapSelfSessionId(session)
+
+    override suspend fun sendOverlap(session: Session, deviceId: String, message: RemoteOverlapMessage) =
+        backend(session).sendOverlap(session, deviceId, message)
+
     override suspend fun playOnDevice(
         session: Session,
         deviceId: String,
@@ -247,4 +257,7 @@ internal class ProtocolServerApi(
 
     override suspend fun selectOutput(session: Session, deviceId: String) =
         backend(session).selectOutput(session, deviceId)
+
+    override suspend fun followHandoff(session: Session, signal: RemoteFollowSignal) =
+        backend(session).followHandoff(session, signal)
 }

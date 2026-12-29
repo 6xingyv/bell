@@ -7,6 +7,11 @@ import com.mocharealm.bell.domain.model.Session
 import com.mocharealm.bell.domain.repository.ActiveSessionRepository
 import com.mocharealm.bell.domain.repository.LocalMediaLibrary
 import com.mocharealm.bell.domain.repository.LyricsRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -21,6 +26,7 @@ class PlaybackLyricsController(
     private val queue: PlaybackQueueController,
     private val revision: () -> Long,
     private val apply: (LyricDocument) -> Unit,
+    private val foreground: StateFlow<Boolean> = MutableStateFlow(true),
 ) {
     private var job: Job? = null
 
@@ -30,16 +36,24 @@ class PlaybackLyricsController(
         return cached?.takeIf { it.hasLyrics() } ?: repository.lyrics(session, item.id)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun fetch(session: Session, item: Item, expectedRevision: Long) {
         job?.cancel()
         job = scope.launch {
             try {
-                val lyrics = load(session, item)
+                // Keep foreground warm-up even if the player is still collapsed. A new
+                // background track records its request, but cannot fetch until visible.
+                val entry = queue.state.value.let { it.keys.getOrNull(it.currentIndex) }
+                val lyrics = foreground.transformLatest { started ->
+                    if (started && sessions.current.value == session)
+                        emit(load(session, item))
+                }.first()
                 val currentQueue = queue.state.value
                 if (
                     sessions.current.value == session &&
                         currentQueue.items.getOrNull(currentQueue.currentIndex)?.id == item.id &&
-                        revision() == expectedRevision
+                        (revision() == expectedRevision ||
+                            (entry != null && currentQueue.keys.getOrNull(currentQueue.currentIndex) == entry))
                 ) {
                     apply(lyrics)
                 }

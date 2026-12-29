@@ -49,3 +49,5 @@ internal actual fun Modifier.musicKnockout(): Modifier =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA)
         graphicsLayer { blendMode = BlendMode.DstOut }
     else this
+
+internal actual val useDirectExpandedPlayerForeground = false

@@ -66,7 +66,7 @@ internal fun LoginScreen(viewModel: LoginViewModel) {
     val openBrowser = LocalUriHandler.current
     val user = form.user
     val password = form.password
-    BellFormSurface {
+    BellFormSurface(defaultWindowBackground = true) {
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding =
